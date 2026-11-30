@@ -1,10 +1,11 @@
-import { useState, useMemo, useCallback, Fragment } from 'react';
+import { useState, useMemo, useCallback, Fragment, useTransition } from 'react';
 import { useStore } from '@/store/useStore';
 import { useKnowledge } from '@/store/hooks';
 import type { Knowledge, ItemType, KnowledgeStatus, KnowledgePriority, KnowledgeVisibility } from '@/types';
 import { BookOpen, Plus, Trash2, Search, Tag, X, Link2, Eye, Edit3, Palette, StickyNote, CircleDot, User, Flag, CalendarClock, Lock, Maximize2 } from 'lucide-react';
 import { KNOWLEDGE_STATUSES, KNOWLEDGE_PRIORITIES, KNOWLEDGE_VISIBILITIES, KnowledgeStatusBadge } from '@/pages/knowledge/constants';
 import { KnowledgeListView, KnowledgeTableView, KnowledgeKanbanView } from '@/pages/knowledge/views';
+import { useDeferredSearch } from '@/hooks/useDeferredSearch';
 import { EmptyState } from '@/components/ui/EmptyState';
 import DOMPurify from 'dompurify';
 import { renderMarkdown } from '@/pages/admin/MarkdownDocTab';
@@ -47,6 +48,7 @@ function EntriesView() {
   const [filterTag, setFilterTag] = useState<string | null>(null);
   const [filterStatus, setFilterStatus] = useState<KnowledgeStatus | 'all'>('all');
   const [viewMode, setViewMode] = useState<'card' | 'list' | 'table' | 'kanban' | 'graph' | 'gallery'>('card');
+  const [viewPending, startViewTransition] = useTransition();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [showEditor, setShowEditor] = useState(false);
   const [editTitle, setEditTitle] = useState('');
@@ -90,17 +92,33 @@ function EntriesView() {
     return Array.from(catSet).sort();
   }, [myKnowledge]);
 
-  const filteredItems = useMemo(() => {
+  const baseFilteredItems = useMemo(() => {
     let result = myKnowledge;
     if (filterTag) result = result.filter(k => (k.tags ?? []).includes(filterTag));
     if (filterStatus !== 'all') result = result.filter(k => (k.status ?? 'active') === filterStatus);
     if (filterCategory) result = result.filter(k => (k.category ?? '') === filterCategory);
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      result = result.filter(k => k.title.toLowerCase().includes(q) || k.content.toLowerCase().includes(q) || (k.category ?? '').toLowerCase().includes(q));
-    }
     return result.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-  }, [myKnowledge, search, filterTag, filterStatus, filterCategory]);
+  }, [myKnowledge, filterTag, filterStatus, filterCategory]);
+
+  // Deferred search: input responds immediately, search results render deferred
+  const knowledgeSearchFilterFn = useCallback(
+    (k: Knowledge, q: string) => {
+      if (!q.trim()) return true;
+      const lower = q.toLowerCase();
+      return (
+        k.title.toLowerCase().includes(lower) ||
+        k.content.toLowerCase().includes(lower) ||
+        (k.category ?? '').toLowerCase().includes(lower)
+      );
+    },
+    [],
+  );
+  const { filteredItems: searchFilteredItems, isStale: isSearchStale } = useDeferredSearch(
+    baseFilteredItems,
+    search,
+    knowledgeSearchFilterFn,
+  );
+  const filteredItems = searchFilteredItems;
 
   const selectedItem = selectedId ? state.knowledge.find(k => k.id === selectedId) : null;
 
@@ -174,6 +192,7 @@ function EntriesView() {
         visibility: editVisibility,
         assigneeId: editAssignee || undefined,
         memberId: currentUser.id,
+        teamId: '__default__',
         relatedItems: editRelatedItems,
         color: editColor,
       });
@@ -275,8 +294,9 @@ function EntriesView() {
       <div className="flex-1 flex flex-col min-w-0">
         <div className="flex items-center gap-2 p-4 border-b border-border flex-shrink-0">
           <div className="relative flex-1">
-            <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <Search size={14} className={cn('absolute left-3 top-1/2 -translate-y-1/2', isSearchStale ? 'text-primary animate-pulse' : 'text-muted-foreground')} />
             <input className="w-full pl-8 pr-3 py-1.5 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20" placeholder="搜索知识条目..." value={search} onChange={e => setSearch(e.target.value)} />
+            {isSearchStale && <span className="absolute right-3 top-1/2 -translate-y-1/2 w-3 h-3 border-2 border-primary border-t-transparent rounded-full animate-spin" />}
           </div>
           {filterTag && (
             <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-xs bg-primary/10 text-primary">
@@ -288,7 +308,7 @@ function EntriesView() {
             <option value="all">全部状态</option>
             {KNOWLEDGE_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
           </select>
-          <ViewModeSwitch items={[{ value: 'card', label: '卡片', icon: LayoutGrid }, { value: 'gallery', label: '画廊', icon: ImageIcon }, { value: 'list', label: '列表', icon: List }, { value: 'table', label: '表格', icon: Table2 }, { value: 'kanban', label: '看板', icon: Columns3 }, { value: 'graph', label: '图谱', icon: Share2 }]} value={viewMode} onChange={v => setViewMode(v as 'card' | 'list' | 'table' | 'kanban' | 'graph' | 'gallery')} size="sm" />
+          <ViewModeSwitch items={[{ value: 'card', label: '卡片', icon: LayoutGrid }, { value: 'gallery', label: '画廊', icon: ImageIcon }, { value: 'list', label: '列表', icon: List }, { value: 'table', label: '表格', icon: Table2 }, { value: 'kanban', label: '看板', icon: Columns3 }, { value: 'graph', label: '图谱', icon: Share2 }]} value={viewMode} onChange={v => startViewTransition(() => setViewMode(v as 'card' | 'list' | 'table' | 'kanban' | 'graph' | 'gallery'))} size="sm" />
           <button onClick={() => setQaOpen(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border border-primary/30 text-primary hover:bg-primary/5 flex-shrink-0" title="AI问答 - 基于知识库内容智能回答"><MessageCircle size={14} /> AI问答</button>
           <button onClick={startCreate} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90 flex-shrink-0"><Plus size={14} /> 新建条目</button>
         </div>

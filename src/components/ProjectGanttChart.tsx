@@ -72,6 +72,7 @@ export function ProjectGanttChart({ projectId, projectStartDate, projectEndDate 
         description: '',
         projectId,
         goalId: null,
+        parentId: null,
         status: 'todo',
         priority: 'medium',
         leaderId: state.currentUser?.id || '',
@@ -86,6 +87,12 @@ export function ProjectGanttChart({ projectId, projectStartDate, projectEndDate 
         trackingRecords: [],
         repeatCycle: 'none',
         blockedBy: [],
+        appType: 'personal' as const,
+        discussionThreadId: null,
+        summary: '',
+        teamId: '__default__',
+        sprintId: null,
+        completedAt: null,
       },
     });
   }, [dispatch, projectId, state.currentUser?.id, canEditTasks]);

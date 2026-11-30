@@ -73,7 +73,7 @@ export function FeatureFlagProvider({ children, teamId }: { children: ReactNode;
         }
         setLoading(false);
       })
-      .catch(() => { if (!cancelled) setLoading(false); });
+      .then(undefined, () => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [teamId]);
 

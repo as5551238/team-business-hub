@@ -1,8 +1,7 @@
-import React, { useState, useMemo, useRef, useCallback, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useCallback, useEffect, Suspense, useTransition } from 'react';
 import { useStore } from '@/store/useStore';
 import { useTags, useViewingMember, useMemberLookup, useItemLookupMaps, usePermissions } from '@/store/hooks';
 import { ItemDetailPanel } from '@/components/ItemDetailPanel';
-import { useVirtualScroll } from '@/hooks/useVirtualScroll';
 import type { Task, TaskStatus, TaskPriority, Comment } from '@/types';
 import { cn } from '@/lib/utils';
 import { Plus, Search, ChevronDown, ChevronRight, Calendar, X, Clock, AlertCircle, CheckCircle2, Circle, FileText, Copy, MessageSquare, Trash2, Check, Filter, Sparkles, Users } from 'lucide-react';
@@ -10,13 +9,13 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { useCollabPresence, useCollabBroadcast } from '@/lib/collab';
 import { MultiSelectFilter } from '@/components/MultiSelectFilter';
 import { AIMatchPanel } from '@/components/AIMatchPanel';
-import { TaskCard, TaskRow, StatusBadge, PriorityBadge } from './tasks/TasksComponents';
-import { TaskMatrixView } from './tasks/TasksMatrix';
-import { TaskTimelineView } from './tasks/TasksTimeline';
+import { viewRegistry } from '@/lib/viewRegistry';
+import '@/pages/tasks/taskViewRegistry';
+import { useDeferredSearch } from '@/hooks/useDeferredSearch';
 import {
-  STATUS_CONFIG, BOARD_COLUMNS, VIEW_TABS, TIME_OPTIONS,
+  STATUS_CONFIG, TIME_OPTIONS,
   getTodayStr, priorityToBP, getQuadrantForPriority, isOverdue, isInTimeRange,
-  type ViewMode, type BusinessPriority, type BatchProps, type KanbanGroupBy
+  type ViewMode, type BusinessPriority, type BatchProps
 } from './tasks/constants';
 
 export default function Tasks() {
@@ -54,17 +53,13 @@ export default function Tasks() {
   const [showMatchPanel, setShowMatchPanel] = useState(false);
   const [sortField, setSortField] = useState('createdAt');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
+  const [viewPending, startViewTransition] = useTransition();
   const personPickerRef = useRef<HTMLDivElement>(null);
   const [batchMode, setBatchMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [batchStatus, setBatchStatus] = useState('');
   const [batchLeader, setBatchLeader] = useState('');
-  const KANBAN_LS_KEY = 'tbh-tasks-kanban';
-  const [kanbanCustomMode, setKanbanCustomMode] = useState(() => { try { return (JSON.parse(localStorage.getItem(KANBAN_LS_KEY) || '{}')).customMode || false; } catch { return false; } });
-  const [customColumns, setCustomColumns] = useState<string[]>(() => { try { return (JSON.parse(localStorage.getItem(KANBAN_LS_KEY) || '{}')).columns || ['待处理', '进行中', '已完成']; } catch { return ['待处理', '进行中', '已完成']; } });
-  const [kanbanGroupBy, setKanbanGroupBy] = useState<KanbanGroupBy>(() => { try { return (JSON.parse(localStorage.getItem(KANBAN_LS_KEY) || '{}')).groupBy || 'status'; } catch { return 'status'; } });
-  const [newColName, setNewColName] = useState('');
-  const [fromTemplate, setFromTemplate] = useState(false);  useEffect(() => { try { localStorage.setItem(KANBAN_LS_KEY, JSON.stringify({ customMode: kanbanCustomMode, columns: customColumns, groupBy: kanbanGroupBy })); } catch {} }, [kanbanCustomMode, customColumns, kanbanGroupBy]);
+  const [fromTemplate, setFromTemplate] = useState(false);
 
   const { getName, getAvatar } = useMemberLookup();
   const { getProjectTitle: getProjectTitleFn, getTaskTitle } = useItemLookupMaps();
@@ -80,7 +75,7 @@ export default function Tasks() {
   }, [state.comments]);
 
   // filteredTasks MUST be declared before useEffect that references it (TDZ fix)
-  const filteredTasks = useMemo(() => {
+  const baseFilteredTasks = useMemo(() => {
     let list = state.tasks.filter(t => !t.deletedAt);
     if (!isTeamView && viewingMember) list = list.filter(t => t.leaderId === viewingMember.id || (t.supporterIds || []).includes(viewingMember.id));
     if (selectedStatuses.size > 0) list = list.filter(t => selectedStatuses.has(t.status));
@@ -96,9 +91,24 @@ export default function Tasks() {
       else if (timeFilter === 'custom' && customDateFrom && customDateTo) list = list.filter(t => t.dueDate && t.dueDate >= customDateFrom && t.dueDate <= customDateTo);
       else list = list.filter(t => isInTimeRange(t.dueDate, timeFilter, now));
     }
-    if (searchQuery.trim()) { const q = searchQuery.trim().toLowerCase(); list = list.filter(t => t.title.toLowerCase().includes(q) || (t.description || '').toLowerCase().includes(q)); }
     return list;
-  }, [state.tasks, isTeamView, viewingMember, selectedStatuses, selectedPriorities, selectedLevels, selectedCategories, selectedTags, selectedPersons, timeFilter, customDateFrom, customDateTo, searchQuery]);
+  }, [state.tasks, isTeamView, viewingMember, selectedStatuses, selectedPriorities, selectedLevels, selectedCategories, selectedTags, selectedPersons, timeFilter, customDateFrom, customDateTo]);
+
+  // Deferred search: input responds immediately, search results render deferred
+  const searchFilterFn = useCallback(
+    (t: Task, q: string) => {
+      if (!q.trim()) return true;
+      const lower = q.trim().toLowerCase();
+      return t.title.toLowerCase().includes(lower) || (t.description || '').toLowerCase().includes(lower);
+    },
+    [],
+  );
+  const { filteredItems: searchFilteredTasks, isStale: isSearchStale } = useDeferredSearch(
+    baseFilteredTasks,
+    searchQuery,
+    searchFilterFn,
+  );
+  const filteredTasks = searchFilteredTasks;
 
   // P3#11 fix: reset focusedId when it's no longer in the filtered list
   useEffect(() => {
@@ -119,7 +129,7 @@ export default function Tasks() {
     const onDelete = () => { if (focusedId && can('tasks_delete')) dispatch({ type: 'DELETE_TASK', payload: focusedId }); };
     const onComplete = () => { if (focusedId) { const task = state.tasks.find(t => t.id === focusedId); if (task) { const oldStatus = task.status; const newStatus = task.status === 'done' ? 'todo' : 'done'; dispatch({ type: 'UPDATE_TASK', payload: { id: focusedId, updates: { status: newStatus } } }); broadcastOp({ type: 'update', entity: 'task', entityId: focusedId, field: 'status', oldValue: oldStatus, newValue: newStatus }); } } };
     const onFilter = () => { const input = document.querySelector<HTMLInputElement>('input[data-search-input]'); if (input) { input.focus(); } };
-    const onViewSwitch = (e: Event) => { const mode = (e as CustomEvent).detail; if (mode === 'table' || mode === 'board' || mode === 'list' || mode === 'timeline' || mode === 'matrix') setViewMode(mode as ViewMode); };
+    const onViewSwitch = (e: Event) => {     const mode = (e as CustomEvent).detail; if (mode === 'table' || mode === 'board' || mode === 'list' || mode === 'timeline' || mode === 'matrix') startViewTransition(() => setViewMode(mode as ViewMode)); };
     const onToggleBatch = () => { setBatchMode(prev => !prev); setSelectedIds(new Set()); };
     window.addEventListener('tbh-nav-down', onNavDown);
     window.addEventListener('tbh-nav-up', onNavUp);
@@ -156,8 +166,6 @@ export default function Tasks() {
     return arr;
   }, [filteredTasks, sortField, sortDir, getName]);
 
-  const usedTagNames = useMemo(() => { const set = new Set<string>(); filteredTasks.forEach(t => (t.tags || []).forEach(tag => set.add(tag))); return [...set].sort(); }, [filteredTasks]);
-
   const topTasks = useMemo(() => filteredTasks.filter(t => !t.parentId), [filteredTasks]);
   const childMap = useMemo(() => {
     const m: Record<string, Task[]> = {};
@@ -190,17 +198,15 @@ export default function Tasks() {
   const toggleTag = toggleSetItem(setSelectedTags);
   function clearFilters() { setSelectedStatuses(new Set()); setSelectedPriorities(new Set()); setSelectedLevels(new Set()); setSelectedCategories(new Set()); setSelectedTags(new Set()); setSelectedPersons(new Set()); setTimeFilter('all'); setSearchQuery(''); setCustomDateFrom(''); setCustomDateTo(''); setShowCustomDate(false); }
   function handleSort(field: string) { if (sortField === field) setSortDir(d => d === 'asc' ? 'desc' : 'asc'); else { setSortField(field); setSortDir('asc'); } }
-  function addCustomColumn() { const n = newColName.trim(); if (n && !customColumns.includes(n)) { setCustomColumns(prev => [...prev, n]); setNewColName(''); } }
-  function removeCustomColumn(idx: number) { setCustomColumns(prev => prev.filter((_, i) => i !== idx)); }
 
   function handleCreateFromTemplate() {
     const tpl = taskTemplates.find(t => t.id === selectedTemplate);
     if (!tpl) return;
     try {
       const data = JSON.parse(tpl.content);
-      dispatch({ type: 'ADD_TASK', payload: { title: data.title || tpl.title, description: data.description || '', projectId: data.projectId || null, goalId: data.goalId || null, parentId: null, status: 'todo' as TaskStatus, priority: (data.priority || 'medium') as TaskPriority, leaderId: data.leaderId || state.currentUser?.id || '', supporterIds: data.supporterIds || [], tags: data.tags || [], category: data.category || '', startDate: data.startDate || null, dueDate: data.dueDate || null, reminderDate: data.reminderDate || null, completedAt: null, subtasks: data.subtasks || [], attachments: [], trackingRecords: [], repeatCycle: data.repeatCycle || 'none', summary: '' } });
+      dispatch({ type: 'ADD_TASK', payload: { title: data.title || tpl.title, description: data.description || '', projectId: data.projectId || null, goalId: data.goalId || null, parentId: null, status: 'todo' as TaskStatus, priority: (data.priority || 'medium') as TaskPriority, leaderId: data.leaderId || state.currentUser?.id || '', supporterIds: data.supporterIds || [], tags: data.tags || [], category: data.category || '', appType: 'personal', startDate: data.startDate || null, dueDate: data.dueDate || null, reminderDate: data.reminderDate || null, completedAt: null, subtasks: data.subtasks || [], attachments: [], trackingRecords: [], repeatCycle: data.repeatCycle || 'none', blockedBy: [], sprintId: null, summary: '', teamId: '__default__', discussionThreadId: null } });
     } catch {
-      dispatch({ type: 'ADD_TASK', payload: { title: tpl.title, description: tpl.description, projectId: null, goalId: null, parentId: null, status: 'todo' as TaskStatus, priority: 'medium' as TaskPriority, leaderId: state.currentUser?.id || '', supporterIds: [], tags: [], category: '', startDate: null, dueDate: null, reminderDate: null, completedAt: null, subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none', summary: '' } });
+      dispatch({ type: 'ADD_TASK', payload: { title: tpl.title, description: tpl.description, projectId: null, goalId: null, parentId: null, status: 'todo' as TaskStatus, priority: 'medium' as TaskPriority, leaderId: state.currentUser?.id || '', supporterIds: [], tags: [], category: '', appType: 'personal', startDate: null, dueDate: null, reminderDate: null, completedAt: null, subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none', blockedBy: [], sprintId: null, summary: '', teamId: '__default__', discussionThreadId: null } });
     }
     setShowCreateDialog(false); setFromTemplate(false); setSelectedTemplate('');
   }
@@ -221,264 +227,6 @@ export default function Tasks() {
     return res;
   }
 
-  // Pre-compute kanban group data at component level (not inside conditional renders)
-  const kanbanUsedCategories = useMemo(() => {
-    const set = new Set<string>();
-    filteredTasks.forEach(t => { if (t.category) set.add(t.category); });
-    return [...set].sort();
-  }, [filteredTasks]);
-
-  const kanbanUsedPersons = useMemo(() => {
-    const map = new Map<string, string>();
-    filteredTasks.forEach(t => {
-      if (t.leaderId && !map.has(t.leaderId)) {
-        const name = getName(t.leaderId);
-        if (name && name !== '未知') map.set(t.leaderId, name);
-      }
-    });
-    return [...map.entries()];
-  }, [filteredTasks, getName]);
-
-  // Virtual scroll for table view (must be at component top level, not inside renderTable)
-  const TASK_TABLE_ROW_H = 42;
-  const taskTableVirtual = useVirtualScroll({ itemCount: sortedTasks.length, rowHeight: TASK_TABLE_ROW_H });
-
-  function renderBoard() {
-    const onOpenDetail = (task: Task) => setDetailItem({ type: 'task', id: task.id });
-    const GROUP_OPTIONS: Array<{ key: KanbanGroupBy; label: string }> = [
-      { key: 'status', label: '状态' }, { key: 'tag', label: '标签' },
-      { key: 'priority', label: '紧急程度' }, { key: 'category', label: '分类' },
-      { key: 'level', label: '等级' }, { key: 'person', label: '人员' },
-      { key: 'time', label: '时间' },
-    ];
-    const groupByBtns = (
-      <div className="flex items-center gap-1 overflow-x-auto pb-1 -mx-1 px-1">
-        {GROUP_OPTIONS.map(opt => (
-          <button key={opt.key} className={`text-xs px-2.5 py-1 rounded-md transition-colors whitespace-nowrap flex-shrink-0 ${kanbanGroupBy === opt.key ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'}`} onClick={() => setKanbanGroupBy(opt.key)}>{opt.label}</button>
-        ))}
-      </div>
-    );
-
-    function renderKanbanColumns(cols: Array<{ key: string; label: string; color?: string }>, getItems: (col: string) => Task[], showStatus?: boolean, enableDrag?: boolean, onDropCustom?: (taskId: string, colKey: string) => void) {
-      return (
-        <div className="overflow-x-auto -mx-4 px-4 pb-2"><div className="flex gap-4 min-w-max">
-          {cols.map(col => {
-            const items = getItems(col.key);
-            return (
-              <div key={col.key} className={`w-[260px] sm:w-[300px] flex-shrink-0 bg-muted/30 rounded-xl border border-border pt-3`} onDragOver={(e: React.DragEvent) => e.preventDefault()}               onDrop={(e: React.DragEvent) => { e.preventDefault(); const taskId = e.dataTransfer.getData('text/plain'); if (!taskId || !can('tasks_edit')) return; if (onDropCustom) { onDropCustom(taskId, col.key); return; } if (enableDrag) { const validStatuses: Record<string, TaskStatus> = { todo: 'todo', in_progress: 'in_progress', done: 'done', blocked: 'blocked', cancelled: 'cancelled' }; const newStatus = validStatuses[col.key]; if (newStatus) { const t = state.tasks.find(x => x.id === taskId); dispatch({ type: 'UPDATE_TASK', payload: { id: taskId, updates: { status: newStatus } } }); broadcastOp({ type: 'update', entity: 'task', entityId: taskId, field: 'status', oldValue: t?.status || '', newValue: newStatus }); } } }}>
-                <div className={`flex items-center gap-2 px-4 pb-2 border-b-2 mx-3 mb-3 ${col.color || 'border-t-gray-400'}`}><span className="font-semibold text-sm">{col.label}</span><span className="text-xs text-muted-foreground ml-auto">{items.length}</span></div>
-                <div className="px-3 pb-3 space-y-2 max-h-[calc(100vh-320px)] overflow-y-auto">{items.length === 0 && <EmptyState title="暂无任务" compact />}{items.map(task => <TaskCard key={task.id} task={task} compact tags={tags} commentCounts={commentCounts} batchProps={batchProps} onOpenDetail={onOpenDetail} getName={getName} getAvatar={getAvatar} enableDrag={!!enableDrag || !!onDropCustom} />)}</div>
-              </div>
-            );
-          })}
-        </div></div>
-      );
-    }
-
-    if (kanbanGroupBy === 'tag') {
-      const tagColumns = usedTagNames.length > 0 ? [...usedTagNames, '未分类'] : ['未分类'];
-      return (
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 flex-wrap">{groupByBtns}</div>
-          {renderKanbanColumns(tagColumns.map(t => ({ key: t, label: t, color: 'border-t-gray-400' })), col => filteredTasks.filter(t => t.status !== 'done' && t.status !== 'cancelled' && (col === '未分类' ? (t.tags || []).length === 0 : (t.tags || []).includes(col))))}
-        </div>
-      );
-    }
-
-    if (kanbanGroupBy === 'priority') {
-      const priorityCols = [
-        { key: 'urgent', label: '紧急', color: 'border-t-red-500' },
-        { key: 'high', label: '高', color: 'border-t-orange-500' },
-        { key: 'medium', label: '中', color: 'border-t-yellow-500' },
-        { key: 'low', label: '低', color: 'border-t-blue-500' },
-      ];
-      return (
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 flex-wrap">{groupByBtns}</div>
-          {renderKanbanColumns(priorityCols, col => filteredTasks.filter(t => t.priority === col), true, undefined, (taskId, colKey) => { const pMap: Record<string, TaskPriority> = { urgent: 'urgent', high: 'high', medium: 'medium', low: 'low' }; if (pMap[colKey]) dispatch({ type: 'UPDATE_TASK', payload: { id: taskId, updates: { priority: pMap[colKey] } } }); })}
-        </div>
-      );
-    }
-
-    if (kanbanGroupBy === 'category') {
-      const catCols = kanbanUsedCategories.length > 0 ? [...kanbanUsedCategories, '未分类'] : ['未分类'];
-      return (
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 flex-wrap">{groupByBtns}</div>
-          {renderKanbanColumns(catCols.map(c => ({ key: c, label: c, color: 'border-t-gray-400' })), col => filteredTasks.filter(t => col === '未分类' ? !t.category : t.category === col), true)}
-        </div>
-      );
-    }
-
-    if (kanbanGroupBy === 'level') {
-      const levelCols = [
-        { key: 'S', label: 'S 紧急', color: 'border-t-red-600' },
-        { key: 'A', label: 'A 高', color: 'border-t-orange-500' },
-        { key: 'B', label: 'B 中', color: 'border-t-yellow-500' },
-        { key: 'C', label: 'C 低', color: 'border-t-green-500' },
-      ];
-      const bpMap2: Record<string, string> = { urgent: 'S', high: 'A', medium: 'B', low: 'C' };
-      return (
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 flex-wrap">{groupByBtns}</div>
-          {renderKanbanColumns(levelCols, col => filteredTasks.filter(t => bpMap2[t.priority] === col), true, undefined, (taskId, colKey) => { const bpToP: Record<string, TaskPriority> = { S: 'urgent', A: 'high', B: 'medium', C: 'low' }; if (bpToP[colKey]) dispatch({ type: 'UPDATE_TASK', payload: { id: taskId, updates: { priority: bpToP[colKey] } } }); })}
-        </div>
-      );
-    }
-
-    if (kanbanGroupBy === 'person') {
-      const personCols = kanbanUsedPersons.map(([id, name]) => ({ key: id, label: name, color: 'border-t-gray-400' }));
-      return (
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 flex-wrap">{groupByBtns}</div>
-          {personCols.length > 0 ? renderKanbanColumns(personCols, col => filteredTasks.filter(t => t.leaderId === col), true) : <EmptyState title="暂无数据" compact />}
-        </div>
-      );
-    }
-
-    if (kanbanGroupBy === 'time') {
-      const weekEnd = new Date(); weekEnd.setDate(weekEnd.getDate() + 7);
-      const weekEndStr = weekEnd.toISOString().split('T')[0];
-      const timeCols = [
-        { key: 'overdue', label: '已逾期', color: 'border-t-red-500' },
-        { key: 'today', label: '今天', color: 'border-t-orange-500' },
-        { key: 'week', label: '本周', color: 'border-t-blue-500' },
-        { key: 'later', label: '更晚', color: 'border-t-gray-400' },
-        { key: 'none', label: '无截止', color: 'border-t-gray-300' },
-      ];
-      return (
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 flex-wrap">{groupByBtns}</div>
-          {renderKanbanColumns(timeCols, col => filteredTasks.filter(t => {
-            if (col === 'overdue') return t.dueDate && t.dueDate < getTodayStr() && t.status !== 'done' && t.status !== 'cancelled';
-            if (col === 'today') return t.dueDate === getTodayStr();
-            if (col === 'week') return t.dueDate > getTodayStr() && t.dueDate <= weekEndStr;
-            if (col === 'later') return t.dueDate > weekEndStr;
-            if (col === 'none') return !t.dueDate;
-            return false;
-          }), true)}
-        </div>
-      );
-    }
-
-    if (kanbanCustomMode) {
-      return (
-        <div className="space-y-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            {groupByBtns}
-            <button className="text-xs px-3 py-1.5 rounded-lg border border-border hover:bg-muted transition-colors" onClick={() => setKanbanCustomMode(false)}>默认看板</button>
-            {customColumns.map((col, idx) => <span key={col} className="text-xs px-2 py-1 bg-muted rounded-lg flex items-center gap-1">{col}<button className="hover:text-red-500" onClick={() => removeCustomColumn(idx)}>✕</button></span>)}
-            <input type="text" placeholder="列名" value={newColName} onChange={e => setNewColName(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') addCustomColumn(); }} className="text-xs border border-border rounded-lg px-2 py-1 w-20 focus:outline-none focus:ring-1 focus:ring-primary/20" />
-            <button className="text-xs px-2 py-1 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90" onClick={addCustomColumn}>+</button>
-          </div>
-          <div className="overflow-x-auto -mx-4 px-4 pb-2"><div className="flex gap-4 min-w-max">
-            {customColumns.map(col => (
-              <div key={col} className="w-[260px] sm:w-[300px] flex-shrink-0 bg-muted/30 rounded-xl border border-border pt-3">
-                <div className="flex items-center gap-2 px-4 pb-2 border-b-2 mx-3 mb-3 border-t-blue-400"><span className="font-semibold text-sm">{col}</span></div>
-                <div className="px-3 pb-3 space-y-2 max-h-[calc(100vh-320px)] overflow-y-auto">{(customColumns.length <= 3 ? filteredTasks.filter(t => { const statusMap: Record<string, string> = { '待处理': 'todo', '进行中': 'in_progress', '已完成': 'done' }; return statusMap[col] ? t.status === statusMap[col] : false; }) : filteredTasks).map(task => <TaskCard key={task.id} task={task} compact tags={tags} commentCounts={commentCounts} batchProps={batchProps} onOpenDetail={onOpenDetail} getName={getName} getAvatar={getAvatar} />)}{filteredTasks.length === 0 && <EmptyState title="暂无任务" compact />}</div>
-              </div>
-            ))}
-          </div></div>
-        </div>
-      );
-    }
-    return (
-      <div className="space-y-3">
-        <div className="flex items-center gap-2 flex-wrap">
-          {groupByBtns}
-          <button className="text-xs px-3 py-1.5 rounded-lg border border-border hover:bg-muted transition-colors" onClick={() => setKanbanCustomMode(true)}>自定义看板</button>
-        </div>
-        {renderKanbanColumns(BOARD_COLUMNS.map(c => ({ key: c.key, label: c.label, color: c.color })), col => filteredTasks.filter(t => t.status === col), true, true)}
-      </div>
-    );
-  }
-
-  function renderList() {
-    const shownIds = groupByDate ? new Set(listGroups.flatMap(g => g.tasks.map(t => t.id))) : null;
-    const onOpenDetail = (task: Task) => setDetailItem({ type: 'task', id: task.id });
-    const onToggleExpand = (id: string) => setExpandedTask(prev => prev === id ? null : id);
-    const onToggleSubtask = (taskId: string, subtaskId: string) => dispatch({ type: 'TOGGLE_SUBTASK', payload: { taskId, subtaskId } });
-    const onUpdateStatus = (taskId: string, status: TaskStatus) => { if (!can('tasks_edit')) return; dispatch({ type: 'UPDATE_TASK', payload: { id: taskId, updates: { status } } }); };
-    const allShownTaskIds = topTasks.filter(t => !shownIds || shownIds.has(t.id)).map(t => t.id);
-    const allSelected = allShownTaskIds.length > 0 && allShownTaskIds.every(id => selectedIds.has(id));
-    const someSelected = allShownTaskIds.some(id => selectedIds.has(id));
-    return (
-      <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
-        {filteredTasks.length > 0 && (
-          <div className="px-4 py-2 border-b border-border flex items-center gap-2 bg-muted/30">
-            <span onClick={e => e.stopPropagation()}><input type="checkbox" checked={allSelected} ref={el => { if (el) el.indeterminate = someSelected && !allSelected; }} onChange={e => { e.stopPropagation(); if (allSelected) setSelectedIds(prev => { const next = new Set(prev); allShownTaskIds.forEach(id => next.delete(id)); return next; }); else setSelectedIds(prev => { const next = new Set(prev); allShownTaskIds.forEach(id => next.add(id)); return next; }); }} className="cursor-pointer" /></span>
-            <span className="text-xs text-muted-foreground">{allSelected ? '取消全选' : '全选'} ({filteredTasks.length})</span>
-          </div>
-        )}
-        {listGroups.length === 0 && <div className="px-2"><EmptyState icon={FileText} title="暂无匹配任务" compact /></div>}
-        {listGroups.map(group => (
-          <div key={group.key}>
-            {group.label && <div className="px-4 py-2 bg-muted/50 border-b border-border/50 flex items-center gap-2"><Calendar className="w-3.5 h-3.5 text-muted-foreground" /><span className="text-xs font-semibold text-muted-foreground">{group.label === getTodayStr() ? '今天' : group.label}</span><span className="text-xs text-muted-foreground">({group.tasks.length})</span></div>}
-            {topTasks.map(task => {
-              if (shownIds && !shownIds.has(task.id)) return null;
-              if (shownIds) { const desc = [task, ...getAllDescendants(task.id)]; if (!desc.every(d => shownIds.has(d.id))) return null; }
-              return <TaskRow key={task.id} task={task} depth={0} childMap={childMap} expandedTask={expandedTask} commentCounts={commentCounts} batchProps={batchProps} onOpenDetail={onOpenDetail} onToggleExpand={onToggleExpand} onToggleSubtask={onToggleSubtask} onUpdateStatus={onUpdateStatus} getName={getName} getAvatar={getAvatar} getProjectTitle={getProjectTitleFn} />;
-            })}
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  function renderTable() {
-    const needsVirtual = sortedTasks.length > 50;
-    const virtual = taskTableVirtual;
-    const TABLE_ROW_H = TASK_TABLE_ROW_H;
-    const visibleTasks = needsVirtual ? sortedTasks.slice(virtual.startIdx, virtual.endIdx) : sortedTasks;
-    return (
-      <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
-        <div className={`overflow-x-auto${needsVirtual ? ' overflow-y-auto' : ''}`} style={needsVirtual ? { maxHeight: 'calc(100vh - 220px)' } : undefined} ref={needsVirtual ? virtual.scrollRef : undefined} onScroll={needsVirtual ? virtual.onScroll : undefined}>
-          <table className="w-full text-sm">
-            <thead className={`bg-muted/50 border-b border-border${needsVirtual ? ' sticky top-0 z-10' : ''}`}>
-              <tr>
-                {batchProps.batchMode && <th className="w-10 px-2"><input type="checkbox" checked={sortedTasks.length > 0 && batchProps.selectedIds.size === sortedTasks.length} className="rounded" onChange={e => { e.stopPropagation(); if (sortedTasks.length > 0 && batchProps.selectedIds.size === sortedTasks.length) { setSelectedIds(new Set()); } else { setSelectedIds(new Set(sortedTasks.map(t => t.id))); } }} /></th>}
-                {[
-                  { field: 'title', label: '任务名称' }, { field: 'status', label: '状态' }, { field: 'priority', label: '紧急程度' },
-                  { field: 'category', label: '分类' }, { field: 'leaderId', label: '主导人' }, { field: 'dueDate', label: '截止日期' },
-                  { field: 'projectId', label: '所属项目' }, { field: 'createdAt', label: '创建时间' },
-                ].map(col => <th key={col.field} className="text-left px-4 py-3 font-medium text-xs text-muted-foreground whitespace-nowrap cursor-pointer hover:text-foreground select-none" onClick={() => handleSort(col.field)}><span className="flex items-center gap-1">{col.label}{sortField === col.field && <span>{sortDir === 'asc' ? '\u2191' : '\u2193'}</span>}</span></th>)}
-                <th className="text-left px-3 py-3 font-medium text-xs text-muted-foreground whitespace-nowrap">@</th>
-              </tr>
-            </thead>
-            <tbody>
-              {sortedTasks.length === 0 && <tr><td colSpan={9} className="text-center py-12 text-muted-foreground text-sm">暂无匹配任务</td></tr>}
-              {needsVirtual && virtual.startIdx > 0 && <tr style={{ height: virtual.startIdx * TABLE_ROW_H }} />}
-              {visibleTasks.map(task => {
-                const od = isOverdue(task);
-                return (
-                  <tr key={task.id} className={cn('border-b border-border/50 hover:bg-muted/30 cursor-pointer transition-colors', od && 'bg-red-50/30')} onClick={() => setDetailItem({ type: 'task', id: task.id })}>
-                    {batchProps.batchMode && <td className="px-2" onClick={e => e.stopPropagation()}><input type="checkbox" checked={batchProps.selectedIds.has(task.id)} className="rounded" onChange={() => batchProps.onToggleSelect(task.id)} /></td>}
-                    <td className="px-4 py-2.5"><div className="flex items-center gap-2 min-w-[200px]">{task.parentId && <ChevronRight className="w-3.5 h-3.5 text-purple-400 flex-shrink-0" />}<span className={cn('truncate', task.status === 'done' && 'line-through text-muted-foreground')}>{task.title}</span>{getTaskTitle(task.parentId) && <span className="text-[10px] text-purple-600 bg-purple-50 px-1 py-0.5 rounded whitespace-nowrap flex-shrink-0">{getTaskTitle(task.parentId)}</span>}</div></td>
-                    <td className="px-4 py-2.5"><StatusBadge status={task.status} /></td>
-                    <td className="px-4 py-2.5"><PriorityBadge priority={task.priority} /></td>
-                    <td className="px-4 py-2.5 text-xs text-muted-foreground">{task.category || '-'}</td>
-                    <td className="px-4 py-2.5"><div className="flex items-center gap-1.5"><div className="w-4 h-4 rounded-full bg-primary/10 text-primary flex items-center justify-center text-[8px] font-bold flex-shrink-0">{getAvatar(task.leaderId)}</div><span className="text-xs">{getName(task.leaderId)}</span></div></td>
-                    <td className="px-4 py-2.5"><span className={cn('text-xs whitespace-nowrap', od ? 'text-red-500 font-medium' : 'text-muted-foreground')}>{task.dueDate || '-'}</span></td>
-                    <td className="px-4 py-2.5 text-xs text-muted-foreground whitespace-nowrap">{getProjectTitleFn(task.projectId) || '-'}</td>
-                    <td className="px-4 py-2.5 text-xs text-muted-foreground whitespace-nowrap">{task.createdAt?.split('T')[0] || '-'}</td>
-                    <td className="px-3 py-2.5 text-xs text-muted-foreground">{commentCounts[task.id] || 0}</td>
-                  </tr>
-                );
-              })}
-              {needsVirtual && virtual.endIdx < sortedTasks.length && <tr style={{ height: (sortedTasks.length - virtual.endIdx) * TABLE_ROW_H }} />}
-            </tbody>
-          </table>
-         </div>
-        {sortedTasks.length > 50 && (
-          <div className="px-4 py-2 border-t border-border text-xs text-muted-foreground flex items-center justify-between bg-muted/30">
-            <span>共 {sortedTasks.length} 条记录（虚拟滚动已启用）</span>
-            <span>已显示 {visibleTasks.length} 条</span>
-          </div>
-        )}
-      </div>
-    );
-  }
-
   const activeFilterCount = (selectedStatuses.size > 0 ? 1 : 0) + (selectedPriorities.size > 0 ? 1 : 0) + (selectedLevels.size > 0 ? 1 : 0) + (selectedCategories.size > 0 ? 1 : 0) + (selectedTags.size > 0 ? 1 : 0) + (selectedPersons.size > 0 ? 1 : 0) + (timeFilter !== 'all' ? 1 : 0);
 
   const toggleSelectAll = useCallback(() => {
@@ -495,7 +243,7 @@ export default function Tasks() {
   function doCreateTask() {
     const title = (document.getElementById('new-task-title') as HTMLInputElement)?.value?.trim();
     if (!title) return;
-    dispatch({ type: 'ADD_TASK', payload: { title, description: (document.getElementById('new-task-desc') as HTMLTextAreaElement)?.value || '', projectId: (document.getElementById('new-task-project') as HTMLSelectElement)?.value || null, goalId: (document.getElementById('new-task-goal') as HTMLSelectElement)?.value || null, parentId: (document.getElementById('new-task-parent') as HTMLSelectElement)?.value || null, status: 'todo' as TaskStatus, priority: ((document.getElementById('new-task-priority') as HTMLSelectElement)?.value || 'medium') as TaskPriority, leaderId: (document.getElementById('new-task-leader') as HTMLSelectElement)?.value || state.currentUser?.id || '', supporterIds: Array.from(newSupporters), tags: Array.from(newTags), category: (document.getElementById('new-task-category') as HTMLInputElement)?.value || '', startDate: (document.getElementById('new-task-start') as HTMLInputElement)?.value || null, dueDate: (document.getElementById('new-task-due') as HTMLInputElement)?.value || null, reminderDate: null, completedAt: null, subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none', summary: '' } });
+    dispatch({ type: 'ADD_TASK', payload: { title, description: (document.getElementById('new-task-desc') as HTMLTextAreaElement)?.value || '', projectId: (document.getElementById('new-task-project') as HTMLSelectElement)?.value || null, goalId: (document.getElementById('new-task-goal') as HTMLSelectElement)?.value || null, parentId: (document.getElementById('new-task-parent') as HTMLSelectElement)?.value || null, status: 'todo' as TaskStatus, priority: ((document.getElementById('new-task-priority') as HTMLSelectElement)?.value || 'medium') as TaskPriority, leaderId: (document.getElementById('new-task-leader') as HTMLSelectElement)?.value || state.currentUser?.id || '', supporterIds: Array.from(newSupporters), tags: Array.from(newTags), category: (document.getElementById('new-task-category') as HTMLInputElement)?.value || '', appType: 'personal', startDate: (document.getElementById('new-task-start') as HTMLInputElement)?.value || null, dueDate: (document.getElementById('new-task-due') as HTMLInputElement)?.value || null, reminderDate: null, completedAt: null, subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none', blockedBy: [], sprintId: null, summary: '', teamId: '__default__', discussionThreadId: null } });
     closeCreateDialog();
   }
 
@@ -527,13 +275,16 @@ export default function Tasks() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1">
-            {VIEW_TABS.map(tab => <button key={tab.key} className={cn('px-3 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap flex-shrink-0', viewMode === tab.key ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80 text-muted-foreground')} onClick={() => setViewMode(tab.key)}>{tab.label}</button>)}
+          <div className={cn('flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1 transition-opacity', viewPending && 'opacity-50')}>
+            {viewRegistry.getAll().map(v => {
+              const Icon = v.icon;
+              return <button key={v.id} className={cn('px-3 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap flex-shrink-0 flex items-center gap-1.5', viewMode === v.id ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80 text-muted-foreground')} onClick={() => startViewTransition(() => setViewMode(v.id as ViewMode))}>{Icon && <Icon size={14} />}{v.label}</button>;
+            })}
           </div>
 
           <div className="bg-card rounded-xl border border-border p-2.5 md:p-3 flex items-center gap-2 flex-wrap">
             <Filter size={14} className="text-muted-foreground flex-shrink-0" />
-             <div className="relative flex-1 min-w-[160px] max-w-[260px]"><Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" /><input data-search-input type="text" className="w-full pl-8 pr-3 py-1.5 text-sm border border-input rounded-lg bg-muted/30 focus:outline-none focus:ring-1 focus:ring-ring" placeholder="搜索任务..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} /></div>
+             <div className="relative flex-1 min-w-[160px] max-w-[260px]"><Search className={cn('absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4', isSearchStale ? 'text-primary animate-pulse' : 'text-muted-foreground')} /><input data-search-input type="text" className="w-full pl-8 pr-3 py-1.5 text-sm border border-input rounded-lg bg-muted/30 focus:outline-none focus:ring-1 focus:ring-ring" placeholder="搜索任务..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />{isSearchStale && <span className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3 h-3 border-2 border-primary border-t-transparent rounded-full animate-spin" />}</div>
             <MultiSelectFilter label="状态" options={[{value:'todo',label:'待处理'},{value:'in_progress',label:'进行中'},{value:'done',label:'已完成'},{value:'blocked',label:'已阻塞'},{value:'cancelled',label:'已取消'}]} selected={selectedStatuses} onToggle={toggleStatus} onClear={() => setSelectedStatuses(new Set())} />
             <MultiSelectFilter label="紧急程度" options={[{value:'urgent',label:'紧急'},{value:'high',label:'高'},{value:'medium',label:'中'},{value:'low',label:'低'}]} selected={selectedPriorities} onToggle={togglePriority} onClear={() => setSelectedPriorities(new Set())} />
             <MultiSelectFilter label="重要程度" options={[{value:'S',label:'S级'},{value:'A',label:'A级'},{value:'B',label:'B级'},{value:'C',label:'C级'}]} selected={selectedLevels} onToggle={toggleLevel} onClear={() => setSelectedLevels(new Set())} />
@@ -556,11 +307,43 @@ export default function Tasks() {
             <span className="text-xs text-muted-foreground ml-auto">{filteredTasks.length} 条</span>
           </div>
 
-          {viewMode === 'board' && renderBoard()}
-          {viewMode === 'list' && renderList()}
-          {viewMode === 'table' && renderTable()}
-          {viewMode === 'matrix' && <TaskMatrixView filteredTasks={filteredTasks} setDetailItem={setDetailItem} getMemberName={getName} getQuadrantForPriority={getQuadrantForPriority} handleDropToQuadrant={handleDropToQuadrant} commentCounts={commentCounts} batchProps={batchProps} />}
-          {viewMode === 'timeline' && <TaskTimelineView timelineBuckets={timelineBuckets} commentCounts={commentCounts} batchProps={batchProps} onOpenDetail={(task: Task) => setDetailItem({ type: 'task', id: task.id })} getName={getName} getAvatar={getAvatar} getProjectTitle={getProjectTitleFn} />}
+          {(() => {
+            const viewDef = viewRegistry.get(viewMode);
+            if (!viewDef) return null;
+            const ViewComponent = viewDef.component;
+            const commonProps: Record<string, any> = {
+              filteredTasks,
+              sortedTasks,
+              timelineBuckets,
+              listGroups,
+              groupByDate,
+              topTasks,
+              childMap,
+              expandedTask,
+              commentCounts,
+              batchProps,
+              tags,
+              setDetailItem,
+              getName,
+              getAvatar,
+              dispatch,
+              setExpandedTask,
+              sortField,
+              sortDir,
+              handleSort,
+              getTaskTitle,
+              getProjectTitle: (id: string | null) => getProjectTitleFn(id || undefined),
+              getMemberName: getName,
+              getQuadrantForPriority,
+              handleDropToQuadrant,
+              onOpenDetail: (task: Task) => setDetailItem({ type: 'task', id: task.id }),
+            };
+            return (
+              <Suspense fallback={null}>
+                <ViewComponent {...commonProps} />
+              </Suspense>
+            );
+          })()}
         </div>
       </div>
 

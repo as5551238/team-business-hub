@@ -73,7 +73,7 @@ export function projectReducer(state: AppState, action: Action): AppState | null
             delete updates.status;
             s.notifications.unshift({ id: genId('n'), type: 'sync', title: '状态变更被拒绝', message: `「${s.projects[idx].title}」的状态无法从「${oldStatus}」变为「${updates.status}」，流程规则限制`, relatedId: s.projects[idx].id, relatedType: 'project', memberId: state.currentUser?.id || '', read: false, createdAt: new Date().toISOString() });
           } else if (rule) {
-            executeAutomationActions(s, rule as AutomationRule, s.projects[idx].id, 'project', s.projects[idx].title);
+            executeAutomationActions(s, rule as unknown as AutomationRule, s.projects[idx].id, 'project', s.projects[idx].title);
           }
         }
         s.projects[idx] = { ...s.projects[idx], ...updates, updatedAt: now };

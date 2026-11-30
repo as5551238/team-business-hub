@@ -14,6 +14,7 @@ const Tasks = lazy(() => import('@/pages/Tasks'));
 const Insight = lazy(() => import('@/pages/Insight'));
 const Knowledge = lazy(() => import('@/pages/Knowledge'));
 const Admin = lazy(() => import('@/pages/Admin'));
+const Health = lazy(() => import('@/pages/Health'));
 const PrivacyPage = lazy(() => import('@/pages/PrivacyPage').then(m => ({ default: m.PrivacyPage })));
 const ConsentDialog = lazy(() => import('@/pages/PrivacyPage').then(m => ({ default: m.ConsentDialog })));
 import { StoreProvider, useStore } from '@/store/useStore';
@@ -24,7 +25,7 @@ import { wechatOAuthLogin, phoneOtpLogin, emailMagicLink } from '@/lib/authBridg
 
 // Per-page ErrorBoundary - one page crash won't take down others
 class PageErrorBoundary extends Component<{ children: ReactNode; name: string }, { hasError: boolean; error: Error | null }> {
-  state = { hasError: false, error: null };
+  state = { hasError: false, error: null as Error | null };
   static getDerivedStateFromError(error: Error) { return { hasError: true, error }; }
   componentDidCatch(error: Error, info: ErrorInfo) {
     import('@/lib/sentry').then(m => m.captureException?.(error, { componentStack: info.componentStack })).catch(() => {});
@@ -37,13 +38,13 @@ class PageErrorBoundary extends Component<{ children: ReactNode; name: string },
   }
 }
 
-type Page = 'dashboard' | 'goals' | 'projects' | 'tasks' | 'insight' | 'knowledge' | 'admin' | 'privacy';
+type Page = 'dashboard' | 'goals' | 'projects' | 'tasks' | 'insight' | 'knowledge' | 'admin' | 'health' | 'privacy';
 
 const LOGIN_KEY = 'tbh-current-user';
 const TEAM_KEY = 'tbh-current-team';
 import { genId } from '@/store/utils';
 
-const PAGE_LABELS: Record<Page, string> = { dashboard: '工作台', goals: '目标管理', projects: '项目中心', tasks: '任务中心', insight: '数据洞察', knowledge: '知识库', admin: '管理中心', privacy: '隐私设置' };
+const PAGE_LABELS: Record<Page, string> = { dashboard: '工作台', goals: '目标管理', projects: '项目中心', tasks: '任务中心', insight: '数据洞察', knowledge: '知识库', admin: '管理中心', health: '生产监控', privacy: '隐私设置' };
 function navLabel(p: Page) { return PAGE_LABELS[p] || p; }
 
 function LoginScreen({ onLogin }: { onLogin: (userId: string) => void }) {
@@ -247,7 +248,7 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string) => void }) {
       return;
     }
     const newId = genId('m');
-    dispatch({ type: 'ADD_MEMBER', payload: { id: newId, name: name.trim(), nickname: name.trim(), phone: phone.trim(), wechatId: wechatId.trim(), email: email.trim(), role: 'member' as const, department: '', avatar: name.trim().charAt(0).toUpperCase(), status: 'active' as const, permissions: [] } });
+    dispatch({ type: 'ADD_MEMBER', payload: { id: newId, name: name.trim(), nickname: name.trim(), phone: phone.trim(), wechatId: wechatId.trim(), email: email.trim(), role: 'member' as const, department: '', avatar: name.trim().charAt(0).toUpperCase(), status: 'active' as const, permissions: [], teamId: '__default__' } });
     try { localStorage.setItem(LOGIN_KEY, newId); localStorage.setItem('tbh-login-time', String(Date.now())); } catch {}
     setVerifiedUserId(newId);
     dispatch({ type: 'SET_CURRENT_USER', payload: newId });
@@ -515,7 +516,7 @@ function AppInner({ loggedIn }: { loggedIn: string }) {
   // Hash format: #/dashboard, #/goals, #/tasks, etc.
   const PAGE_FROM_HASH = (hash: string): Page => {
     const p = hash.replace(/^#\/?/, '') as Page;
-    const valid: Page[] = ['dashboard', 'goals', 'projects', 'tasks', 'insight', 'knowledge', 'admin', 'privacy'];
+    const valid: Page[] = ['dashboard', 'goals', 'projects', 'tasks', 'insight', 'knowledge', 'admin', 'health', 'privacy'];
     return valid.includes(p) ? p : 'dashboard';
   };
   const [currentPage, setCurrentPage] = useState<Page>(() => PAGE_FROM_HASH(window.location.hash));
@@ -566,8 +567,9 @@ function AppInner({ loggedIn }: { loggedIn: string }) {
       case 'insight': return <Insight />;
       case 'knowledge': return <Knowledge />;
       case 'admin': return <Admin />;
+      case 'health': return <Health />;
       case 'privacy': return <PrivacyPage onBack={() => navigateTo('dashboard')} />;
-      default: return <Dashboard />;
+      default: return <Dashboard onPageChange={(p: string) => navigateTo(p as Page)} />;
     }
   }
 

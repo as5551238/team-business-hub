@@ -69,7 +69,7 @@ function BookmarksWidget() {
       updateBookmark(editId, { title: formTitle.trim(), url, category: formCategory, icon: formIcon });
       setEditId(null);
     } else {
-      addBookmark({ title: formTitle.trim(), url, category: formCategory, icon: formIcon || '🔗', order: bookmarks.length });
+      addBookmark({ title: formTitle.trim(), url, category: formCategory, icon: formIcon || '🔗', order: bookmarks.length, teamId: '__default__' });
     }
     setFormTitle(''); setFormUrl(''); setFormCategory('工作'); setFormIcon(''); setShowAdd(false);
   }

@@ -1,4 +1,4 @@
-import type { AppState, Goal, Project, Task, Permission, PermissionAction, MemberRole, AutomationRule, AutomationTrigger, AutomationAction, StatusFlowRule, ItemType } from '@/types';
+import type { AppState, Goal, Project, Task, Permission, PermissionAction, MemberRole, AutomationRule, AutomationTrigger, AutomationAction, StatusFlowRule, ItemType, TaskPriority, SubTask } from '@/types';
 import { genId } from './utils';
 import { supabaseUpdate } from './supabase';
 import { calcDualTrack, calcKpiKrScore } from '@/lib/kpiScoring';
@@ -218,7 +218,7 @@ export function executeAutomationActions(s: AppState, rule: AutomationRule | { a
           const parentTask = s.tasks.find(t => t.id === itemId);
           if (!parentTask) continue;
           if (!parentTask.subtasks) parentTask.subtasks = [];
-          const subtask = { id: genId('sub'), title: act.config.title, completed: false, priority: act.config.priority ?? parentTask.priority ?? 'medium', dueDate: act.config.dueDate ?? null, reminderDate: null, leaderId: act.config.memberId ?? parentTask.leaderId ?? '', supporterIds: [], tags: [], attachments: [], trackingRecords: [], repeatCycle: 'none', createdAt: new Date().toISOString() };
+          const subtask: SubTask = { id: genId('sub'), title: act.config.title, completed: false, priority: (act.config.priority ?? parentTask.priority ?? 'medium') as TaskPriority, dueDate: act.config.dueDate ?? null, reminderDate: null, leaderId: act.config.memberId ?? parentTask.leaderId ?? '', supporterIds: [], tags: [], attachments: [], trackingRecords: [], repeatCycle: 'none', createdAt: new Date().toISOString() };
           parentTask.subtasks = [...parentTask.subtasks, subtask];
           parentTask.updatedAt = new Date().toISOString();
           supabaseUpdate('tasks', itemId, { subtasks: parentTask.subtasks, updated_at: parentTask.updatedAt });

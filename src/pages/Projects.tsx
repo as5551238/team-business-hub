@@ -1,4 +1,4 @@
-import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
+import { useState, useMemo, useCallback, useRef, useEffect, Suspense, useTransition } from 'react';
 import { useStore } from '@/store/useStore';
 import { useTags, useViewingMember, usePermissions } from '@/store/hooks';
 import { ItemDetailPanel } from '@/components/ItemDetailPanel';
@@ -10,10 +10,13 @@ import { AIItemFlow } from '@/components/AIItemFlow';
 import { useCollabPresence } from '@/lib/collab';
 import { useDraftSave } from '@/hooks/useDraftSave';
 import { MultiSelectFilter } from '@/components/MultiSelectFilter';
+import { useDeferredSearch } from '@/hooks/useDeferredSearch';
+import { cn } from '@/lib/utils';
 import ViewModeSwitch from '@/components/ViewModeSwitch';
-import { viewTabs, statusOptions, priorityOptions, bpOptions, timeOptions, priorityFromBp } from './projects/constants';
+import { viewRegistry } from '@/lib/viewRegistry';
+import '@/pages/projects/projectViewRegistry';
+import { statusOptions, priorityOptions, bpOptions, timeOptions, priorityFromBp } from './projects/constants';
 import type { ViewMode, BatchProps } from './projects/constants';
-import { ProjectTreeNode, ProjectListView, ProjectTableView, ProjectKanbanView, ProjectMatrixView, ProjectTimelineView } from './projects/views';
 
 export default function Projects() {
   const { state, dispatch } = useStore();
@@ -42,6 +45,7 @@ export default function Projects() {
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [batchStatus, setBatchStatus] = useState('');
   const [batchLeader, setBatchLeader] = useState('');
+  const [viewPending, startViewTransition] = useTransition();
 
   // All users default to team view — no auto-switch to personal view
 
@@ -60,7 +64,7 @@ export default function Projects() {
     return counts;
   }, [state.comments]);
 
-  const filteredProjects = useMemo(() => {
+  const baseFilteredProjects = useMemo(() => {
     let result = state.projects.filter(p => !p.deletedAt);
     if (selectedStatuses.size > 0) result = result.filter(p => selectedStatuses.has(p.status));
     if (selectedPriorities.size > 0) result = result.filter(p => selectedPriorities.has(p.priority));
@@ -68,7 +72,6 @@ export default function Projects() {
     if (selectedCategories.size > 0) result = result.filter(p => selectedCategories.has(p.category));
     if (selectedTags.size > 0) result = result.filter(p => (p.tags || []).some(t => selectedTags.has(t)));
     if (personFilter.length > 0) result = result.filter(p => personFilter.some(pid => p.leaderId === pid || (p.supporterIds || []).includes(pid)));
-    if (searchQuery.trim()) { const q = searchQuery.trim().toLowerCase(); result = result.filter(p => p.title.toLowerCase().includes(q) || (p.description || '').toLowerCase().includes(q)); }
     if (timeFilter === 'today') {
       result = result.filter(p => p.startDate <= todayStr && p.endDate >= todayStr);
     } else if (timeFilter === 'this_week') {
@@ -90,7 +93,23 @@ export default function Projects() {
       result = result.filter(p => p.leaderId === viewingMember.id || (p.supporterIds || []).includes(viewingMember.id));
     }
     return result;
-  }, [state.projects, selectedStatuses, selectedPriorities, selectedLevels, selectedCategories, selectedTags, personFilter, timeFilter, searchQuery, todayStr, todayDate, isTeamView, viewingMember]);
+  }, [state.projects, selectedStatuses, selectedPriorities, selectedLevels, selectedCategories, selectedTags, personFilter, timeFilter, todayStr, todayDate, isTeamView, viewingMember]);
+
+  // Deferred search: input responds immediately, search results render deferred
+  const projectSearchFilterFn = useCallback(
+    (p: Project, q: string) => {
+      if (!q.trim()) return true;
+      const lower = q.trim().toLowerCase();
+      return p.title.toLowerCase().includes(lower) || (p.description || '').toLowerCase().includes(lower);
+    },
+    [],
+  );
+  const { filteredItems: searchFilteredProjects, isStale: isSearchStale } = useDeferredSearch(
+    baseFilteredProjects,
+    searchQuery,
+    projectSearchFilterFn,
+  );
+  const filteredProjects = searchFilteredProjects;
 
   const topProjects = useMemo(() => filteredProjects.filter(p => !p.parentId), [filteredProjects]);
   const activeFilterCount = (selectedStatuses.size > 0 ? 1 : 0) + (selectedPriorities.size > 0 ? 1 : 0) + (selectedLevels.size > 0 ? 1 : 0) + (selectedCategories.size > 0 ? 1 : 0) + (selectedTags.size > 0 ? 1 : 0) + (personFilter.length > 0 ? 1 : 0) + (timeFilter !== 'all' ? 1 : 0) + (searchQuery.trim().length > 0 ? 1 : 0);
@@ -124,7 +143,7 @@ export default function Projects() {
 
   function handleCreate() {
     if (!formData.title.trim()) return;
-    dispatch({ type: 'ADD_PROJECT', payload: { title: formData.title, description: formData.description, goalId: formData.goalId || null, parentId: formData.parentId || null, status: 'todo', priority: formData.priority, startDate: formData.startDate, endDate: formData.endDate, leaderId: formData.leaderId || state.currentUser?.id || '', supporterIds: formData.supporterIds, tags: formData.tags, category: formData.category, taskCount: 0, attachments: [], trackingRecords: [], repeatCycle: 'none' } });
+    dispatch({ type: 'ADD_PROJECT', payload: { title: formData.title, description: formData.description, goalId: formData.goalId || null, parentId: formData.parentId || null, status: 'todo', priority: formData.priority, startDate: formData.startDate, endDate: formData.endDate, leaderId: formData.leaderId || state.currentUser?.id || '', supporterIds: formData.supporterIds, tags: formData.tags, category: formData.category, taskCount: 0, appType: 'personal', discussionThreadId: null, summary: '', teamId: '__default__', attachments: [], trackingRecords: [], repeatCycle: 'none' } });
     setShowCreateDialog(false);
     projectDraft.clearDraft();
     setFormData({ title: '', description: '', goalId: '', parentId: '', startDate: new Date().toISOString().split('T')[0], endDate: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0], leaderId: '', supporterIds: [], tags: [], category: '', priority: 'medium' });
@@ -175,11 +194,11 @@ export default function Projects() {
         </div>
       </div>
 
-      <ViewModeSwitch items={viewTabs.map(t => ({ value: t.value, label: t.label, icon: t.icon }))} value={viewMode} onChange={v => setViewMode(v as ViewMode)} />
+      <ViewModeSwitch items={viewRegistry.getAll().map(v => ({ value: v.id, label: v.label, icon: v.icon }))} value={viewMode} onChange={v => startViewTransition(() => setViewMode(v as ViewMode))} />
 
-      <div className="bg-card rounded-xl border p-2.5 md:p-3 flex items-center gap-2 flex-wrap">
+        <div className={cn('bg-card rounded-xl border p-2.5 md:p-3 flex items-center gap-2 flex-wrap transition-opacity', viewPending && 'opacity-50')}>
         <Filter size={14} className="text-muted-foreground flex-shrink-0" />
-        <div className="relative flex-1 min-w-[160px] max-w-[260px]"><Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" /><input data-search-input className="w-full pl-8 pr-3 py-1.5 text-xs border border-input rounded-lg bg-muted/30 focus:outline-none focus:ring-1 focus:ring-primary/20" placeholder="搜索项目..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} /></div>
+        <div className="relative flex-1 min-w-[160px] max-w-[260px]"><Search size={14} className={cn('absolute left-2.5 top-1/2 -translate-y-1/2', isSearchStale ? 'text-primary animate-pulse' : 'text-muted-foreground')} /><input data-search-input className="w-full pl-8 pr-3 py-1.5 text-xs border border-input rounded-lg bg-muted/30 focus:outline-none focus:ring-1 focus:ring-primary/20" placeholder="搜索项目..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />{isSearchStale && <span className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3 h-3 border-2 border-primary border-t-transparent rounded-full animate-spin" />}</div>
         <MultiSelectFilter label="状态" options={statusOptions.filter(o => o.value !== 'all')} selected={selectedStatuses} onToggle={v => setSelectedStatuses(p => { const n = new Set(p); n.has(v) ? n.delete(v) : n.add(v); return n; })} onClear={() => setSelectedStatuses(new Set())} />
         <MultiSelectFilter label="紧急程度" options={priorityOptions.filter(o => o.value !== 'all')} selected={selectedPriorities} onToggle={v => setSelectedPriorities(p => { const n = new Set(p); n.has(v) ? n.delete(v) : n.add(v); return n; })} onClear={() => setSelectedPriorities(new Set())} />
         <MultiSelectFilter label="重要程度" options={bpOptions.filter(o => o.value !== 'all')} selected={selectedLevels} onToggle={v => setSelectedLevels(p => { const n = new Set(p); n.has(v) ? n.delete(v) : n.add(v); return n; })} onClear={() => setSelectedLevels(new Set())} />
@@ -199,17 +218,36 @@ export default function Projects() {
         <span className="text-xs text-muted-foreground ml-auto">{filteredProjects.length} 条</span>
       </div>
 
-      {viewMode === 'detail' && (
-        <div className="space-y-4">
-          {topProjects.map(project => <ProjectTreeNode key={project.id} project={project} filteredProjects={filteredProjects} members={state.members} expandedIds={expandedIds} toggleExpand={toggleExpand} tags={tags} depth={0} setDetailItem={setDetailItem} commentCounts={commentCounts} batchProps={batchProps} />)}
-          {topProjects.length === 0 && <div className="bg-card rounded-xl border border-border"><EmptyState icon={FolderKanban} title={emptyMessage} description={emptyDesc} actionLabel={emptyAction} onAction={emptyAction ? () => setShowCreateDialog(true) : undefined} /></div>}
-        </div>
-      )}
-      {viewMode === 'list' && (filteredProjects.length > 0 ? <ProjectListView projects={filteredProjects} members={state.members} setDetailItem={setDetailItem} commentCounts={commentCounts} batchProps={batchProps} /> : <div className="bg-card rounded-xl border border-border"><EmptyState icon={FolderKanban} title={emptyMessage} description={emptyDesc} actionLabel={emptyAction} onAction={emptyAction ? () => setShowCreateDialog(true) : undefined} /></div>)}
-      {viewMode === 'table' && (filteredProjects.length > 0 ? <ProjectTableView projects={filteredProjects} members={state.members} setDetailItem={setDetailItem} commentCounts={commentCounts} batchProps={batchProps} /> : <div className="bg-card rounded-xl border border-border"><EmptyState icon={FolderKanban} title={emptyMessage} description={emptyDesc} actionLabel={emptyAction} onAction={emptyAction ? () => setShowCreateDialog(true) : undefined} /></div>)}
-      {viewMode === 'kanban' && (filteredProjects.length > 0 ? <ProjectKanbanView projects={filteredProjects} members={state.members} setDetailItem={setDetailItem} commentCounts={commentCounts} batchProps={batchProps} tags={tags} /> : <div className="bg-card rounded-xl border border-border"><EmptyState icon={FolderKanban} title={emptyMessage} description={emptyDesc} actionLabel={emptyAction} onAction={emptyAction ? () => setShowCreateDialog(true) : undefined} /></div>)}
-      {viewMode === 'matrix' && (filteredProjects.length > 0 ? <ProjectMatrixView projects={filteredProjects} members={state.members} setDetailItem={setDetailItem} commentCounts={commentCounts} batchProps={batchProps} /> : <div className="bg-card rounded-xl border border-border"><EmptyState icon={FolderKanban} title={emptyMessage} description={emptyDesc} actionLabel={emptyAction} onAction={emptyAction ? () => setShowCreateDialog(true) : undefined} /></div>)}
-      {viewMode === 'timeline' && (filteredProjects.length > 0 ? <ProjectTimelineView projects={filteredProjects} members={state.members} setDetailItem={setDetailItem} commentCounts={commentCounts} batchProps={batchProps} /> : <div className="bg-card rounded-xl border border-border"><EmptyState icon={FolderKanban} title={emptyMessage} description={emptyDesc} actionLabel={emptyAction} onAction={emptyAction ? () => setShowCreateDialog(true) : undefined} /></div>)}
+      {(() => {
+        const viewDef = viewRegistry.get(viewMode);
+        if (!viewDef) return null;
+        const ViewComponent = viewDef.component;
+        const viewProps: Record<string, any> = {
+          projects: filteredProjects,
+          members: state.members,
+          setDetailItem,
+          commentCounts,
+          batchProps,
+          tags,
+          topProjects,
+          filteredProjects,
+          expandedIds,
+          toggleExpand,
+          depth: 0,
+        };
+        const emptyContent = filteredProjects.length === 0 ? (
+          <div className="bg-card rounded-xl border border-border"><EmptyState icon={FolderKanban} title={emptyMessage} description={emptyDesc} actionLabel={emptyAction} onAction={emptyAction ? () => setShowCreateDialog(true) : undefined} /></div>
+        ) : null;
+        return (
+          <>
+            {filteredProjects.length > 0 ? (
+              <Suspense fallback={null}>
+                <ViewComponent {...viewProps} />
+              </Suspense>
+            ) : emptyContent}
+          </>
+        );
+      })()}
 
 
       {showCreateDialog && (

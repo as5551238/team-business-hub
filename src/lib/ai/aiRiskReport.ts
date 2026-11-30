@@ -141,7 +141,7 @@ export function generateRiskReportLocal(state: AppState): RiskReport {
 
 function computeTrend(
   risks: PredictedRisk[],
-  tasks: Array<{ status: string; dueDate?: string; updatedAt?: string }>,
+  tasks: Array<{ status: string; dueDate: string | null; updatedAt?: string }>,
   goals: Array<{ status: string; progress?: number }>
 ): RiskTrend {
   const criticalCount = risks.filter(r => r.probability === 'critical').length;

@@ -168,7 +168,7 @@ export const mcpTools: MCPTool[] = [
 
   // ---- Members ----
   { name: 'list_members', description: '获取团队成员列表', inputSchema: { type: 'object', properties: { role: { type: 'string' } } },
-    execute: async (args) => { const q = args.role ? { role: `eq.${args.role}`, status: 'eq.active' } : { status: 'eq.active' }; const data = await restGet('members', q); return { success: true, data: data || [] }; } },
+    execute: async (args) => { const q = (args.role ? { role: `eq.${args.role}`, status: 'eq.active' } : { status: 'eq.active' }) as Record<string, string>; const data = await restGet('members', q); return { success: true, data: data || [] }; } },
 
   // ---- 日历集成（MCP Calendar Server） ----
   // 框架优先，暂用 mock 数据，后续接入 Google/Outlook Calendar API

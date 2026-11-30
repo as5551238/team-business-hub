@@ -399,7 +399,7 @@ export default function Insight() {
                 </select>
               </div>
               <div><label className="block text-sm font-medium text-gray-700 mb-1.5">复盘对象</label>
-                <select value={isTeamView ? '__team__' : viewingMemberId} onChange={(e) => setViewingMember(e.target.value === '__team__' ? null : e.target.value)} className="w-full px-3 py-2 border border-border rounded-lg text-sm bg-card">
+                <select value={isTeamView ? '__team__' : (viewingMemberId ?? '')} onChange={(e) => setViewingMember(e.target.value === '__team__' ? null : e.target.value)} className="w-full px-3 py-2 border border-border rounded-lg text-sm bg-card">
                   <option value="__team__">团队整体</option>
                   {state.members.filter(m => m.status === 'active').map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
                 </select>

@@ -38,7 +38,7 @@ export function ToolboxTab() {
     if (!form.title.trim()) return;
     const userId = currentUser?.id || '';
     if (editingId) { updateTemplate(editingId, { ...form, title: form.title.trim(), description: form.description.trim(), category: form.category.trim(), updatedBy: userId }); }
-    else { addTemplate({ ...form, title: form.title.trim(), description: form.description.trim(), category: form.category.trim(), createdBy: userId, updatedBy: userId }); }
+    else { addTemplate({ ...form, title: form.title.trim(), description: form.description.trim(), category: form.category.trim(), createdBy: userId, updatedBy: userId, teamId: '__default__' }); }
     setShowDialog(false); setEditingId(null);
   }
   function handleDelete(id: string, title: string) { if (!confirm(`确定要删除模板「${title}」吗？`)) return; deleteTemplate(id); }

@@ -100,7 +100,7 @@ export function taskReducer(state: AppState, action: Action): AppState | null {
             delete updates.status;
             s.notifications.unshift({ id: genId('n'), type: 'sync', title: '状态变更被拒绝', message: `「${oldTask.title}」的状态无法从「${oldTask.status}」变为「${updates.status}」，流程规则限制`, relatedId: oldTask.id, relatedType: 'task', memberId: state.currentUser?.id || '', read: false, createdAt: new Date().toISOString() });
           } else if (rule) {
-            try { executeAutomationActions(s, rule as AutomationRule, oldTask.id, 'task', oldTask.title); } catch (e) { console.warn('status_flow automation failed:', e); }
+            try { executeAutomationActions(s, rule as unknown as AutomationRule, oldTask.id, 'task', oldTask.title); } catch (e) { console.warn('status_flow automation failed:', e); }
           }
         }
         if (updates.status && updates.status !== oldTask.status) {

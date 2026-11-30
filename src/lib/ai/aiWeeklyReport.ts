@@ -11,6 +11,7 @@
 
 import type { AppState } from '@/types';
 import { callLLM } from '@/lib/ai/llmService';
+import { loadAIConfig } from '@/lib/ai/types';
 import { collectSnapshot } from '@/lib/ai/dataCollector';
 import { computeEfficiency, detectRisks } from '@/lib/ai/analysisEngine';
 
@@ -79,12 +80,12 @@ export function generateWeeklyReportLocal(state: AppState): WeeklyReport {
     title: t.title,
     assignee: members.find(m => m.id === t.leaderId)?.name || '未指定',
     completedDate: t.updatedAt ? new Date(t.updatedAt).toISOString().split('T')[0] : '',
-    impact: (t.priority === 'S' || t.priority === 'A') ? 'high' : t.priority === 'B' ? 'medium' as const : 'low' as const,
+    impact: (t.priority === 'urgent' || t.priority === 'high') ? 'high' : t.priority === 'medium' ? 'medium' as const : 'low' as const,
   }));
 
   // 目标进度
   const goalProgress: GoalProgressItem[] = goals
-    .filter(g => g.status === 'in-progress')
+    .filter(g => g.status === 'in_progress')
     .slice(0, 5)
     .map(g => {
       const progress = g.progress || 0;
@@ -138,8 +139,8 @@ export function generateWeeklyReportLocal(state: AppState): WeeklyReport {
   const risks = detectRisks(snap);
   const riskSummary: WeeklyRiskSummary = {
     totalRisks: risks.length,
-    criticalRisks: risks.filter(r => r.severity === 'critical').length,
-    newRisks: risks.slice(0, 3).map(r => ({ title: r.title, severity: r.severity })),
+    criticalRisks: risks.filter(r => r.severity === 'high').length,
+    newRisks: risks.slice(0, 3).map(r => ({ title: r.itemTitle, severity: r.severity })),
     resolvedCount: 0,
   };
 
@@ -219,11 +220,7 @@ export async function generateWeeklyReportDeep(state: AppState): Promise<WeeklyR
 数据：
 ${contextStr}`;
 
-    const aiSuggestion = await callLLM(prompt, {
-      model: 'deepseek-chat',
-      temperature: 0.3,
-      max_tokens: 300,
-    });
+    const aiSuggestion = await callLLM(prompt, loadAIConfig());
 
     if (aiSuggestion && aiSuggestion.trim()) {
       local.nextWeekFocus = aiSuggestion.trim();

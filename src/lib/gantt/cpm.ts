@@ -141,12 +141,12 @@ export function calculateCriticalPath(tasks: Array<{
     while (cur && !visited.has(cur)) {
       visited.add(cur);
       criticalPath.unshift(cur);
-      const deps = (taskMap.get(cur)?.blockedBy || [])
+      const deps: string[] = (taskMap.get(cur)?.blockedBy || [])
         .filter(d => taskMap.has(d) && !cycleNodes.has(d) && criticalTaskIds.has(d));
       // 选择 EF 最大的前驱
       let bestDep: string | null = null;
       let bestEF = -1;
-      for (const dep of deps) {
+      for (const dep of deps as string[]) {
         const dm = metrics.get(dep);
         if (dm && dm.ef > bestEF) { bestEF = dm.ef; bestDep = dep; }
       }

@@ -256,7 +256,7 @@ export function executeIntent(
   intent: ParsedIntent,
   state: AppState,
   context?: { itemId?: string; itemType?: string },
-): { action: Action | { error: string } | null; description: string } {
+): { action: Action | Action[] | { error: string } | null; description: string } {
   if (intent.type === 'action' || intent.type === 'query') {
     if (!intent.actionId) {
       return { action: null, description: '未能识别具体操作，请尝试更明确的表述，或点击下方快捷操作。' };

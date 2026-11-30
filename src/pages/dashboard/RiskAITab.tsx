@@ -29,7 +29,7 @@ export default function RiskAITab(_props: DashboardTabProps) {
   const trendIcon = health.trend === 'improving' ? '↑' : health.trend === 'declining' ? '↓' : '→';
 
   return (
-    <TabErrorBoundary>
+    <TabErrorBoundary name="risk-ai">
     <div className="space-y-6">
       <AISummaryWidget state={aiState} />
       <AIRiskPredictionWidget state={aiState} />

@@ -13,7 +13,8 @@ const ProjectCard = React.memo(function ProjectCard({ project, members, expanded
   expanded: boolean; hasChildren: boolean; onToggle: () => void;
   onClick: () => void; tags: Array<{ id: string; name: string; color: string }>;
   commentCount: number;
-} & BatchProps) {
+  batchMode: boolean; isSelected: boolean; onToggleSelect: (id: string) => void;
+}) {
   const { dispatch } = useStore();
   const { can } = usePermissions();
   const [showMenu, setShowMenu] = useState(false);

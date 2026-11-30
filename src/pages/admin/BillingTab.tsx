@@ -47,7 +47,7 @@ export function BillingTab() {
   }
 
   function handleCancel() {
-    cancelSubscription(teamId, dispatch);
+    cancelSubscription(teamId, dispatch as any);
   }
 
   const UsageMeter = ({ label, current, max, icon: Icon }: { label: string; current: number; max: number; icon: typeof Users }) => {

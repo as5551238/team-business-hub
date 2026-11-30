@@ -3,7 +3,7 @@ import { useStore } from '@/store/useStore';
 import { useBackupExport } from '@/store/hooks';
 import { loadWeChatConfig, saveWeChatConfig, sendWeChatMessage, testChannel, formatDailyDigest, type WeChatConfig, type NotifyChannel, getLastTestError, setLastTestError } from '@/supabase/wechat';
 import { generateAllData } from '@/data/dataGenerator';
-import type { BackupData } from '@/types';
+import type { BackupData, ItemType } from '@/types';
 import {
   Settings as SettingsIcon, MessageSquare, Send, Bell,
   Cloud, CloudOff, Loader2, RefreshCw, Check, ArrowRight, AlertCircle,
@@ -294,7 +294,7 @@ function DataStatsSection() {
           <div key={i} className="bg-muted/50 rounded-lg p-2.5 text-center"><div className="text-lg font-bold">{s.value}</div><div className="text-[10px] text-muted-foreground">{s.label}</div><div className="text-[10px] text-muted-foreground/60">{s.sub}</div></div>
         ))}
       </div>
-      <div className="mt-3 pt-3 border-t border-border"><button onClick={() => { const data = generateAllData(); dispatch({ type: 'RESET_DATA', payload: { ...data, currentUser: data.members[0] } }); }} className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1"><RefreshCw size={12} /> 重新生成本地数据</button></div>
+      <div className="mt-3 pt-3 border-t border-border"><button onClick={() => { const data = generateAllData(); dispatch({ type: 'RESET_DATA', payload: { ...data, itemLinks: [], tags: [], knowledge: [], savedViews: [], reviews: [], comments: [], bookmarks: [], batchOperations: [], statusFlowRules: [], automationRules: [], sprints: [], teams: [], teamMembers: [], subscriptions: [], approvalAudits: [], currentUser: data.members[0], viewingMemberId: null, currentTeamId: null } }); }} className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1"><RefreshCw size={12} /> 重新生成本地数据</button></div>
     </div>
   );
 }
@@ -376,7 +376,7 @@ function BackupSection() {
         {importStatus === 'importing' && <div className="flex items-center justify-center gap-2 p-3 text-xs text-muted-foreground"><Loader2 size={14} className="animate-spin" /> 正在导入...</div>}
         {importStatus === 'success' && <div className="p-3 bg-green-50 border border-green-200 rounded-lg text-xs text-green-700 font-medium">导入成功！数据已恢复。</div>}
         {importStatus === 'error' && errorMsg && <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-xs text-red-700">{errorMsg}</div>}
-         <div className="pt-2 border-t border-border"><button onClick={() => { if (!confirm('确认清空所有数据？此操作不可撤销！')) return; try { const data = generateAllData(); dispatch({ type: 'RESET_DATA', payload: { ...data, currentUser: data.members[0] } }); } catch (e) { console.error('Reset data failed:', e); } }} className="text-xs text-destructive hover:underline flex items-center gap-1"><Trash2 size={12} /> 清空所有数据</button></div>
+         <div className="pt-2 border-t border-border"><button onClick={() => { if (!confirm('确认清空所有数据？此操作不可撤销！')) return; try { const data = generateAllData(); dispatch({ type: 'RESET_DATA', payload: { ...data, itemLinks: [], tags: [], knowledge: [], savedViews: [], reviews: [], comments: [], bookmarks: [], batchOperations: [], statusFlowRules: [], automationRules: [], sprints: [], teams: [], teamMembers: [], subscriptions: [], approvalAudits: [], currentUser: data.members[0], viewingMemberId: null, currentTeamId: null } }); } catch (e) { console.error('Reset data failed:', e); } }} className="text-xs text-destructive hover:underline flex items-center gap-1"><Trash2 size={12} /> 清空所有数据</button></div>
       </div>
     </div>
   );
@@ -396,7 +396,7 @@ function TagsCategoriesSection() {
 
   function addTag() { if (!newTagName.trim()) return; dispatch({ type: 'ADD_TAG', payload: { name: newTagName.trim(), color: newTagColor } }); setNewTagName(''); }
   function deleteTag(id: string) { if (!confirm('确认删除此标签？')) return; dispatch({ type: 'DELETE_TAG', payload: id }); }
-  function addCategory() { if (!newCatName.trim()) return; dispatch({ type: 'ADD_CATEGORY', payload: { name: newCatName.trim(), color: newCatColor, icon: 'tag', appliesTo: newCatApplies } }); setNewCatName(''); }
+  function addCategory() { if (!newCatName.trim()) return; dispatch({ type: 'ADD_CATEGORY', payload: { name: newCatName.trim(), color: newCatColor, icon: 'tag', appliesTo: newCatApplies as ItemType[] } }); setNewCatName(''); }
   function deleteCat(id: string) { if (!confirm('确认删除此分类？')) return; dispatch({ type: 'DELETE_CATEGORY', payload: id }); }
 
   return (
@@ -456,6 +456,23 @@ export function SettingsTab() {
       <TagsCategoriesSection />
       <DataStatsSection />
       <BackupSection />
+      <div className="bg-card rounded-xl border border-border shadow-sm p-5">
+        <div className="flex items-center justify-between">
+          <div>
+            <h3 className="text-sm font-semibold flex items-center gap-2">
+              <span>生产监控面板</span>
+            </h3>
+            <p className="text-xs text-muted-foreground mt-1">查看 Web Vitals 性能指标、在线用户状态、错误日志和 JS 内存使用</p>
+          </div>
+          <a
+            href="#/health"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+            onClick={(e) => { e.preventDefault(); window.location.hash = '#/health'; }}
+          >
+            打开监控面板
+          </a>
+        </div>
+      </div>
     </div>
   );
 }

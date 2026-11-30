@@ -10,7 +10,7 @@ import { registerSW } from 'virtual:pwa-register'
 registerSW({
   onNeedRefresh() { /* 新SW等待激活，App.tsx中已有SKIP_WAITING逻辑 */ },
   onOfflineReady() { /* 离线资源已缓存就绪 */ },
-  onError(registrationError) {
+  onError(registrationError: unknown) {
     console.warn('[PWA] Service Worker registration failed, offline features unavailable:', registrationError);
   },
 })

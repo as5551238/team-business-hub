@@ -292,7 +292,7 @@ export function TeamTab() {
               <button className="px-4 py-2 rounded-lg text-sm font-medium hover:bg-muted" onClick={() => setShowAddDialog(false)}>取消</button>
               <button className="px-4 py-2 rounded-lg text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90" onClick={() => {
                 if (!addForm.name.trim()) return;
-                dispatch({ type: 'ADD_MEMBER', payload: { name: addForm.name.trim(), nickname: addForm.nickname.trim(), wechatId: addForm.wechatId.trim(), phone: addForm.phone.trim(), email: addForm.email.trim(), role: addForm.role, department: addForm.department.trim() || 'SQ Team', avatar: addForm.name.trim().slice(0, 2), status: 'active', permissions: [] } });
+                dispatch({ type: 'ADD_MEMBER', payload: { name: addForm.name.trim(), nickname: addForm.nickname.trim(), wechatId: addForm.wechatId.trim(), phone: addForm.phone.trim(), email: addForm.email.trim(), role: addForm.role, department: addForm.department.trim() || 'SQ Team', avatar: addForm.name.trim().slice(0, 2), status: 'active', permissions: [], teamId: '__default__' } });
                 setShowAddDialog(false);
                 setAddForm({ name: '', nickname: '', wechatId: '', phone: '', email: '', role: 'member', department: '' });
               }}>添加</button>

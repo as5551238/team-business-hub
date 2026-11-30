@@ -6,8 +6,10 @@
  * - 自动推荐目标结构、看板配置
  * - 一键应用模板配置
  */
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { useStore } from '@/store/useStore';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
+import type { GoalType } from '@/types';
 import {
   isOnboarded,
   markOnboarded,
@@ -59,6 +61,8 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
   const [teamSize, setTeamSize] = useState('');
   const [focus, setFocus] = useState('');
   const [config, setConfig] = useState<OnboardingConfig | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(containerRef, true);
 
   const steps = ['选择行业', '团队规模', '核心关注', '确认配置'];
 
@@ -85,7 +89,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
         payload: {
           title: g.title,
           description: `${config.template.name}模板推荐目标`,
-          type: g.type,
+          type: g.type as GoalType,
           priority: g.priority as 'urgent' | 'high' | 'medium' | 'low',
           status: 'todo',
           startDate: new Date().toISOString().split('T')[0],
@@ -96,9 +100,23 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
             track: kr.track as 'okr' | 'kpi' | 'both',
             targetValue: kr.targetValue,
             currentValue: 0,
+            unit: '%',
+            selected: true,
           })),
           tags: [],
           category: config.industry,
+          parentId: null,
+          level: 0,
+          appType: 'personal',
+          leaderId: '',
+          supporterIds: [],
+          attachments: [],
+          trackingRecords: [],
+          repeatCycle: 'none',
+          discussionThreadId: null,
+          summary: '',
+          teamId: '__default__',
+          selectedKRIds: [],
         },
       });
     }
@@ -108,7 +126,7 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 backdrop-blur-sm animate-fade-in">
-      <div role="dialog" aria-modal="true" aria-label="引导向导" className="bg-card rounded-2xl shadow-2xl w-full max-w-lg mx-4 overflow-hidden">
+      <div ref={containerRef} role="dialog" aria-modal="true" aria-label="引导向导" className="bg-card rounded-2xl shadow-2xl w-full max-w-lg mx-4 overflow-hidden">
         {/* 进度条 */}
         <div className="flex items-center gap-1 px-6 pt-5 pb-3">
           {steps.map((s, i) => (

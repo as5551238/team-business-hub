@@ -7,6 +7,7 @@ declare module 'virtual:pwa-register' {
     onNeedRefresh?: () => void;
     onOfflineReady?: () => void;
     onRegistered?: (registration: ServiceWorkerRegistration | undefined) => void;
+    onError?: (error: unknown) => void;
     onRegisterError?: (error: unknown) => void;
   }
   export function registerSW(options?: RegisterSWOptions): () => void;

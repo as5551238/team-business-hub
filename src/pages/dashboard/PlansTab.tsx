@@ -3,6 +3,7 @@
  */
 import { useMemo } from 'react';
 import { Zap, CheckCircle2, Calendar } from 'lucide-react';
+import type { TaskStatus } from '@/types';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { priorityColors, priorityLabels, useFilteredData } from './shared';
 import type { DashboardTabProps } from './shared';
@@ -10,7 +11,7 @@ import type { DashboardTabProps } from './shared';
 export default function PlansTab({ onOpenDetail }: DashboardTabProps) {
   const { state, dispatch, memberTasks, todayStr, weekLaterStr, nowDisplay, getMemberName, getProjectTitle, commentCountMap } = useFilteredData();
 
-  const todayTodos = useMemo(() => memberTasks.filter(t => (t.leaderId === state.currentUser?.id || t.assigneeId === state.currentUser?.id) && t.status !== 'done' && t.dueDate === todayStr), [memberTasks, state.currentUser, todayStr]);
+  const todayTodos = useMemo(() => memberTasks.filter(t => t.leaderId === state.currentUser?.id && t.status !== 'done' && t.dueDate === todayStr), [memberTasks, state.currentUser, todayStr]);
 
   const upcomingTasks = useMemo(() => {
     return memberTasks.filter(t => {
@@ -52,7 +53,7 @@ export default function PlansTab({ onOpenDetail }: DashboardTabProps) {
                       {taskComments > 0 && <span className="text-xs bg-blue-50 text-blue-600 px-1.5 py-0.5 rounded-full">{taskComments}</span>}
                     </div>
                     <div className="flex items-center gap-2 mt-1">
-                      <select className="text-[10px] border border-border rounded px-1 py-0.5 bg-card text-muted-foreground cursor-pointer hover:border-primary/30" value={task.status} onClick={e => e.stopPropagation()} onChange={e => { e.stopPropagation(); dispatch({ type: 'UPDATE_TASK', payload: { id: task.id, updates: { status: e.target.value, completedAt: e.target.value === 'done' ? new Date().toISOString() : null } } }); }}>
+                      <select className="text-[10px] border border-border rounded px-1 py-0.5 bg-card text-muted-foreground cursor-pointer hover:border-primary/30" value={task.status} onClick={e => e.stopPropagation()} onChange={e => { e.stopPropagation(); dispatch({ type: 'UPDATE_TASK', payload: { id: task.id, updates: { status: e.target.value as TaskStatus, completedAt: e.target.value === 'done' ? new Date().toISOString() : null } } }); }}>
                         <option value="todo">待处理</option>
                         <option value="in_progress">进行中</option>
                         <option value="done">已完成</option>
@@ -93,7 +94,7 @@ export default function PlansTab({ onOpenDetail }: DashboardTabProps) {
                     <span className="text-sm font-medium truncate">{task.title}</span>
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0 ml-2">
-                    <select className="text-[10px] border border-border rounded px-1 py-0.5 bg-card text-muted-foreground cursor-pointer hover:border-primary/30" value={task.status} onClick={e => e.stopPropagation()} onChange={e => { e.stopPropagation(); dispatch({ type: 'UPDATE_TASK', payload: { id: task.id, updates: { status: e.target.value, completedAt: e.target.value === 'done' ? new Date().toISOString() : null } } }); }}>
+                    <select className="text-[10px] border border-border rounded px-1 py-0.5 bg-card text-muted-foreground cursor-pointer hover:border-primary/30" value={task.status} onClick={e => e.stopPropagation()} onChange={e => { e.stopPropagation(); dispatch({ type: 'UPDATE_TASK', payload: { id: task.id, updates: { status: e.target.value as TaskStatus, completedAt: e.target.value === 'done' ? new Date().toISOString() : null } } }); }}>
                       <option value="todo">待处理</option>
                       <option value="in_progress">进行中</option>
                       <option value="done">已完成</option>

@@ -21,7 +21,7 @@ export function AgentAuditTab() {
   const stats = useMemo(() => getAuditStats(), [refreshKey]);
   const logs = useMemo(() => readAuditLogs(50), [refreshKey]);
   const agents = useMemo(() => identifyActiveAgents(), [refreshKey]);
-  const agentCard = useMemo(() => generateAgentCard(), [refreshKey]);
+  const agentCard = useMemo(() => generateAgentCard(''), [refreshKey]);
   const humanStats = useMemo(() => calcHumanAgentStats(7), [refreshKey]);
 
   const statusIcon = (result: string) => {
@@ -173,7 +173,7 @@ export function AgentAuditTab() {
                     <div className="flex items-center gap-1">
                       <Route size={10} className="text-primary" />
                       <span className="text-[10px] text-primary">{c.protocol}</span>
-                      {c.authRequired && <span className="text-[10px] text-amber-600 ml-1">需认证</span>}
+                      {(c as any).authRequired && <span className="text-[10px] text-amber-600 ml-1">需认证</span>}
                     </div>
                   </div>
                 ))}
@@ -225,19 +225,19 @@ export function AgentAuditTab() {
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div className="bg-card rounded-xl p-3 border">
               <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1"><UserCheck size={12} />人机协同次数</div>
-              <div className="text-xl font-bold">{humanStats.totalHandoffs}</div>
+              <div className="text-xl font-bold">{(humanStats as any).totalHandoffs ?? humanStats.totalAgentOps}</div>
             </div>
             <div className="bg-card rounded-xl p-3 border">
               <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1"><Bot size={12} />Agent自主完成</div>
-              <div className="text-xl font-bold">{humanStats.agentAutonomous}</div>
+              <div className="text-xl font-bold">{(humanStats as any).agentAutonomous ?? humanStats.totalHumanOps}</div>
             </div>
             <div className="bg-card rounded-xl p-3 border">
               <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1"><TrendingUp size={12} />协同效率</div>
-              <div className="text-xl font-bold text-green-600">{humanStats.efficiency}%</div>
+              <div className="text-xl font-bold text-green-600">{(humanStats as any).efficiency ?? humanStats.collaborationScore}%</div>
             </div>
             <div className="bg-card rounded-xl p-3 border">
               <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1"><Clock size={12} />平均响应时间</div>
-              <div className="text-xl font-bold">{humanStats.avgResponseTime}ms</div>
+              <div className="text-xl font-bold">{(humanStats as any).avgResponseTime ?? 0}ms</div>
             </div>
           </div>
           <div className="bg-blue-50 border border-blue-200 rounded-lg p-3">

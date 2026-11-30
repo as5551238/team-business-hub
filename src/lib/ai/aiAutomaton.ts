@@ -109,7 +109,7 @@ export const BUILTIN_AUTOMATON_RULES: AutomatonRule[] = [
       const today = new Date().toISOString().split('T')[0];
       const overdue = state.tasks.filter(t => t.dueDate && t.dueDate < today && t.status !== 'done' && t.status !== 'cancelled').length;
       const blocked = state.tasks.filter(t => t.status === 'blocked').length;
-      const highPrio = state.tasks.filter(t => t.priority === 'S' && t.status !== 'done').length;
+      const highPrio = state.tasks.filter(t => t.priority === 'urgent' && t.status !== 'done').length;
       const totalRisk = overdue + blocked + highPrio;
       if (totalRisk === 0) return null;
       const items: AutomatonScanResult['items'] = [];

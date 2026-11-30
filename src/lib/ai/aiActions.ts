@@ -37,7 +37,7 @@ const createTask: AiActionDef = {
   ],
   execute: (state, p) => {
     if (!p.title || p.title.trim().length < 2) return { error: '标题至少2个字符' };
-    return { type: 'ADD_TASK', payload: { title: p.title.trim(), goalId: p.goalId || null, projectId: p.projectId || null, priority: p.priority || 'medium', leaderId: p.leaderId || '', supporterIds: [], tags: p.tags ? p.tags.split(',').map((t: string) => t.trim()) : [], status: 'todo', category: '', startDate: null, dueDate: p.dueDate || null, reminderDate: null, completedAt: null, subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none', blockedBy: [], sprintId: null, parentId: null, discussionThreadId: null, summary: '', teamId: state.currentTeamId || '' } };
+    return { type: 'ADD_TASK', payload: { title: p.title.trim(), goalId: p.goalId || null, projectId: p.projectId || null, priority: p.priority || 'medium', leaderId: p.leaderId || '', supporterIds: [], tags: p.tags ? p.tags.split(',').map((t: string) => t.trim()) : [], status: 'todo', category: '', startDate: null, dueDate: p.dueDate || null, reminderDate: null, completedAt: null, subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none', blockedBy: [], sprintId: null, parentId: null, discussionThreadId: null, summary: '', teamId: state.currentTeamId || '' } } as unknown as Action;
   },
 };
 
@@ -56,7 +56,7 @@ const createGoal: AiActionDef = {
   ],
   execute: (state, p) => {
     if (!p.title || p.title.trim().length < 2) return { error: '标题至少2个字符' };
-    return { type: 'ADD_GOAL', payload: { title: p.title.trim(), type: p.type || 'operational', priority: p.priority || 'medium', leaderId: p.leaderId || '', supporterIds: [], status: 'todo', category: '', startDate: p.startDate || new Date().toISOString().slice(0, 10), endDate: p.endDate || '', parentId: null, level: 0, tags: [], keyResults: [], selectedKRIds: [], attachments: [], trackingRecords: [], repeatCycle: 'none', discussionThreadId: null, summary: '', teamId: state.currentTeamId || '' } };
+    return { type: 'ADD_GOAL', payload: { title: p.title.trim(), type: p.type || 'operational', priority: p.priority || 'medium', leaderId: p.leaderId || '', supporterIds: [], status: 'todo', category: '', startDate: p.startDate || new Date().toISOString().slice(0, 10), endDate: p.endDate || '', parentId: null, level: 0, tags: [], keyResults: [], selectedKRIds: [], attachments: [], trackingRecords: [], repeatCycle: 'none', discussionThreadId: null, summary: '', teamId: state.currentTeamId || '' } } as unknown as Action;
   },
 };
 
@@ -72,7 +72,7 @@ const createComment: AiActionDef = {
   ],
   execute: (state, p) => {
     if (!p.content || p.content.trim().length < 1) return { error: '评论内容不能为空' };
-    return { type: 'ADD_COMMENT', payload: { itemId: p.itemId, itemType: p.itemType, content: p.content.trim(), mentionedMemberIds: [] } };
+    return { type: 'ADD_COMMENT', payload: { itemId: p.itemId, itemType: p.itemType, content: p.content.trim(), mentionedMemberIds: [] } } as unknown as Action;
   },
 };
 
@@ -234,10 +234,10 @@ const getTeamLoad: AiActionDef = {
   category: 'analyze',
   params: [],
   execute: (state, p) => {
-    const active = state.members.filter(m => !m.deletedAt);
+    const active = state.members.filter(m => m.status === 'active');
     const loads = active.map(m => {
-      const todo = state.tasks.filter(t => !t.deletedAt && t.leaderId === m.id && t.status !== 'done').length;
-      const inProgress = state.tasks.filter(t => !t.deletedAt && t.leaderId === m.id && t.status === 'in_progress').length;
+      const todo = state.tasks.filter(t => (t.deletedAt === undefined) && t.leaderId === m.id && t.status !== 'done').length;
+      const inProgress = state.tasks.filter(t => (t.deletedAt === undefined) && t.leaderId === m.id && t.status === 'in_progress').length;
       return { id: m.id, name: m.name, todo, inProgress, total: todo + inProgress };
     });
     return { type: '__AI_ANALYSIS__', payload: { analysisType: 'team_load', members: loads } } as any;
@@ -284,9 +284,9 @@ const smartAssign: AiActionDef = {
     { key: 'taskId', type: 'string', required: true, description: 'Task ID to assign' },
   ],
   execute: (state, p) => {
-    const active = state.members.filter(m => !m.deletedAt);
+    const active = state.members.filter(m => m.status === 'active');
     if (active.length === 0) return { error: '团队无活跃成员' };
-    const loads = active.map(m => ({ id: m.id, count: state.tasks.filter(t => !t.deletedAt && t.leaderId === m.id && t.status !== 'done').length }));
+    const loads = active.map(m => ({ id: m.id, count: state.tasks.filter(t => (t.deletedAt === undefined) && t.leaderId === m.id && t.status !== 'done').length }));
     loads.sort((a, b) => a.count - b.count);
     return { type: 'UPDATE_TASK', payload: { id: p.taskId, updates: { leaderId: loads[0].id } } };
   },

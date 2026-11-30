@@ -4,7 +4,7 @@ import type { BackupData, Member, Goal, Project, Task, Notification, Activity, I
 interface FlatMember extends Omit<Member, 'permissions'> { permissions: string; }
 interface FlatGoal extends Omit<Goal, 'keyResults' | 'tags' | 'supporterIds' | 'attachments' | 'trackingRecords' | 'selectedKRIds'> { keyResults: string; tags: string; supporterIds: string; supporterNames: string; attachments: string; trackingRecords: string; selectedKRIds: string; leaderName: string; }
 interface FlatProject extends Omit<Project, 'tags' | 'supporterIds' | 'attachments' | 'trackingRecords'> { tags: string; supporterIds: string; supporterNames: string; attachments: string; trackingRecords: string; leaderName: string; }
-interface FlatTask extends Omit<Task, 'tags' | 'subtasks' | 'supporterIds' | 'attachments' | 'trackingRecords'> { tags: string; subtasks: string; supporterIds: string; supporterNames: string; attachments: string; trackingRecords: string; leaderName: string; }
+interface FlatTask extends Omit<Task, 'tags' | 'subtasks' | 'supporterIds' | 'attachments' | 'trackingRecords' | 'blockedBy'> { tags: string; subtasks: string; supporterIds: string; supporterNames: string; attachments: string; trackingRecords: string; blockedBy: string; leaderName: string; }
 
 function arrStr(val: any): string {
   if (!val) return '';
@@ -37,8 +37,9 @@ export function exportToExcel(data: BackupData): ArrayBuffer {
 
   const goals: FlatGoal[] = data.goals.map(g => ({
     id: g.id, title: g.title, description: g.description || '', status: g.status, priority: g.priority,
+    type: g.type, appType: g.appType, endDate: g.endDate || '', teamId: g.teamId || '__default__',
     parentId: g.parentId || '', leaderId: g.leaderId, leaderName: resolveName(g.leaderId), progress: g.progress,
-    dueDate: g.dueDate || '', startDate: g.startDate || '', category: g.category || '',
+    startDate: g.startDate || '', category: g.category || '',
     tags: arrStr(g.tags), keyResults: arrStr(g.keyResults), supporterIds: arrStr(g.supporterIds),
     supporterNames: resolveNames(g.supporterIds),
     attachments: arrStr(g.attachments), trackingRecords: arrStr(g.trackingRecords),
@@ -50,8 +51,10 @@ export function exportToExcel(data: BackupData): ArrayBuffer {
 
   const projects: FlatProject[] = data.projects.map(p => ({
     id: p.id, title: p.title, description: p.description || '', status: p.status, priority: p.priority,
-    goalId: p.goalId || '', leaderId: p.leaderId, leaderName: resolveName(p.leaderId), progress: p.progress, taskCount: p.taskCount || 0,
-    dueDate: p.dueDate || '', startDate: p.startDate || '', category: p.category || '',
+    goalId: p.goalId || '', parentId: p.parentId || '', appType: p.appType, endDate: p.endDate || '',
+    teamId: p.teamId || '__default__', leaderId: p.leaderId, leaderName: resolveName(p.leaderId),
+    progress: p.progress, taskCount: p.taskCount || 0,
+    startDate: p.startDate || '', category: p.category || '',
     tags: arrStr(p.tags), supporterIds: arrStr(p.supporterIds),
     supporterNames: resolveNames(p.supporterIds),
     attachments: arrStr(p.attachments), trackingRecords: arrStr(p.trackingRecords),
@@ -62,13 +65,16 @@ export function exportToExcel(data: BackupData): ArrayBuffer {
 
   const tasks: FlatTask[] = data.tasks.map(t => ({
     id: t.id, title: t.title, description: t.description || '', status: t.status, priority: t.priority,
-    projectId: t.projectId || '', parentId: t.parentId || '', leaderId: t.leaderId, leaderName: resolveName(t.leaderId),
-    dueDate: t.dueDate || '', startDate: t.startDate || '', category: t.category || '',
+    projectId: t.projectId || '', parentId: t.parentId || '', goalId: t.goalId || '', appType: t.appType,
+    teamId: t.teamId || '__default__', leaderId: t.leaderId, leaderName: resolveName(t.leaderId),
+    dueDate: t.dueDate || '', startDate: t.startDate || '', reminderDate: t.reminderDate || '',
+    category: t.category || '',
     tags: arrStr(t.tags), subtasks: arrStr(t.subtasks), supporterIds: arrStr(t.supporterIds),
     supporterNames: resolveNames(t.supporterIds),
     attachments: arrStr(t.attachments), trackingRecords: arrStr(t.trackingRecords),
     repeatCycle: t.repeatCycle || '', discussionThreadId: t.discussionThreadId || '',
-    summary: t.summary || '', completedAt: t.completedAt || '', createdAt: t.createdAt, updatedAt: t.updatedAt,
+    summary: t.summary || '', completedAt: t.completedAt || '', sprintId: t.sprintId || '',
+    blockedBy: arrStr(t.blockedBy), createdAt: t.createdAt, updatedAt: t.updatedAt,
   }));
   XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(tasks), '任务');
 
@@ -168,6 +174,8 @@ export function importFromExcel(buffer: ArrayBuffer): BackupData | null {
       notes: getSheet('笔记') as Note[], reviews: getSheet('复盘') as ReviewEntry[],
       comments: comments as Comment[], bookmarks: bookmarks as Bookmark[],
       savedViews: savedViews as SavedView[],
+      knowledge: [], statusFlowRules: [], automationRules: [], sprints: [],
+      teams: [], teamMembers: [], subscriptions: [], approvalAudits: [], batchOperations: [],
     };
   } catch (e) {
     console.error('Excel import error:', e);

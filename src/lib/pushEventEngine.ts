@@ -141,7 +141,7 @@ export async function dispatchPushEvent(event: PushEvent): Promise<void> {
   // Zapier/n8n 推送
   try {
     await triggerZapierWebhook({
-      type: event.type,
+      type: event.type as any,
       data: event.data || {},
     });
   } catch {}

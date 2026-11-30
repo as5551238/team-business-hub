@@ -10,6 +10,7 @@
 import { loadAIConfig } from './types';
 import { callLLM } from './llmService';
 import { calculateCriticalPath, type CPMResult } from '@/lib/gantt/cpm';
+import type { Task, AppState } from '@/types';
 
 export interface ScheduleSuggestion {
   taskId: string;
@@ -32,7 +33,7 @@ export interface AutoScheduleResult {
 
 /** 确定性自动排程：拓扑排序 + CPM约束 + 负载均衡 */
 export function autoScheduleLocal(state: any): AutoScheduleResult {
-  const tasks = state.tasks.filter((t: any) => t.status !== 'done' && t.status !== 'cancelled');
+  const tasks: Task[] = state.tasks.filter((t: any) => t.status !== 'done' && t.status !== 'cancelled');
   const members = state.members.filter((m: any) => m.status === 'active');
   const suggestions: ScheduleSuggestion[] = [];
 
@@ -41,7 +42,7 @@ export function autoScheduleLocal(state: any): AutoScheduleResult {
   const criticalTaskIds = cpmResult.criticalTaskIds;
 
   // Build dependency graph
-  const taskMap = new Map(tasks.map((t: any) => [t.id, t]));
+  const taskMap = new Map<string, Task>(tasks.map((t) => [t.id, t]));
   const inDegree = new Map<string, number>();
   const dependents = new Map<string, string[]>();
 
@@ -117,9 +118,9 @@ export function autoScheduleLocal(state: any): AutoScheduleResult {
     // G4: 关键路径任务不受负载均衡约束——关键任务不可延后
     const isCritical = criticalTaskIds.has(taskId);
     const slackDays = cpmResult.taskMetrics.has(taskId) ? Math.round((cpmResult.taskMetrics.get(taskId)?.slack ?? 0) / 86400000) : undefined;
+    const leaderId = task.leaderId;
 
     if (!isCritical) {
-      const leaderId = task.leaderId;
       const leaderBusyUntil = memberLoad.get(leaderId) ?? todayTs;
       if (leaderBusyUntil > earliestStart) {
         const supporters = (task.supporterIds ?? []) as string[];
@@ -176,7 +177,7 @@ export function autoScheduleLocal(state: any): AutoScheduleResult {
 /** LLM 深度排程建议 */
 export async function autoScheduleDeep(state: any): Promise<AutoScheduleResult> {
   const config = loadAIConfig();
-  if (!config.provider || config.provider === 'none') return autoScheduleLocal(state);
+  if (!config.provider) return autoScheduleLocal(state);
 
   const local = autoScheduleLocal(state);
   const taskSummary = local.suggestions.slice(0, 8).map(s =>

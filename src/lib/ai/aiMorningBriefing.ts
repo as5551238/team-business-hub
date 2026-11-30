@@ -10,6 +10,7 @@
 
 import type { Action, AppState } from '@/store/types';
 import { callLLM } from '@/lib/ai/llmService';
+import { loadAIConfig } from '@/lib/ai/types';
 import { collectSnapshot } from '@/lib/ai/dataCollector';
 import { detectRisks } from '@/lib/ai/analysisEngine';
 
@@ -94,7 +95,7 @@ export function generateMorningBriefingLocal(state: AppState): MorningBriefing {
   }
 
   const highPriorityActive = tasks.filter(t =>
-    t.status === 'in-progress' && (t.priority === 'A' || t.priority === 'S') &&
+    t.status === 'in_progress' && (t.priority === 'high' || t.priority === 'urgent') &&
     !overdueTasks.includes(t) && !dueTodayTasks.includes(t)
   );
   for (const t of highPriorityActive.slice(0, 2)) {
@@ -109,7 +110,7 @@ export function generateMorningBriefingLocal(state: AppState): MorningBriefing {
 
   // 目标快照
   const goalSnapshot: GoalSnapshot[] = goals
-    .filter(g => g.status === 'in-progress')
+    .filter(g => g.status === 'in_progress')
     .slice(0, 3)
     .map(g => ({
       id: g.id,
@@ -136,8 +137,8 @@ export function generateMorningBriefingLocal(state: AppState): MorningBriefing {
   const snap = collectSnapshot(state, 'daily');
   const risks = detectRisks(snap);
   const riskAlerts: RiskAlert[] = risks.slice(0, 3).map(r => ({
-    itemId: r.relatedItemId || '',
-    itemTitle: r.title,
+    itemId: r.itemId || '',
+    itemTitle: r.itemTitle,
     riskType: r.type,
     severity: r.severity as 'critical' | 'high' | 'medium',
     description: r.description,
@@ -222,11 +223,7 @@ export async function generateMorningBriefingDeep(state: AppState): Promise<Morn
 数据：
 ${contextStr}`;
 
-    const aiSuggestion = await callLLM(prompt, {
-      model: 'deepseek-chat',
-      temperature: 0.3,
-      max_tokens: 200,
-    });
+    const aiSuggestion = await callLLM(prompt, loadAIConfig());
 
     if (aiSuggestion && aiSuggestion.trim()) {
       local.aiSuggestion = aiSuggestion.trim();

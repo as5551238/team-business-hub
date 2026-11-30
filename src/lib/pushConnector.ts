@@ -100,6 +100,7 @@ async function pushToDingTalk(config: PushConfig, msg: PushMessage): Promise<Pus
       body.markdown.text += `\n\n@${msg.mentionedList.join(' @')}`;
     }
     const sb = getSupabaseClient();
+    if (!sb) return { success: false, channel: 'dingtalk', error: 'Supabase not configured' };
     const { data, error } = await sb.rpc('send_webhook', { channel: 'dingtalk', url: config.webhookUrl, body: JSON.stringify(body), secret: config.secret || null });
     if (error) return { success: false, channel: 'dingtalk', error: error.message };
     return { success: true, channel: 'dingtalk' };
@@ -124,6 +125,7 @@ async function pushToFeishu(config: PushConfig, msg: PushMessage): Promise<PushR
       },
     };
     const sb = getSupabaseClient();
+    if (!sb) return { success: false, channel: 'feishu', error: 'Supabase not configured' };
     const { data, error } = await sb.rpc('send_webhook', { channel: 'feishu', url: config.webhookUrl, body: JSON.stringify(body), secret: config.secret || null });
     if (error) return { success: false, channel: 'feishu', error: error.message };
     return { success: true, channel: 'feishu' };

@@ -5,6 +5,7 @@
 import React, { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import { useStore } from '@/store/useStore';
 import { useMemberLookup, usePermissions } from '@/store/hooks';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import type { Task, TaskStatus, TaskPriority } from '@/types';
 import { Plus, Trash2, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Flag, X, Filter, Save, GitCompare, Sparkles, Zap } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -64,6 +65,8 @@ export function GanttModal({ open, onClose }: GanttModalProps) {
   const { can } = usePermissions();
   const canEditTasks = can('tasks_edit');
   const canDeleteTasks = can('tasks_delete');
+  const modalRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(modalRef, open);
 
   const { zoom, scrollOffset, setScrollOffset, toggleZoom, scrollBy } = useGanttScale('week');
   const [filterProject, setFilterProject] = useState<string>('');
@@ -130,7 +133,7 @@ export function GanttModal({ open, onClose }: GanttModalProps) {
 
   const handleAddTask = useCallback(() => {
     if (!canEditTasks) return;
-    dispatch({ type: 'ADD_TASK', payload: { title: '新任务', description: '', projectId: filterProject || null, goalId: null, parentId: null, status: 'todo', priority: 'medium', leaderId: state.currentUser?.id || '', supporterIds: [], tags: [], category: '', startDate: formatDate(Date.now()), dueDate: formatDate(addDays(Date.now(), 7)), reminderDate: null, subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none', blockedBy: [], appType: 'personal' as const, discussionThreadId: null, summary: '', teamId: '__default__', sprintId: null } });
+    dispatch({ type: 'ADD_TASK', payload: { title: '新任务', description: '', projectId: filterProject || null, goalId: null, parentId: null, status: 'todo', priority: 'medium', leaderId: state.currentUser?.id || '', supporterIds: [], tags: [], category: '', startDate: formatDate(Date.now()), dueDate: formatDate(addDays(Date.now(), 7)), reminderDate: null, subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none', blockedBy: [], appType: 'personal' as const, discussionThreadId: null, summary: '', teamId: '__default__', sprintId: null, completedAt: null } });
   }, [dispatch, filterProject, state.currentUser?.id, canEditTasks]);
 
   const handleDeleteTask = useCallback((taskId: string) => {
@@ -230,7 +233,7 @@ export function GanttModal({ open, onClose }: GanttModalProps) {
     const x = e.clientX - rect.left + scrollOffset;
     const dayIdx = Math.floor(x / dayWidth);
     const clickDate = formatDate(addDays(timeRange.start, dayIdx));
-    dispatch({ type: 'ADD_TASK', payload: { title: '新任务', description: '', projectId: filterProject || null, goalId: null, parentId: null, status: 'todo', priority: 'medium', leaderId: state.currentUser?.id || '', supporterIds: [], tags: [], category: '', startDate: clickDate, dueDate: formatDate(addDays(timeRange.start, dayIdx + 7)), reminderDate: null, subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none', blockedBy: [], appType: 'personal' as const, discussionThreadId: null, summary: '', teamId: '__default__', sprintId: null } });
+    dispatch({ type: 'ADD_TASK', payload: { title: '新任务', description: '', projectId: filterProject || null, goalId: null, parentId: null, status: 'todo', priority: 'medium', leaderId: state.currentUser?.id || '', supporterIds: [], tags: [], category: '', startDate: clickDate, dueDate: formatDate(addDays(timeRange.start, dayIdx + 7)), reminderDate: null, subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none', blockedBy: [], appType: 'personal' as const, discussionThreadId: null, summary: '', teamId: '__default__', sprintId: null, completedAt: null } });
   }, [canEditTasks, scrollOffset, dayWidth, timeRange, filterProject, state.currentUser?.id, dispatch]);
 
   const handleApplySchedule = useCallback((s: ScheduleSuggestion) => {
@@ -265,7 +268,7 @@ export function GanttModal({ open, onClose }: GanttModalProps) {
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40" onClick={onClose}>
-      <div className="bg-card rounded-2xl shadow-2xl w-[95vw] max-w-[1400px] h-[85vh] flex flex-col animate-fade-in" onClick={e => e.stopPropagation()}>
+      <div ref={modalRef} role="dialog" aria-modal="true" aria-label="甘特图" className="bg-card rounded-2xl shadow-2xl w-[95vw] max-w-[1400px] h-[85vh] flex flex-col animate-fade-in" onClick={e => e.stopPropagation()}>
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-border">
           <div className="flex items-center gap-3">

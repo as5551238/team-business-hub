@@ -15,7 +15,7 @@ import { PushNotifications, type PushNotificationToken } from '@capacitor/push-n
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar, Style } from '@capacitor/status-bar';
-import { Haptics, ImpactStyle } from '@capacitor/haptics';
+import { Haptics, ImpactStyle, NotificationType } from '@capacitor/haptics';
 
 /** 是否运行在 Capacitor 原生壳内 */
 export function isNativeApp(): boolean {
@@ -135,5 +135,5 @@ export async function hapticMedium(): Promise<void> {
 /** 触觉反馈 — 成功振动 */
 export async function hapticSuccess(): Promise<void> {
   if (!isNativeApp()) return;
-  try { await Haptics.notification({ type: 'SUCCESS' }); } catch {}
+  try { await Haptics.notification({ type: NotificationType.Success }); } catch {}
 }

@@ -126,7 +126,7 @@ function MemberCard({ m }: { m: MemberAnalysis }) {
         <div>目标 <span className="font-medium text-foreground">{e.activeGoals}</span></div>
         <div>项目 <span className="font-medium text-foreground">{e.activeProjects}</span></div>
         <div>任务 <span className="font-medium text-foreground">{e.activeTasks}</span></div>
-        <div>完成 <span className="font-medium text-green-600">{e.completedTasks}</span></div>
+        <div>完成 <span className="font-medium text-green-600">{(e as any).completedTasks ?? e.completedTasksInPeriod}</span></div>
         <div>逾期 <span className={`font-medium ${e.overdueTasks > 0 ? 'text-red-600' : ''}`}>{e.overdueTasks}</span></div>
         <div>阻塞 <span className={`font-medium ${e.blockedTasks > 0 ? 'text-amber-600' : ''}`}>{e.blockedTasks}</span></div>
       </div>

@@ -350,22 +350,38 @@ export function TemplateMarketTab() {
 
     // 创建目标
     for (const goalDef of template.goals) {
-      const goalId = `goal-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
       dispatch({
         type: 'ADD_GOAL',
         payload: {
-          id: goalId,
           title: goalDef.title,
           description: `来自模板: ${template.name}`,
           status: 'todo',
           priority: 'medium',
+          type: 'okr',
           keyResults: goalDef.keyResults.map((kr, i) => ({
             id: `kr-${Date.now()}-${i}`,
             title: kr,
             currentValue: 0,
             targetValue: 100,
+            unit: '%',
+            selected: true,
           })),
-          createdAt: new Date().toISOString(),
+          selectedKRIds: [],
+          tags: [],
+          category: template.category || '',
+          parentId: null,
+          level: 0,
+          appType: 'personal',
+          startDate: new Date().toISOString().split('T')[0],
+          endDate: new Date(Date.now() + 90 * 86400000).toISOString().split('T')[0],
+          leaderId: '',
+          supporterIds: [],
+          attachments: [],
+          trackingRecords: [],
+          repeatCycle: 'none',
+          discussionThreadId: null,
+          summary: '',
+          teamId: '__default__',
         },
       });
     }
@@ -375,12 +391,26 @@ export function TemplateMarketTab() {
       dispatch({
         type: 'ADD_PROJECT',
         payload: {
-          id: `proj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           title: projDef.title,
           description: `来自模板: ${template.name}`,
           status: 'todo',
           priority: 'medium',
-          createdAt: new Date().toISOString(),
+          category: template.category || '',
+          parentId: null,
+          goalId: null,
+          appType: 'personal',
+          startDate: new Date().toISOString().split('T')[0],
+          endDate: new Date(Date.now() + 90 * 86400000).toISOString().split('T')[0],
+          leaderId: '',
+          supporterIds: [],
+          tags: [],
+          attachments: [],
+          trackingRecords: [],
+          repeatCycle: 'none',
+          discussionThreadId: null,
+          summary: '',
+          teamId: '__default__',
+          taskCount: 0,
         },
       });
     }

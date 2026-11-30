@@ -141,11 +141,11 @@ export default function BusinessTab({ onOpenDetail, onPageChange }: DashboardTab
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div className="bg-card rounded-xl border border-border shadow-sm p-4 cursor-pointer hover:shadow-md hover:border-primary/30 transition-all" onClick={() => onPageChange('tasks')}>
           <div className="flex items-center justify-between mb-2"><span className="text-xs font-semibold text-muted-foreground">任务状态分布</span><BarChart3 size={14} className="text-muted-foreground/50" /></div>
-          <div className="h-[120px]">{taskStatusData.length > 0 ? (<ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={taskStatusData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={28} outerRadius={48} paddingAngle={2} strokeWidth={0}>{taskStatusData.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}</Pie><Tooltip formatter={(v: number, n: string) => [`${v} 项`, n]} /></PieChart></ResponsiveContainer>) : (<div className="h-full flex items-center justify-center text-xs text-muted-foreground">暂无数据</div>)}</div>
+          <div className="h-[120px]">{taskStatusData.length > 0 ? (<ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={taskStatusData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={28} outerRadius={48} paddingAngle={2} strokeWidth={0}>{taskStatusData.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}</Pie><Tooltip formatter={((v: number, n: string) => [`${v} 项`, n]) as any} /></PieChart></ResponsiveContainer>) : (<div className="h-full flex items-center justify-center text-xs text-muted-foreground">暂无数据</div>)}</div>
         </div>
         <div className="bg-card rounded-xl border border-border shadow-sm p-4 cursor-pointer hover:shadow-md hover:border-primary/30 transition-all" onClick={() => onPageChange('tasks')}>
           <div className="flex items-center justify-between mb-2"><span className="text-xs font-semibold text-muted-foreground">优先级分布</span><BarChart3 size={14} className="text-muted-foreground/50" /></div>
-          <div className="h-[120px]">{taskPriorityData.length > 0 ? (<ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={taskPriorityData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={28} outerRadius={48} paddingAngle={2} strokeWidth={0}>{taskPriorityData.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}</Pie><Tooltip formatter={(v: number, n: string) => [`${v} 项`, n]} /></PieChart></ResponsiveContainer>) : (<div className="h-full flex items-center justify-center text-xs text-muted-foreground">暂无数据</div>)}</div>
+          <div className="h-[120px]">{taskPriorityData.length > 0 ? (<ResponsiveContainer width="100%" height="100%"><PieChart><Pie data={taskPriorityData} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={28} outerRadius={48} paddingAngle={2} strokeWidth={0}>{taskPriorityData.map((_, i) => <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />)}</Pie><Tooltip formatter={((v: number, n: string) => [`${v} 项`, n]) as any} /></PieChart></ResponsiveContainer>) : (<div className="h-full flex items-center justify-center text-xs text-muted-foreground">暂无数据</div>)}</div>
         </div>
       </div>
 
@@ -164,7 +164,7 @@ export default function BusinessTab({ onOpenDetail, onPageChange }: DashboardTab
               <LineChart data={trendData}>
                 <XAxis dataKey="day" tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
                 <YAxis tick={{ fontSize: 10 }} axisLine={false} tickLine={false} allowDecimals={false} />
-                <Tooltip formatter={(v: number) => [`${v} 项`]} />
+                <Tooltip formatter={((v: number) => [`${v} 项`]) as any} />
                 <Line type="monotone" dataKey="created" stroke="#3b82f6" strokeWidth={2} dot={{ r: 3 }} name="新建" />
                 <Line type="monotone" dataKey="completed" stroke="#10b981" strokeWidth={2} dot={{ r: 3 }} name="完成" />
               </LineChart>
@@ -211,7 +211,7 @@ export default function BusinessTab({ onOpenDetail, onPageChange }: DashboardTab
       {state.currentUser?.role === 'admin' && (() => { const m = getFunnelMetrics(); return m.totalSessions > 0 ? (<div className="bg-card rounded-xl border border-border shadow-sm p-4"><div className="flex items-center gap-2 mb-2"><BarChart3 size={16} className="text-indigo-500" /><span className="text-xs font-semibold text-muted-foreground">效能概览</span></div><div className="text-xs text-muted-foreground space-y-1"><p>平均步数 <span className="font-medium text-foreground">{m.avgSteps.toFixed(1)}</span> · 平均耗时 <span className="font-medium text-foreground">{(m.avgDurationMs / 1000).toFixed(0)}s</span> · 闭环率 <span className="font-medium text-foreground">{(m.completionRate * 100).toFixed(0)}%</span></p><p>共 <span className="font-medium text-foreground">{m.totalSessions}</span> 个会话</p></div></div>) : null; })()}
 
       {/* AI 关注焦点 */}
-      <AIFocusWidget />
+      <AIFocusWidget onPageChange={onPageChange} onOpenDetail={onOpenDetail} />
     </div>
   );
 }

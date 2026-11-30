@@ -559,7 +559,7 @@ describe('hooks', () => {
       });
       const { result } = renderHook(() => useNotes('工作'));
       expect(result.current.notes.length).toBe(1);
-      expect(result.current.allNotes.length).toBe(2);
+      expect(result.current.visibleNotes.length).toBe(1); // 未登录仅工作区可见（原allNotes全量字段已移除）
       // 2026-11 回收站进化：pinnedNotes 基于当前 folder 上下文（软删除笔记也排除）
       expect(result.current.pinnedNotes.length).toBe(0);
       expect(result.current.trashNotes.length).toBe(0);
@@ -603,7 +603,7 @@ describe('hooks', () => {
       const { result } = renderHook(() => useNotes());
       expect(result.current.notes.length).toBe(1);             // 只见自己创建的
       expect(result.current.notes[0].title).toBe('我的私人笔记');
-      expect(result.current.allNotes.length).toBe(4);          // allNotes 保留全量语义
+      expect(result.current.visibleNotes.length).toBe(1); // 权限过滤后仅本人可见（原allNotes全量语义已由visibleNotes权限语义取代）
     });
 
     it('未登录仅可见工作共享区', () => {

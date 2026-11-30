@@ -57,7 +57,7 @@ const mdRenderer = {
   },
 };
 
-marked.use({ renderer: mdRenderer });
+marked.use({ renderer: mdRenderer as any });
 
 export function renderMarkdown(md: string): string {
   try {

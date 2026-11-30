@@ -26,7 +26,7 @@ export function MyTodayView({ onOpenDetail }: MyTodayProps) {
   // Due today
   const dueToday = useMemo(() =>
     tasks.filter(t =>
-      t.assigneeId === userId &&
+      t.leaderId === userId &&
       t.status !== 'done' &&
       t.dueDate === today
     ).slice(0, 5),
@@ -36,7 +36,7 @@ export function MyTodayView({ onOpenDetail }: MyTodayProps) {
   // Overdue (due date < today, not done)
   const overdue = useMemo(() =>
     tasks.filter(t =>
-      t.assigneeId === userId &&
+      t.leaderId === userId &&
       t.status !== 'done' &&
       t.dueDate && t.dueDate < today
     ).slice(0, 5),
@@ -55,7 +55,7 @@ export function MyTodayView({ onOpenDetail }: MyTodayProps) {
   // Blocked tasks
   const blockedTasks = useMemo(() =>
     tasks.filter(t =>
-      t.assigneeId === userId &&
+      t.leaderId === userId &&
       t.status === 'blocked' &&
       t.blockedBy && t.blockedBy.length > 0
     ).slice(0, 5),

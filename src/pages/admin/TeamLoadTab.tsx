@@ -31,7 +31,7 @@ export function TeamLoadTab() {
   const maxLoad = Math.max(...loads.map((l: MemberLoad) => l.loadIndex), 1);
 
   const overloadedMembers = loads.filter((l: MemberLoad) => l.status === 'overloaded' || l.status === 'critical');
-  const idleMembers = loads.filter((l: MemberLoad) => l.status === 'idle');
+  const idleMembers = loads.filter((l: MemberLoad) => l.status === 'available');
   const balancedMembers = loads.filter((l: MemberLoad) => l.status === 'balanced');
 
   return (
@@ -59,7 +59,7 @@ export function TeamLoadTab() {
           {loads.sort((a: MemberLoad, b: MemberLoad) => b.loadIndex - a.loadIndex).map((l: MemberLoad) => {
             const cfg = STATUS_CONFIG[l.status] || STATUS_CONFIG.idle;
             const barWidth = maxLoad > 0 ? Math.min(100, (l.loadIndex / maxLoad) * 100) : 0;
-            const barColor = l.status === 'critical' ? 'bg-red-500' : l.status === 'overloaded' ? 'bg-orange-500' : l.status === 'balanced' ? 'bg-green-500' : l.status === 'loaded' ? 'bg-yellow-500' : 'bg-gray-300';
+            const barColor = l.status === 'critical' ? 'bg-red-500' : l.status === 'overloaded' ? 'bg-orange-500' : l.status === 'balanced' ? 'bg-green-500' : 'bg-gray-300';
             return (
               <div key={l.memberId} className="flex items-center gap-2">
                 <div className="w-20 text-xs font-medium truncate">{l.memberName}</div>

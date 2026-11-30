@@ -1,4 +1,4 @@
-import type { AppState, Goal } from '@/types';
+import type { AppState, Goal, AutomationRule, TaskPriority } from '@/types';
 import type { Action } from './types';
 import { supabaseInsert, supabaseUpdate, supabaseDelete, logActivity } from './supabase';
 import { genId } from './utils';
@@ -73,7 +73,7 @@ export function goalReducer(state: AppState, action: Action): AppState | null {
             delete updates.status;
             s.notifications.unshift({ id: genId('n'), type: 'sync', title: '状态变更被拒绝', message: `「${s.goals[idx].title}」的状态无法从「${oldStatus}」变为「${updates.status}」，流程规则限制`, relatedId: s.goals[idx].id, relatedType: 'goal', memberId: state.currentUser?.id || '', read: false, createdAt: new Date().toISOString() });
           } else if (rule) {
-            executeAutomationActions(s, rule as AutomationRule, s.goals[idx].id, 'goal', s.goals[idx].title);
+            executeAutomationActions(s, rule as unknown as AutomationRule, s.goals[idx].id, 'goal', s.goals[idx].title);
           }
         }
         s.goals[idx] = { ...s.goals[idx], ...updates, updatedAt: now };

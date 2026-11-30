@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, useSyncExternalStore } from 'react';
 import { useStore } from '@/store/useStore';
 import { usePermissions } from '@/store/hooks';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { uploadFile, deleteFile, BUCKET_NAMES } from '@/supabase/storage';
 import type { TrackingRecord, RepeatCycle } from '@/types';
 import { cn } from '@/lib/utils';
@@ -77,6 +78,7 @@ export function ItemDetailPanel({ isOpen, onClose, itemType, itemId, inline }: I
   const fileInputRef = useRef<HTMLInputElement>(null);
   const resizeRef = useRef<{ startX: number; startWidth: number } | null>(null);
   const [panelWidth, setPanelWidth] = useState(480);
+  useFocusTrap(panelRef, !inline && isOpen);
   // Responsive: track window width for mobile/desktop detection
   const windowWidth = useSyncExternalStore(
     useCallback(cb => { window.addEventListener('resize', cb); return () => window.removeEventListener('resize', cb); }, []),
@@ -391,7 +393,7 @@ export function ItemDetailPanel({ isOpen, onClose, itemType, itemId, inline }: I
               <button
                 key={tab.key}
                 className={cn('px-3 py-2 text-xs font-medium border-b-2 transition-colors whitespace-nowrap', activeTab === tab.key ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground')}
-                onClick={() => setActiveTab(tab.key)}
+                onClick={() => setActiveTab(tab.key as any)}
               >
                 {tab.label}{tab.badge ? ` (${tab.badge})` : ''}
               </button>

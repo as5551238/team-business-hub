@@ -71,7 +71,7 @@ export function predictDelayEnhanced(task: Task, allTasks: Task[]): PredictionRe
     summary: `延期风险${level === 'critical' ? '严重' : level === 'high' ? '高' : level === 'medium' ? '中等' : '低'}，预计超期${base.predictedDaysOverdue || 0}天${isOnCriticalPath ? '（关键路径）' : ''}`,
     details: { ...base, isOnCriticalPath, projectTaskCount: tasksForCPM.length },
     suggestions,
-    confidence: base.confidence,
+    confidence: (base as any).confidence,
     timestamp: new Date().toISOString(),
   };
 }
@@ -234,7 +234,7 @@ export function predictDelayV2(task: Task, allTasks: Task[]): PredictionResult {
   let progressDiscount = 0;
   if (hasDue && progress > 0) {
     const now = new Date();
-    const due = new Date(task.dueDate);
+    const due = new Date(task.dueDate || '');
     const created = new Date(task.createdAt);
     const totalDays = Math.max(1, (due.getTime() - created.getTime()) / 86400000);
     const elapsedDays = Math.max(0, (now.getTime() - created.getTime()) / 86400000);

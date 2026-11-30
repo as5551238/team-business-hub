@@ -2,7 +2,7 @@ import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { useStore } from '@/store/useStore';
 import { useTags, useViewingMember, useMemberLookup, usePermissions } from '@/store/hooks';
 import { ItemDetailPanel } from '@/components/ItemDetailPanel';
-import type { GoalStatus, GoalType, TaskPriority, RepeatCycle } from '@/types';
+import type { Goal, GoalStatus, GoalType, TaskPriority, RepeatCycle } from '@/types';
 import { Trash2, Edit2, Plus, Target, Filter, ChevronDown, X, FileText, Search, Sparkles, Check, Users } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useCollabPresence, useCollabBroadcast } from '@/lib/collab';
@@ -229,6 +229,7 @@ export default function Goals() {
         level: formData.parentId ? (state.goals.find(g => g.id === formData.parentId)?.level ?? 0) + 1 : 0,
         startDate: formData.startDate, endDate: formData.endDate, priority: formData.priority,
         leaderId: state.currentUser?.id || '', supporterIds: [], category: formData.category,
+        appType: 'personal', tags: [], selectedKRIds: [], attachments: [], trackingRecords: [], repeatCycle: 'none', discussionThreadId: null, summary: '', teamId: '__default__',
         keyResults: formData.krTitle ? [{
           id: 'kr_new_' + Date.now(), title: formData.krTitle,
           targetValue: Number(formData.krTarget) || 100, currentValue: 0, unit: formData.krUnit || '%', selected: true,
@@ -434,7 +435,7 @@ export default function Goals() {
                   <option value="custom">自定义</option>
                 </select>
               </div>
-              {formData.repeatCycle === 'custom' && (
+              {(formData.repeatCycle as string) === 'custom' && (
                 <div className="grid grid-cols-2 gap-2">
                   <div>
                     <label className="block text-xs font-medium mb-1">间隔天数</label>

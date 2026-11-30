@@ -102,7 +102,7 @@ export async function listFiles(
       console.error('List failed:', error.message);
       return null;
     }
-    return (data ?? []).map((item) => ({ name: item.name, id: item.id }));
+    return (data ?? []).map((item) => ({ name: item.name, id: item.id || '' }));
   } catch (e: unknown) {
     console.error('List error:', e);
     return null;

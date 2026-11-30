@@ -207,7 +207,7 @@ export function executeAiAction(
   actionId: string,
   params: Record<string, any>,
   state: AppState,
-): { action: Action | { error: string } | null; description: string } {
+): { action: Action | Action[] | { error: string } | null; description: string } {
   const aiAction = AI_ACTION_MAP.get(actionId);
   if (!aiAction) return { action: null, description: `未知操作: ${actionId}` };
 

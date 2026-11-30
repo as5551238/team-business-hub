@@ -202,7 +202,7 @@ export function suggestRelated(ctx: AIProjectContext, currentItemId: string, cur
       // 当前项的父项
       if (current.parentId === item.id) score += 40;
       // 人员重叠
-      if (current.leaderId && item.leaderId === current.leaderId) score += 15;
+      if (current.leaderName && item.leaderName === current.leaderName) score += 15;
       // 标签重叠
       const tagOverlap = current.tags.filter(t => item.tags.includes(t)).length;
       score += tagOverlap * 10;

@@ -52,8 +52,8 @@ export function ScheduleTab() {
     if (!form.title.trim() || !form.startDate) return;
     const sd = form.allDay ? form.startDate : form.startDate + 'T09:00:00';
     const ed = form.allDay ? form.endDate : form.endDate + 'T10:00:00';
-    if (editingId) { updateEvent(editingId, { title: form.title.trim(), description: form.description.trim(), startDate: sd, endDate: ed, allDay: form.allDay, color: form.color, linkedItemId: form.linkedItemId || null, linkedItemType: form.linkedItemType, repeatCycle: form.repeatCycle, memberId: form.memberId }); }
-    else { addEvent({ title: form.title.trim(), description: form.description.trim(), startDate: sd, endDate: ed, allDay: form.allDay, color: form.color, linkedItemId: form.linkedItemId || null, linkedItemType: form.linkedItemType, repeatCycle: form.repeatCycle, memberId: form.memberId }); }
+    if (editingId) { updateEvent(editingId, { title: form.title.trim(), description: form.description.trim(), startDate: sd, endDate: ed, allDay: form.allDay, color: form.color, linkedItemId: form.linkedItemId || null, linkedItemType: form.linkedItemType, repeatCycle: form.repeatCycle as RepeatCycle, memberId: form.memberId }); }
+    else { addEvent({ title: form.title.trim(), description: form.description.trim(), startDate: sd, endDate: ed, allDay: form.allDay, color: form.color, linkedItemId: form.linkedItemId || null, linkedItemType: form.linkedItemType, repeatCycle: form.repeatCycle as RepeatCycle, memberId: form.memberId, teamId: '__default__' }); }
     setShowDialog(false); setEditingId(null);
   }
   function handleDeleteEvt(id: string, title: string) { if (!confirm(`确定要删除日程「${title}」吗？`)) return; deleteEvent(id); setSelectedEvent(null); }

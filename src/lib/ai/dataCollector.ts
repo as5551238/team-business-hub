@@ -180,7 +180,7 @@ export function collectSnapshot(state: AppState, period: AnalysisPeriod): Period
     const myOverdue = overdueTasks.filter(t => t.leaderId === m.id);
     const myBlocked = tasksWithBlockers.filter(t => t.leaderId === m.id);
     const allItems = [...myActiveGoals, ...myActiveProjects, ...myActiveTasks];
-    const avgProg = allItems.length > 0 ? Math.round(allItems.reduce((s, g) => s + g.progress, 0) / allItems.length) : 100;
+    const avgProg = allItems.length > 0 ? Math.round(allItems.reduce((s, g) => s + (('progress' in g ? g.progress : 0) || 0), 0) / allItems.length) : 100;
     return {
       id: m.id, name: m.name || m.nickname, role: m.role,
       activeGoals: myActiveGoals.length, activeProjects: myActiveProjects.length,

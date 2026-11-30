@@ -25,7 +25,7 @@ export default function MyTodayTab({ onOpenDetail, onPageChange }: MyTodayTabPro
   const userName = state.currentUser?.name || viewingMember?.name || '用户';
   const memberTasks = isTeamView
     ? state.tasks
-    : state.tasks.filter(t => t.leaderId === viewingMember?.id || (t.supporterIds ?? []).includes(viewingMember?.id));
+    : state.tasks.filter(t => t.leaderId === viewingMember?.id || (t.supporterIds ?? []).includes(viewingMember?.id || ''));
   const tasks = activeTasks(memberTasks);
   const goals = activeGoals(state.goals);
   const projects = activeProjects(state.projects);
@@ -296,9 +296,9 @@ export default function MyTodayTab({ onOpenDetail, onPageChange }: MyTodayTabPro
               {recentActivity.map(a => (
                 <div key={a.id} className="flex items-center gap-3 p-2 rounded-lg bg-card border border-border">
                   <div className="w-5 h-5 rounded-full bg-muted flex items-center justify-center text-[9px] font-bold shrink-0">
-                    {a.memberName?.charAt(0) || '?'}
+                    {(state.members.find(m => m.id === a.memberId)?.name || '?').charAt(0)}
                   </div>
-                  <span className="text-sm truncate flex-1">{a.description || a.action}</span>
+                  <span className="text-sm truncate flex-1">{a.details || a.action}</span>
                   <span className="text-[10px] text-muted-foreground shrink-0">{a.createdAt ? new Date(a.createdAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' }) : ''}</span>
                 </div>
               ))}

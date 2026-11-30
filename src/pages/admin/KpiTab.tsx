@@ -88,7 +88,7 @@ function computeMemberKpis(goals: Goal[], members: Array<{ id: string; name: str
   for (const goal of goals) {
     const krs = (goal.keyResults ?? []).filter(kr => kr.track === 'kpi' || kr.track === 'both');
     if (krs.length === 0) continue;
-    const leaderId = goal.leaderId || goal.leader_id;
+    const leaderId = goal.leaderId;
     if (!leaderId) continue;
 
     const result = calcKpiGoalScore(goal.keyResults ?? []);

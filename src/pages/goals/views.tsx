@@ -354,7 +354,7 @@ const GoalMatrixQuadrantCard = React.memo(function GoalMatrixQuadrantCard({ goal
   const handleDown = (e: React.MouseEvent | React.TouchEvent) => {
     if ('button' in e && e.button !== 0) return;
     e.preventDefault();
-    dragRef.current = { id: goal.id, el: e.currentTarget };
+    dragRef.current = { id: goal.id, el: e.currentTarget as HTMLElement };
     e.currentTarget.classList.add('opacity-30', 'scale-95');
   };
   return (

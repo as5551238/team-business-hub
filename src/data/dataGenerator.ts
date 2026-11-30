@@ -512,6 +512,7 @@ export function generateTasks(members: Member[], projects: Project[], goals: Goa
         supporterIds,
         category: '', attachments: [], trackingRecords: [], repeatCycle: 'none',
         appType: 'personal', discussionThreadId: null, summary: '', teamId: '__default__', blockedBy: [], sprintId: null,
+        startDate: null,
         dueDate,
         reminderDate: Math.random() > 0.6 ? offsetDate(dueDate, -randInt(1, 3)) : null,
         completedAt: status === 'done' ? offsetDate(today, randInt(-10, -1)) : null,

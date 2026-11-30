@@ -211,7 +211,6 @@ export function useNotes(folder?: string, opts?: { all?: boolean }) {
   const active = filtered.filter(n => !isNoteDeleted(n.tags));
   return {
     notes: active,
-    allNotes: notes,
     visibleNotes: scoped,
     trashNotes: scoped.filter(n => isNoteDeleted(n.tags)),
     addNote: (note: Omit<Note, 'id' | 'teamId' | 'createdAt' | 'updatedAt'>) => dispatch({ type: 'ADD_NOTE', payload: note }),
