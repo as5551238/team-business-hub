@@ -26,7 +26,7 @@ export default defineConfig({
         theme_color: '#1E40AF',
         background_color: '#ffffff',
         display: 'standalone',
-        display_override: ['window_controls_overlay', 'standalone'],
+        display_override: ['window-controls-overlay', 'standalone'],
         scope: './',
         start_url: './',
         categories: ['business', 'productivity'],

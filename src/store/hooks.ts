@@ -186,15 +186,34 @@ export function useScheduleEvents(memberId?: string) {
 
 // --- Notes hook ---
 
-export function useNotes(folder?: string) {
-  const notes = useStore().state.notes;
+/**
+ * 笔记可见性规则（PERM-01，2026-11-30 用户需求）：
+ * - 「工作」文件夹 = 团队共享区：全员可见（含他人创建的）
+ * - 其余文件夹（个人/学习/其他/自建文件夹）= 私人区：仅创建者本人可见
+ * - 未登录（无 currentUser）时仅可见「工作」共享区
+ * - 管理端（all:true）保留全量视图，不做过滤
+ */
+const SHARED_NOTE_FOLDERS = new Set(['工作']);
+
+export function noteVisibleTo(note: Note, currentUserId: string | undefined): boolean {
+  if (SHARED_NOTE_FOLDERS.has(note.folder)) return true;      // 共享区：全员可见
+  if (!currentUserId) return false;                          // 未登录：仅共享区
+  return note.createdBy === currentUserId;                   // 私人区：仅本人
+}
+
+export function useNotes(folder?: string, opts?: { all?: boolean }) {
+  const state = useStore().state;
+  const notes = state.notes;
   const dispatch = useStore().dispatch;
-  const filtered = folder ? notes.filter(n => n.folder === folder) : notes;
+  const currentUserId = state.currentUser?.id;
+  const scoped = opts?.all ? notes : notes.filter(n => noteVisibleTo(n, currentUserId));
+  const filtered = folder ? scoped.filter(n => n.folder === folder) : scoped;
   const active = filtered.filter(n => !isNoteDeleted(n.tags));
   return {
     notes: active,
     allNotes: notes,
-    trashNotes: notes.filter(n => isNoteDeleted(n.tags)),
+    visibleNotes: scoped,
+    trashNotes: scoped.filter(n => isNoteDeleted(n.tags)),
     addNote: (note: Omit<Note, 'id' | 'teamId' | 'createdAt' | 'updatedAt'>) => dispatch({ type: 'ADD_NOTE', payload: note }),
     updateNote: (id: string, updates: Partial<Note>) => dispatch({ type: 'UPDATE_NOTE', payload: { id, updates } }),
     deleteNote: (id: string) => dispatch({ type: 'DELETE_NOTE', payload: id }),

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
-import type { AppState, Member, Goal, Project, Task, Notification, Tag, Category, Permission } from '@/types';
+import type {Note, AppState, Member, Goal, Project, Task, Notification, Tag, Category, Permission} from '@/types';
 import { ensureAppStateDefaults } from '@/store/types';
 
 // ---------- mock useStore ----------
@@ -39,6 +39,7 @@ import {
   useCategories,
   useBookmarks,
   useNotes,
+  noteVisibleTo,
   useScheduleEvents,
   useKnowledge,
   useTemplates,
@@ -566,6 +567,7 @@ describe('hooks', () => {
 
     it('returns all notes when no folder', () => {
       setMockState({
+        currentUser: makeMember(),
         notes: [
           { id: 'n1', teamId: '__default__', title: '笔记1', content: '', folder: '工作', color: '#fff', isPinned: false, category: '', tags: [], linkedItemId: null, linkedItemType: null, createdBy: 'm1', updatedBy: 'm1', createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z' },
           { id: 'n2', teamId: '__default__', title: '笔记2', content: '', folder: '个人', color: '#fff', isPinned: true, category: '', tags: [], linkedItemId: null, linkedItemType: null, createdBy: 'm1', updatedBy: 'm1', createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z' },
@@ -573,6 +575,84 @@ describe('hooks', () => {
       });
       const { result } = renderHook(() => useNotes());
       expect(result.current.notes.length).toBe(2);
+    });
+
+    // ===== PERM-01 笔记文件夹可见性（2026-11-30 用户需求） =====
+    it('工作文件夹全员共享：他人创建的工作笔记我也可见', () => {
+      setMockState({
+        currentUser: makeMember(),
+        notes: [
+          { id: 'n1', teamId: '__default__', title: '同事的工作笔记', content: '', folder: '工作', color: '#fff', isPinned: false, category: '', tags: [], linkedItemId: null, linkedItemType: null, createdBy: 'm2', updatedBy: 'm2', createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z' },
+        ],
+      });
+      const { result } = renderHook(() => useNotes());
+      expect(result.current.notes.length).toBe(1);
+      expect(result.current.notes[0].createdBy).toBe('m2');
+    });
+
+    it('个人/学习/其他/自建文件夹仅本人可见：他人创建的不可见', () => {
+      setMockState({
+        currentUser: makeMember(),
+        notes: [
+          { id: 'n1', teamId: '__default__', title: '我的私人笔记', content: '', folder: '个人', color: '#fff', isPinned: false, category: '', tags: [], linkedItemId: null, linkedItemType: null, createdBy: 'm1', updatedBy: 'm1', createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z' },
+          { id: 'n2', teamId: '__default__', title: '同事的私人笔记', content: '', folder: '个人', color: '#fff', isPinned: false, category: '', tags: [], linkedItemId: null, linkedItemType: null, createdBy: 'm2', updatedBy: 'm2', createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z' },
+          { id: 'n3', teamId: '__default__', title: '同事的学习笔记', content: '', folder: '学习', color: '#fff', isPinned: false, category: '', tags: [], linkedItemId: null, linkedItemType: null, createdBy: 'm2', updatedBy: 'm2', createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z' },
+          { id: 'n4', teamId: '__default__', title: '同事自建文件夹笔记', content: '', folder: '自定义分类', color: '#fff', isPinned: false, category: '', tags: [], linkedItemId: null, linkedItemType: null, createdBy: 'm2', updatedBy: 'm2', createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z' },
+        ],
+      });
+      const { result } = renderHook(() => useNotes());
+      expect(result.current.notes.length).toBe(1);             // 只见自己创建的
+      expect(result.current.notes[0].title).toBe('我的私人笔记');
+      expect(result.current.allNotes.length).toBe(4);          // allNotes 保留全量语义
+    });
+
+    it('未登录仅可见工作共享区', () => {
+      setMockState({
+        notes: [
+          { id: 'n1', teamId: '__default__', title: '工作共享', content: '', folder: '工作', color: '#fff', isPinned: false, category: '', tags: [], linkedItemId: null, linkedItemType: null, createdBy: 'm2', updatedBy: 'm2', createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z' },
+          { id: 'n2', teamId: '__default__', title: '某人私有', content: '', folder: '个人', color: '#fff', isPinned: false, category: '', tags: [], linkedItemId: null, linkedItemType: null, createdBy: 'm2', updatedBy: 'm2', createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z' },
+        ],
+      });
+      const { result } = renderHook(() => useNotes());
+      expect(result.current.notes.length).toBe(1);
+      expect(result.current.notes[0].folder).toBe('工作');
+    });
+
+    it('回收站同规则：他人的私人软删除笔记不进我的回收站', () => {
+      setMockState({
+        currentUser: makeMember(),
+        notes: [
+          { id: 'n1', teamId: '__default__', title: '我的已删', content: '', folder: '个人', color: '#fff', isPinned: false, category: '', tags: ['del:1700000000000'], linkedItemId: null, linkedItemType: null, createdBy: 'm1', updatedBy: 'm1', createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z' },
+          { id: 'n2', teamId: '__default__', title: '同事已删工作笔记', content: '', folder: '工作', color: '#fff', isPinned: false, category: '', tags: ['del:1700000000000'], linkedItemId: null, linkedItemType: null, createdBy: 'm2', updatedBy: 'm2', createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z' },
+          { id: 'n3', teamId: '__default__', title: '同事已删私人笔记', content: '', folder: '其他', color: '#fff', isPinned: false, category: '', tags: ['del:1700000000000'], linkedItemId: null, linkedItemType: null, createdBy: 'm2', updatedBy: 'm2', createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z' },
+        ],
+      });
+      const { result } = renderHook(() => useNotes());
+      expect(result.current.trashNotes.length).toBe(2);        // 我的私人 + 共享区
+      expect(result.current.trashNotes.some(n => n.title === '同事已删私人笔记')).toBe(false);
+    });
+
+    it('管理端 all:true 保留全量视图（含他人私有）', () => {
+      setMockState({
+        currentUser: makeMember(),
+        notes: [
+          { id: 'n2', teamId: '__default__', title: '同事的私人笔记', content: '', folder: '个人', color: '#fff', isPinned: false, category: '', tags: [], linkedItemId: null, linkedItemType: null, createdBy: 'm2', updatedBy: 'm2', createdAt: '2024-01-01T00:00:00Z', updatedAt: '2024-01-01T00:00:00Z' },
+        ],
+      });
+      const { result } = renderHook(() => useNotes(undefined, { all: true }));
+      expect(result.current.notes.length).toBe(1);
+    });
+  });
+
+  describe('noteVisibleTo 纯函数', () => {
+    it('工作=共享；私人=仅本人；未登录=仅共享', () => {
+      const work = { folder: '工作', createdBy: 'm2' } as Note;
+      const priv = { folder: '个人', createdBy: 'm2' } as Note;
+      expect(noteVisibleTo(work, 'm1')).toBe(true);
+      expect(noteVisibleTo(work, undefined)).toBe(true);
+      expect(noteVisibleTo(priv, 'm2')).toBe(true);
+      expect(noteVisibleTo(priv, 'm1')).toBe(false);
+      expect(noteVisibleTo(priv, undefined)).toBe(false);
     });
   });
 

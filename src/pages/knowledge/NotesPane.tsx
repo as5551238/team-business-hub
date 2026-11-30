@@ -40,7 +40,7 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
   const { state, dispatch } = useStore();
   const currentUser = state.currentUser;
   const members = state.members;
-  const { notes, allNotes, trashNotes, addNote, updateNote, deleteNote, restoreNote, purgeNote } = useNotes(undefined);
+  const { notes, visibleNotes, trashNotes, addNote, updateNote, deleteNote, restoreNote, purgeNote } = useNotes(undefined, { all: isAdmin });
   const [folderFilter, setFolderFilter] = useState('全部');
   const [noteSearch, setNoteSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('全部分类');
@@ -80,9 +80,9 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
   // P1-6 纯文本索引（HTML 剥离后再匹配，避免误命中标签/属性）
   const textIndex = useMemo(() => {
     const map = new Map<string, string>();
-    allNotes.forEach(n => map.set(n.id, htmlToText(n.content)));
+    visibleNotes.forEach(n => map.set(n.id, htmlToText(n.content)));
     return map;
-  }, [allNotes]);
+  }, [visibleNotes]);
 
   const filteredNotes = useMemo(() => {
     let result = notes;
@@ -99,13 +99,13 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
   }, [notes, noteSearch, categoryFilter, folderFilter, markOnly, textIndex]);
 
   const sortedNotes = useMemo(() => [...filteredNotes].sort((a, b) => { if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1; return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(); }), [filteredNotes]);
-  const selectedNote = selectedNoteId ? allNotes.find(n => n.id === selectedNoteId && !isNoteDeleted(n.tags)) : null;
+  const selectedNote = selectedNoteId ? visibleNotes.find(n => n.id === selectedNoteId && !isNoteDeleted(n.tags)) : null;
 
   // P0-1 进入面板时一次性清理超期回收站（>30天彻底删除）
   useEffect(() => {
     if (purgeRanRef.current) return;
     purgeRanRef.current = true;
-    const expired = allNotes.filter(n => isTrashExpired(n.tags));
+    const expired = visibleNotes.filter(n => isTrashExpired(n.tags));
     if (expired.length > 0) expired.forEach(n => purgeNote(n.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -199,7 +199,7 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
     e.preventDefault();
     const id = e.dataTransfer.getData('text/tbh-note');
     if (!id) return;
-    const note = allNotes.find(n => n.id === id);
+    const note = visibleNotes.find(n => n.id === id);
     if (!note || note.folder === folder) return;
     updateNote(id, { folder, tags: withoutParentTag(note.tags) }); // 换分区解除父子
   }
@@ -207,10 +207,10 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
     e.preventDefault();
     const id = e.dataTransfer.getData('text/tbh-note');
     if (!id || id === targetId) return;
-    const target = allNotes.find(n => n.id === targetId);
-    const source = allNotes.find(n => n.id === id);
+    const target = visibleNotes.find(n => n.id === targetId);
+    const source = visibleNotes.find(n => n.id === id);
     if (!target || !source) return;
-    const tagsOf = (nid: string) => allNotes.find(n => n.id === nid)?.tags || null;
+    const tagsOf = (nid: string) => visibleNotes.find(n => n.id === nid)?.tags || null;
     if (isAncestorOf(id, targetId, tagsOf)) { alert('不能把父笔记拖入它自己的子笔记（会成环）'); return; }
     updateNote(id, { folder: target.folder, tags: withParentTag(source.tags, targetId) });
     setExpandedParents(prev => new Set(prev).add(targetId));
