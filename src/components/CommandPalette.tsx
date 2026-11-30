@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { Search, Target, FolderKanban, CheckSquare, Settings, LayoutDashboard, X, Plus, Zap, BarChart3, GitBranch, Users, Command, ArrowRight } from 'lucide-react';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
+import { Search, Target, FolderKanban, CheckSquare, Settings, LayoutDashboard, X, Plus, Zap, BarChart3, GitBranch, Users, Command, ArrowRight, StickyNote } from 'lucide-react';
 
 // ===== 增强命令定义 =====
 
@@ -24,6 +25,9 @@ export function CommandPalette({ open, onClose, onNavigate, onPageChange, onNavi
   const [query, setQuery] = useState('');
   const [selectedIndex, setSelectedIndex] = useState(0);
   const listRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  useFocusTrap(containerRef, open, { initialFocusSelector: 'input[type="text"]' });
 
   const commands: CommandItem[] = useMemo(() => [
     // 导航
@@ -37,6 +41,7 @@ export function CommandPalette({ open, onClose, onNavigate, onPageChange, onNavi
     { id: 'create-task', label: '快速创建任务', shortcut: '⌘N', icon: Plus, group: '创建', action: () => onCreateItem?.('task'), keywords: ['新建', '任务', 'new task'] },
     { id: 'create-goal', label: '快速创建目标', shortcut: '⌘⇧N', icon: Target, group: '创建', action: () => onCreateItem?.('goal'), keywords: ['新建', '目标', 'new goal'] },
     { id: 'create-project', label: '快速创建项目', shortcut: '⌘⇧P', icon: FolderKanban, group: '创建', action: () => onCreateItem?.('project'), keywords: ['新建', '项目', 'new project'] },
+    { id: 'create-note', label: '快速创建笔记', shortcut: '', icon: StickyNote, group: '创建', action: () => onCreateItem?.('note'), keywords: ['新建', '笔记', '记录', '快记', 'note'] },
     // 智能操作
     { id: 'action-gantt', label: '打开甘特图', shortcut: '⌘G', icon: GitBranch, group: '操作', action: () => window.dispatchEvent(new CustomEvent('tbh-open-gantt')), keywords: ['甘特', 'gantt', '排期'] },
     { id: 'action-predict', label: '查看风险雷达', shortcut: '', icon: Zap, group: '操作', action: () => { onPageChange?.('insight'); setTimeout(() => window.dispatchEvent(new CustomEvent('tbh-open-risk-radar')), 300); }, keywords: ['风险', '预测', '延期', 'radar'] },
@@ -95,7 +100,7 @@ export function CommandPalette({ open, onClose, onNavigate, onPageChange, onNavi
 
   return (
     <div className="fixed inset-0 z-[80] flex items-start justify-center pt-[15vh]" onClick={onClose}>
-      <div className="bg-card rounded-xl shadow-2xl border w-[520px] max-h-[60vh] overflow-hidden" onClick={e => e.stopPropagation()}>
+      <div ref={containerRef} role="dialog" aria-modal="true" aria-label="命令面板" className="bg-card rounded-xl shadow-2xl border w-[520px] max-h-[60vh] overflow-hidden" onClick={e => e.stopPropagation()}>
         <div className="flex items-center gap-2 px-4 py-3 border-b">
           <Command size={16} className="text-muted-foreground" />
           <input
@@ -105,7 +110,7 @@ export function CommandPalette({ open, onClose, onNavigate, onPageChange, onNavi
             value={query}
             onChange={e => { setQuery(e.target.value); setSelectedIndex(0); }}
             onKeyDown={handleKeyDown}
-            autoFocus
+            ref={inputRef}
           />
           <kbd className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded border">ESC</kbd>
         </div>

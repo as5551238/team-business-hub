@@ -47,7 +47,7 @@ import { CURRENT_USER_KEY } from '@/store/types';
 export type DensityMode = 'comfortable' | 'compact';
 export const DensityContext = React.createContext<DensityMode>('comfortable');
 
-type Page = 'dashboard' | 'goals' | 'projects' | 'tasks' | 'insight' | 'knowledge' | 'admin' | 'privacy';
+type Page = 'dashboard' | 'goals' | 'projects' | 'tasks' | 'insight' | 'knowledge' | 'admin' | 'health' | 'privacy';
 
 interface LayoutProps {
   currentPage: Page;
@@ -216,7 +216,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
   const [offlineWrites, setOfflineWrites] = useState(0);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
-  const [quickCreateType, setQuickCreateType] = useState<'task' | 'goal' | 'project'>('task');
+  const [quickCreateType, setQuickCreateType] = useState<'task' | 'goal' | 'project' | 'note'>('task');
   const [showOnboarding, setShowOnboarding] = useState(() => shouldShowOnboarding());
   const [density, setDensity] = useState<DensityMode>(() => {
     try { const d = localStorage.getItem('tbh-density'); if (d === 'comfortable' || d === 'compact') return d; } catch {} return 'comfortable';
@@ -861,7 +861,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
             )}
           </div>
         </header>
-        <main className={`flex-1 overflow-y-auto bg-muted/30 ${density === 'compact' ? 'text-sm' : ''}`} onTouchStart={handleMainTouchStart} onTouchEnd={handleMainTouchEnd} onTouchMove={handleMainTouchMove}><DensityContext.Provider value={density}><div className="min-h-full pb-8 md:pb-0"><PageTransition keyProp={currentPage}>{children}</PageTransition></div></DensityContext.Provider></main>
+        <main id="main-content" tabIndex={-1} className={`flex-1 overflow-y-auto bg-muted/30 ${density === 'compact' ? 'text-sm' : ''} focus:outline-none`} onTouchStart={handleMainTouchStart} onTouchEnd={handleMainTouchEnd} onTouchMove={handleMainTouchMove}><DensityContext.Provider value={density}><div className="min-h-full pb-8 md:pb-0"><PageTransition keyProp={currentPage}>{children}</PageTransition></div></DensityContext.Provider></main>
       </div>
 
       {/* Mobile bottom navigation */}
@@ -902,6 +902,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
         onCreateItem={(type) => {
           if (type === 'task') { onPageChange('tasks'); setTimeout(() => window.dispatchEvent(new CustomEvent('tbh-create-item', { detail: { type: 'task' } })), 200); }
           else if (type === 'project') { onPageChange('projects'); setTimeout(() => window.dispatchEvent(new CustomEvent('tbh-create-item', { detail: { type: 'project' } })), 200); }
+          else if (type === 'note') { setQuickCreateType('note'); setQuickCreateOpen(true); }
           else { onPageChange('goals'); setTimeout(() => window.dispatchEvent(new CustomEvent('tbh-create-item', { detail: { type: 'goal' } })), 200); }
         }}
       />

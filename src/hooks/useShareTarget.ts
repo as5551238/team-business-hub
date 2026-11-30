@@ -1,23 +1,21 @@
 /**
- * useShareTarget — 处理 Web Share Target API 接收的分享内容
- * 当其他 App 分享文本/链接到 TBH 时，自动创建任务
+ * useShareTarget — Web Share Target 接收分享内容 → 存为笔记（P2-9）
  *
- * Manifest 配置 (已在 vite.config.ts 中添加):
- * share_target: { action: "./#/tasks", method: "POST", enctype: "application/x-www-form-urlencoded",
- *   params: { title: "title", text: "text", url: "url" } }
+ * Manifest 配置（vite.config.ts，2026-11 改 GET 方案）:
+ * share_target: { action: "./", method: "GET", params: { title: "title", text: "text", url: "url" } }
+ * GET 方案原因：GitHub Pages 静态托管不支持 POST share target 表单提交。
+ *
+ * 行为：其他 App 分享文本/链接到 TBH → 自动创建一条笔记（含来源标题与链接），
+ * 并清理 URL 参数避免重复创建。
  */
 import { useEffect } from 'react';
 import { useStore } from '@/store/useStore';
+import { NOTE_COLORS } from '@/pages/admin/constants';
 
 export function useShareTarget() {
-  const { dispatch } = useStore();
+  const { state, dispatch } = useStore();
 
   useEffect(() => {
-    // Handle POST request from Web Share Target
-    // The browser navigates to our app with form data
-    if (window.location.hash !== '#/tasks') return;
-
-    // Check for shared content in URL params (GET redirect after POST)
     const params = new URLSearchParams(window.location.search);
     const sharedTitle = params.get('title');
     const sharedText = params.get('text');
@@ -25,44 +23,36 @@ export function useShareTarget() {
 
     if (!sharedTitle && !sharedText && !sharedUrl) return;
 
-    // Create task from shared content
-    const title = sharedTitle || sharedText?.slice(0, 100) || '分享的内容';
-    const description = [
-      sharedText && sharedTitle ? sharedText : '',
-      sharedUrl ? `链接: ${sharedUrl}` : '',
-    ].filter(Boolean).join('\n');
+    // 组装笔记正文（纯文本段落；编辑器打开后可直接续写）
+    const lines: string[] = [];
+    if (sharedText) lines.push(sharedText);
+    if (sharedUrl) lines.push(`来源链接：${sharedUrl}`);
+    const title = (sharedTitle || sharedText?.slice(0, 40) || '分享的内容').trim();
+    const content = lines.map(l => `<p>${l.replace(/[<>&]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;' }[c] || c))}</p>`).join('');
 
+    const memberId = state.currentUser?.id || '';
     dispatch({
-      type: 'ADD_TASK',
+      type: 'ADD_NOTE',
       payload: {
         title,
-        description,
-        projectId: null,
-        goalId: null,
-        parentId: null,
-        status: 'todo',
-        priority: 'medium' as const,
-        leaderId: '',
-        supporterIds: [],
-        tags: ['分享'],
-        category: '',
-        startDate: null,
-        dueDate: null,
-        reminderDate: null,
-        completedAt: null,
-        subtasks: [],
-        attachments: [],
-        trackingRecords: [],
-        repeatCycle: 'none',
-        summary: '',
+        content,
+        folder: '工作',
+        color: NOTE_COLORS[0],
+        isPinned: false,
+        category: '分享快捕',
+        tags: [],
+        linkedItemId: null,
+        linkedItemType: null,
+        createdBy: memberId,
+        updatedBy: memberId,
       },
     });
 
-    // Clean up URL
+    // 清理 URL 参数，防止刷新重复创建
     const cleanUrl = new URL(window.location.href);
     cleanUrl.searchParams.delete('title');
     cleanUrl.searchParams.delete('text');
     cleanUrl.searchParams.delete('url');
     window.history.replaceState({}, '', cleanUrl.toString());
-  }, [dispatch]);
+  }, [dispatch, state.currentUser?.id]);
 }

@@ -8,6 +8,7 @@ import type { AppState, Goal, Project, BackupData, Tag, Permission, Category, Te
 import { ensureAppStateDefaults } from './types';
 import { useStore } from './useStore';
 import { hasPermission } from './reducer';
+import { isNoteDeleted } from './noteMeta';
 
 // --- Dashboard statistics hook ---
 
@@ -189,13 +190,17 @@ export function useNotes(folder?: string) {
   const notes = useStore().state.notes;
   const dispatch = useStore().dispatch;
   const filtered = folder ? notes.filter(n => n.folder === folder) : notes;
+  const active = filtered.filter(n => !isNoteDeleted(n.tags));
   return {
-    notes: filtered,
+    notes: active,
     allNotes: notes,
+    trashNotes: notes.filter(n => isNoteDeleted(n.tags)),
     addNote: (note: Omit<Note, 'id' | 'teamId' | 'createdAt' | 'updatedAt'>) => dispatch({ type: 'ADD_NOTE', payload: note }),
     updateNote: (id: string, updates: Partial<Note>) => dispatch({ type: 'UPDATE_NOTE', payload: { id, updates } }),
     deleteNote: (id: string) => dispatch({ type: 'DELETE_NOTE', payload: id }),
-    pinnedNotes: notes.filter(n => n.isPinned),
+    restoreNote: (id: string) => dispatch({ type: 'RESTORE_NOTE', payload: id }),
+    purgeNote: (id: string) => dispatch({ type: 'PURGE_NOTE', payload: id }),
+    pinnedNotes: active.filter(n => n.isPinned),
   };
 }
 

@@ -72,6 +72,8 @@ export type Action =
   | { type: 'ADD_NOTE'; payload: Omit<Note, 'id' | 'teamId' | 'createdAt' | 'updatedAt'> }
   | { type: 'UPDATE_NOTE'; payload: { id: string; updates: Partial<Note> } }
   | { type: 'DELETE_NOTE'; payload: string }
+  | { type: 'RESTORE_NOTE'; payload: string }
+  | { type: 'PURGE_NOTE'; payload: string }
   | { type: 'ADD_COMMENT'; payload: Omit<Comment, 'id' | 'teamId' | 'createdAt'> }
   | { type: 'DELETE_COMMENT'; payload: string }
   | { type: 'UPDATE_COMMENT'; payload: { id: string; updates: Partial<Comment> } }

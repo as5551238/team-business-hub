@@ -4,6 +4,8 @@ import type { Action } from './types';
 import { supabaseInsert, supabaseUpdate, supabaseUpsert, supabaseDelete } from './supabase';
 import { genId } from './utils';
 import { reducerCanDelete, canDeleteOwnContent, needMutate, tsNow, markPendingDelete, fireAutomationRules } from './shared';
+import { isNoteDeleted, withDeletedTag, withRestoredTags, noteParentId, withoutParentTag } from './noteMeta';
+import { deleteNoteVersions } from '@/lib/noteVersioning';
 
 export function contentReducer(state: AppState, action: Action): AppState | null {
   switch (action.type) {
@@ -130,13 +132,52 @@ export function contentReducer(state: AppState, action: Action): AppState | null
       return s;
     }
     case 'DELETE_NOTE': {
+      // P0-1 回收站：软删除（线上 notes 表无 deleted_at 列，走 tags 标记）
       if (!state.currentUser) return state;
       const noteObj = state.notes.find(n => n.id === action.payload);
       if (!canDeleteOwnContent(state, noteObj?.createdBy)) return state;
       const s = needMutate(state, ['notes']);
+      const now = tsNow();
+      const idx = s.notes.findIndex(n => n.id === action.payload);
+      if (idx !== -1) {
+        const nextTags = withDeletedTag(s.notes[idx].tags);
+        s.notes[idx] = { ...s.notes[idx], tags: nextTags, updatedAt: now };
+        supabaseUpdate('notes', action.payload, { tags: nextTags, updated_at: now });
+      }
+      return s;
+    }
+    case 'RESTORE_NOTE': {
+      const s = needMutate(state, ['notes']);
+      const now = tsNow();
+      const rIdx = s.notes.findIndex(n => n.id === action.payload);
+      if (rIdx !== -1 && isNoteDeleted(s.notes[rIdx].tags)) {
+        const nextTags = withRestoredTags(s.notes[rIdx].tags);
+        s.notes[rIdx] = { ...s.notes[rIdx], tags: nextTags, updatedAt: now };
+        supabaseUpdate('notes', action.payload, { tags: nextTags, updated_at: now });
+      }
+      return s;
+    }
+    case 'PURGE_NOTE': {
+      // 彻底删除：真删行 + 清理子笔记孤儿父标记 + 清理本地版本快照
+      if (!state.currentUser) return state;
+      const purgeObj = state.notes.find(n => n.id === action.payload);
+      if (!purgeObj) return state;
+      if (!canDeleteOwnContent(state, purgeObj.createdBy)) return state;
+      const s = needMutate(state, ['notes']);
       markPendingDelete(action.payload);
+      const orphans = s.notes.filter(n => noteParentId(n.tags) === action.payload);
+      for (const child of orphans) {
+        const childIdx = s.notes.findIndex(n => n.id === child.id);
+        if (childIdx !== -1) {
+          const nextTags = withoutParentTag(child.tags);
+          const cts = tsNow();
+          s.notes[childIdx] = { ...s.notes[childIdx], tags: nextTags, updatedAt: cts };
+          supabaseUpdate('notes', child.id, { tags: nextTags, updated_at: cts });
+        }
+      }
       s.notes = s.notes.filter(n => n.id !== action.payload);
       supabaseDelete('notes', action.payload);
+      deleteNoteVersions(action.payload);
       return s;
     }
     case 'ADD_BOOKMARK': {

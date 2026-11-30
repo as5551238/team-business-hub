@@ -3,7 +3,8 @@ import { useStore } from '@/store/useStore';
 import { useNotes } from '@/store/hooks';
 import { genId } from '@/store/utils';
 import {
-  Plus, Trash2, Tag, Search, Pin, PinOff, Palette, StickyNote, Share2, Eye, Maximize2
+  Plus, Trash2, Tag, Search, Pin, PinOff, Palette, StickyNote, Share2, Eye, Maximize2,
+  Sparkles, History, ListTree, RotateCcw, FileText, ChevronRight, ChevronDown, CornerDownRight, X
 } from 'lucide-react';
 import { NOTE_COLORS, FOLDERS } from '../admin/constants';
 import { cn } from '@/lib/utils';
@@ -11,22 +12,40 @@ import RichTextEditor from '@/components/RichTextEditor';
 import NoteOverlay from '@/components/NoteOverlay';
 import DOMPurify from 'dompurify';
 import { sendWeChatMessage } from '@/supabase/wechat';
+import {
+  isNoteDeleted, isTrashExpired, noteParentId, withParentTag, withoutParentTag,
+  markTagsOf, hasAnyMark, withMarkTags, isAncestorOf, NOTE_MARK_NAMES,
+} from '@/store/noteMeta';
+import { htmlToText, matchSnippet, extractOutline, extractMarkNames } from '@/lib/noteSearch';
+import { listNoteTemplates, saveCustomTemplate, type NoteTemplate } from '@/lib/noteTemplates';
+import { saveNoteSnapshot, listNoteVersions } from '@/lib/noteVersioning';
+import { aiNoteAnalysis, isNoteAiThrottled, type NoteAiResult } from '@/lib/noteAi';
+import type { Note } from '@/types';
 
 /**
  * 统一笔记面板（Phase1-P1 合并 NotesView/NotesTab，消除~95%重复代码）
  *
- * 设计：单组件 + isAdmin prop
- * - 用户端（Knowledge页）与管理端（Admin页）共用同一套列表/编辑/富文本/分享逻辑
- * - 视觉差异（图标尺寸/圆点大小）已统一为中间值，功能完全一致
+ * 2026-11 对标 OneNote 十二项进化（W1-W3 全量）：
+ * - P0-1 回收站：软删除(tags标记) + 恢复/彻底删除 + 30天自动清理
+ * - P0-2 模板体系：3个质量场景预置模板 + 自定义模板(localStorage)
+ * - P0-3 AI三件套：摘要/要点/行动项 → 一键转任务
+ * - P0-4 选区浮动工具条（在 RichTextEditor 内实现）
+ * - P1-4 两级组织：左栏分区树 + 子笔记(缩进/展开/拖拽成父)
+ * - P1-5 标记系统：重要/问题/待办 → tags 激活 + 标记筛选/摘要
+ * - P1-6 搜索升级：纯文本匹配+命中高亮（不再误命中HTML标签）
+ * - P2-8 版本历史：5分钟节流快照 + 一键恢复
+ * - P2-11 大纲导航：标题结构跳转（编辑器内分节折叠的轻量对应物）
  */
 export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
   const { state, dispatch } = useStore();
   const currentUser = state.currentUser;
   const members = state.members;
-  const { notes, addNote, updateNote, deleteNote } = useNotes(undefined);
+  const { notes, allNotes, trashNotes, addNote, updateNote, deleteNote, restoreNote, purgeNote } = useNotes(undefined);
   const [folderFilter, setFolderFilter] = useState('全部');
   const [noteSearch, setNoteSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('全部分类');
+  const [markOnly, setMarkOnly] = useState(false);
+  const [viewMode, setViewMode] = useState<'notes' | 'trash'>('notes');
   const [selectedNoteId, setSelectedNoteId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
   const [editingContent, setEditingContent] = useState('');
@@ -35,7 +54,18 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
   const [showPreview, setShowPreview] = useState(false);
   const [overlayOpen, setOverlayOpen] = useState(false);
   const [shareStatus, setShareStatus] = useState<string | null>(null);
+  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
+  const [expandedParents, setExpandedParents] = useState<Set<string>>(new Set());
+  const [showTplMenu, setShowTplMenu] = useState(false);
+  const [aiResult, setAiResult] = useState<NoteAiResult | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [showOutline, setShowOutline] = useState(false);
+  const [foldedView, setFoldedView] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [editorRemountTick, setEditorRemountTick] = useState(0);
+  const [tplStatus, setTplStatus] = useState<string | null>(null);
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const purgeRanRef = useRef(false);
   // P1-RECOVERY: latest editor HTML + whether the user actually edited the editor body.
   // Prevents the historical race where the editor mounted with stale/empty content and
   // subsequent title/category saves overwrote the real note content with empty text.
@@ -46,18 +76,41 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
   const currentMentionsRef = useRef<string[]>([]);
 
   const noteCategories = useMemo(() => { const cats = new Set<string>(); notes.forEach(n => { if (n.category) cats.add(n.category); }); return Array.from(cats); }, [notes]);
+
+  // P1-6 纯文本索引（HTML 剥离后再匹配，避免误命中标签/属性）
+  const textIndex = useMemo(() => {
+    const map = new Map<string, string>();
+    allNotes.forEach(n => map.set(n.id, htmlToText(n.content)));
+    return map;
+  }, [allNotes]);
+
   const filteredNotes = useMemo(() => {
     let result = notes;
     if (folderFilter !== '全部') result = result.filter(n => n.folder === folderFilter);
     if (categoryFilter !== '全部分类') result = result.filter(n => n.category === categoryFilter);
-    if (!noteSearch.trim()) return result;
-    const q = noteSearch.toLowerCase();
-    return result.filter(n => n.title.toLowerCase().includes(q) || n.content.toLowerCase().includes(q));
-  }, [notes, noteSearch, categoryFilter, folderFilter]);
-  const sortedNotes = useMemo(() => [...filteredNotes].sort((a, b) => { if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1; return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(); }), [filteredNotes]);
-  const selectedNote = selectedNoteId ? notes.find(n => n.id === selectedNoteId) : null;
+    if (markOnly) result = result.filter(n => hasAnyMark(n.tags));
+    const q = noteSearch.trim().toLowerCase();
+    if (q) result = result.filter(n => noteMatches(n));
+    return result;
+    function noteMatches(n: Note): boolean {
+      const plain = textIndex.get(n.id) || '';
+      return `${n.title}\n${plain}`.toLowerCase().includes(q);
+    }
+  }, [notes, noteSearch, categoryFilter, folderFilter, markOnly, textIndex]);
 
-  useEffect(() => { if (selectedNote) { setEditingTitle(selectedNote.title); setEditingContent(selectedNote.content); latestContentRef.current = selectedNote.content; editorEditRef.current = false; setEditingColor(selectedNote.color); setEditingCategory(selectedNote.category || ''); currentMentionsRef.current = []; mentionHistoryRef.current[selectedNote.id] = new Set(); } }, [selectedNote?.id]);
+  const sortedNotes = useMemo(() => [...filteredNotes].sort((a, b) => { if (a.isPinned !== b.isPinned) return a.isPinned ? -1 : 1; return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime(); }), [filteredNotes]);
+  const selectedNote = selectedNoteId ? allNotes.find(n => n.id === selectedNoteId && !isNoteDeleted(n.tags)) : null;
+
+  // P0-1 进入面板时一次性清理超期回收站（>30天彻底删除）
+  useEffect(() => {
+    if (purgeRanRef.current) return;
+    purgeRanRef.current = true;
+    const expired = allNotes.filter(n => isTrashExpired(n.tags));
+    if (expired.length > 0) expired.forEach(n => purgeNote(n.id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => { if (selectedNote) { setEditingTitle(selectedNote.title); setEditingContent(selectedNote.content); latestContentRef.current = selectedNote.content; editorEditRef.current = false; setEditingColor(selectedNote.color); setEditingCategory(selectedNote.category || ''); currentMentionsRef.current = []; mentionHistoryRef.current[selectedNote.id] = new Set(); setAiResult(null); setShowOutline(false); setShowHistory(false); } }, [selectedNote?.id]);
   function handleMentionsChange(ids: string[]) { currentMentionsRef.current = ids; }
   function dispatchMentionNotifications(noteId: string, noteTitle: string) {
     const newIds = currentMentionsRef.current;
@@ -70,13 +123,129 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
     }
     mentionHistoryRef.current[noteId] = history;
   }
-  function handleNoteSave() { if (!selectedNoteId || !selectedNote) return; if (debounceRef.current) clearTimeout(debounceRef.current); const id = selectedNoteId; let content = latestContentRef.current; if (!editorEditRef.current && !content && selectedNote.content) content = selectedNote.content; const title = editingTitle.trim() || '无标题'; const color = editingColor; const category = editingCategory; const noteTitle = title; debounceRef.current = setTimeout(() => { updateNote(id, { title, content, color, category }); dispatchMentionNotifications(id, noteTitle); }, 500); }
+  function handleNoteSave() {
+    if (!selectedNoteId || !selectedNote) return;
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    const id = selectedNoteId;
+    let content = latestContentRef.current;
+    if (!editorEditRef.current && !content && selectedNote.content) content = selectedNote.content;
+    const title = editingTitle.trim() || '无标题';
+    const color = editingColor;
+    const category = editingCategory;
+    const noteTitle = title;
+    debounceRef.current = setTimeout(() => {
+      // P1-5 标记同步：内容中的 data-note-mark → note.tags（保留元数据标记，不覆盖回收站/父子标记）
+      const marks = extractMarkNames(content);
+      const baseTags = (selectedNote.tags || []).filter(t => !t.startsWith('mark:'));
+      const nextTags = withMarkTags(baseTags, marks);
+      updateNote(id, { title, content, color, category, tags: nextTags });
+      // P2-8 版本快照（5分钟节流）
+      saveNoteSnapshot(id, title, content);
+      dispatchMentionNotifications(id, noteTitle);
+    }, 500);
+  }
   useEffect(() => { return () => { if (debounceRef.current) clearTimeout(debounceRef.current); }; }, []);
 
-  function handleNewNote() { const folder = folderFilter === '全部' ? '工作' : folderFilter; const memberId = currentUser?.id || ''; addNote({ title: '新建笔记', content: '', folder, color: NOTE_COLORS[0], isPinned: false, category: '', tags: [], linkedItemId: null, linkedItemType: null, createdBy: memberId, updatedBy: memberId }); }
-  function handleDeleteNote(id: string, title: string) { if (!confirm(`确定要删除笔记「${title}」吗？`)) return; deleteNote(id); if (selectedNoteId === id) setSelectedNoteId(null); }
+  function handleNewNote(template?: NoteTemplate) {
+    const folder = template ? template.folder : (folderFilter === '全部' ? '工作' : folderFilter);
+    const memberId = currentUser?.id || '';
+    addNote({
+      title: template ? template.title : '新建笔记',
+      content: template ? template.contentHtml : '',
+      folder, color: NOTE_COLORS[0], isPinned: false,
+      category: template ? template.category : '',
+      tags: [], linkedItemId: null, linkedItemType: null,
+      createdBy: memberId, updatedBy: memberId,
+    });
+    setShowTplMenu(false);
+    if (viewMode === 'trash') setViewMode('notes');
+  }
+
+  function handleDeleteNote(id: string, title: string) {
+    if (!confirm(`确定将笔记「${title}」移入回收站吗？（30天内可恢复）`)) return;
+    deleteNote(id);
+    if (selectedNoteId === id) setSelectedNoteId(null);
+  }
+  function handleRestoreNote(id: string) { restoreNote(id); }
+  function handlePurgeNote(id: string, title: string) {
+    if (!confirm(`彻底删除「${title}」？此操作不可恢复。`)) return;
+    purgeNote(id);
+    if (selectedNoteId === id) setSelectedNoteId(null);
+  }
   function togglePin(id: string, current: boolean) { updateNote(id, { isPinned: !current }); }
   function handleFolderSelect(val: string) { if (val === '__new__') { const name = prompt('输入新文件夹名称：'); if (name && name.trim()) { setFolderFilter(name.trim()); } return; } setFolderFilter(val); setSelectedNoteId(null); }
+
+  // P0-3 AI 三件套
+  async function handleAiRun(mode: 'full' | 'actions') {
+    if (!selectedNote) return;
+    if (isNoteAiThrottled(selectedNote.id)) { setAiResult((prev: NoteAiResult | null) => prev); }
+    setAiLoading(true); setAiResult(null);
+    try {
+      const result = await aiNoteAnalysis(selectedNote.id, selectedNote.title, latestContentRef.current || selectedNote.content);
+      setAiResult(mode === 'actions' ? { ...result, summary: '' } : result);
+    } finally { setAiLoading(false); }
+  }
+  function handleActionToTask(text: string) {
+    const now = new Date().toISOString();
+    dispatch({ type: 'ADD_TASK', payload: { title: text.slice(0, 120), description: `来源：笔记「${selectedNote?.title || ''}」`, projectId: null, goalId: null, parentId: null, status: 'todo', priority: 'medium', leaderId: currentUser?.id || '', supporterIds: [], tags: [], category: '笔记行动项', startDate: null, dueDate: null, reminderDate: null, completedAt: null, subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none', summary: '', appType: 'personal' as const, discussionThreadId: null, teamId: '__default__', blockedBy: [], sprintId: null } });
+    setTplStatus(`已转任务：${text.slice(0, 24)}`);
+    setTimeout(() => setTplStatus(null), 2500);
+    void now;
+  }
+
+  // P1-4 拖拽：笔记 → 分区（移动）；笔记 → 笔记（设为子笔记）
+  function handleNoteDragStart(e: React.DragEvent, noteId: string) { e.dataTransfer.setData('text/tbh-note', noteId); e.dataTransfer.effectAllowed = 'move'; }
+  function handleDropOnFolder(e: React.DragEvent, folder: string) {
+    e.preventDefault();
+    const id = e.dataTransfer.getData('text/tbh-note');
+    if (!id) return;
+    const note = allNotes.find(n => n.id === id);
+    if (!note || note.folder === folder) return;
+    updateNote(id, { folder, tags: withoutParentTag(note.tags) }); // 换分区解除父子
+  }
+  function handleDropOnNote(e: React.DragEvent, targetId: string) {
+    e.preventDefault();
+    const id = e.dataTransfer.getData('text/tbh-note');
+    if (!id || id === targetId) return;
+    const target = allNotes.find(n => n.id === targetId);
+    const source = allNotes.find(n => n.id === id);
+    if (!target || !source) return;
+    const tagsOf = (nid: string) => allNotes.find(n => n.id === nid)?.tags || null;
+    if (isAncestorOf(id, targetId, tagsOf)) { alert('不能把父笔记拖入它自己的子笔记（会成环）'); return; }
+    updateNote(id, { folder: target.folder, tags: withParentTag(source.tags, targetId) });
+    setExpandedParents(prev => new Set(prev).add(targetId));
+  }
+
+  // P0-2 模板
+  const templates = useMemo(() => listNoteTemplates(), [showTplMenu]);
+  function handleSaveAsTemplate() {
+    if (!selectedNote) return;
+    const ok = saveCustomTemplate({ id: `tpl-${Date.now()}`, title: selectedNote.title || '无标题', description: `由「${selectedNote.title || '无标题'}」另存`, folder: selectedNote.folder || '工作', category: selectedNote.category || '', contentHtml: latestContentRef.current || selectedNote.content });
+    setTplStatus(ok ? '已保存为模板（本设备）' : '已存在同名模板');
+    setTimeout(() => setTplStatus(null), 2500);
+  }
+
+  // P2-8 版本恢复
+  const versions = useMemo(() => selectedNoteId ? listNoteVersions(selectedNoteId) : [], [selectedNoteId, showHistory]);
+  function handleRestoreVersion(content: string, title: string) {
+    if (!selectedNoteId) return;
+    updateNote(selectedNoteId, { content, title });
+    setEditingContent(content); setEditingTitle(title);
+    latestContentRef.current = content; editorEditRef.current = false;
+    setEditorRemountTick(t => t + 1); // 非受控编辑器需重建以载入历史内容
+    setShowHistory(false);
+    saveNoteSnapshot(selectedNoteId, title, content);
+  }
+
+  // P2-11 大纲
+  const outline = useMemo(() => extractOutline(editingContent), [editingContent]);
+  function handleOutlineJump(idx: number) {
+    const heads = document.querySelectorAll('.tiptap-editor-body .tiptap h1, .tiptap-editor-body .tiptap h2, .tiptap-editor-body .tiptap h3');
+    const el = heads[idx];
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    setShowOutline(false);
+  }
+
   function formatTime(iso: string) { const d = new Date(iso); const now = new Date(); const diff = now.getTime() - d.getTime(); if (diff < 60000) return '刚刚'; if (diff < 3600000) return `${Math.floor(diff / 60000)}分钟前`; if (diff < 86400000) return `${Math.floor(diff / 3600000)}小时前`; return `${d.getMonth() + 1}/${d.getDate()}`; }
 
   // WeChat share
@@ -104,35 +273,214 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
     setTimeout(() => setShareStatus(null), 4000);
   }
 
-  return (
-    <div className="flex flex-1 flex-col min-h-0">
-      <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-border flex-shrink-0">
-        <div className="relative flex-1 min-w-[150px] max-w-xs">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input className="w-full pl-8 pr-3 py-1.5 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20" placeholder="搜索笔记..." value={noteSearch} onChange={e => setNoteSearch(e.target.value)} />
+  // ===== 左栏：分区树（P1-4 两级组织 + 子笔记缩进） =====
+  const sectionFolders = useMemo(() => {
+    const preset = FOLDERS.filter(f => f !== '全部');
+    const extra = new Set(notes.map(n => n.folder).filter(f => !preset.includes(f)));
+    const all = [...preset, ...Array.from(extra)];
+    return folderFilter === '全部' ? all : all.filter(f => f === folderFilter);
+  }, [notes, folderFilter]);
+
+  function toggleFolder(f: string) {
+    setExpandedFolders(prev => { const next = new Set(prev); if (next.has(f)) next.delete(f); else next.add(f); return next; });
+  }
+  function toggleParent(id: string) {
+    setExpandedParents(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  }
+
+  function NoteRow({ note, depth = 0 }: { note: Note; depth?: number }) {
+    const children = sortedNotes.filter(n => noteParentId(n.tags) === note.id);
+    const hasChildren = children.length > 0;
+    const expanded = expandedParents.has(note.id);
+    const marks = markTagsOf(note.tags);
+    const snippet = noteSearch.trim() ? matchSnippet(textIndex.get(note.id) || '', noteSearch) : null;
+    return (
+      <div>
+        <div
+          draggable={!noteSearch.trim()}
+          onDragStart={e => handleNoteDragStart(e, note.id)}
+          onDragOver={e => e.preventDefault()}
+          onDrop={e => handleDropOnNote(e, note.id)}
+          className={`px-3 py-2.5 cursor-pointer border-b border-border/50 hover:bg-muted/30 transition-colors ${selectedNoteId === note.id ? 'bg-primary/5 border-l-[3px] border-l-primary' : note.color !== '#ffffff' ? 'border-l-[3px]' : ''}`}
+          onClick={() => setSelectedNoteId(note.id)}
+          style={{ paddingLeft: depth > 0 ? `${12 + depth * 18}px` : undefined, borderLeftColor: selectedNoteId === note.id ? undefined : (note.color !== '#ffffff' ? note.color : undefined) }}
+        >
+          <div className="flex items-center gap-1.5 mb-0.5">
+            {hasChildren ? (
+              <button className="text-muted-foreground flex-shrink-0 p-0.5" onClick={e => { e.stopPropagation(); toggleParent(note.id); }} title={expanded ? '折叠子笔记' : '展开子笔记'}>
+                {expanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+              </button>
+            ) : depth > 0 ? <CornerDownRight size={11} className="text-muted-foreground flex-shrink-0" /> : null}
+            <div className="w-3 h-3 rounded flex-shrink-0 border border-gray-200" style={{ backgroundColor: note.color === '#ffffff' ? '#fff' : note.color }} />
+            <span className={`text-sm truncate flex-1 ${note.isPinned ? 'font-bold' : 'font-medium'}`}>{note.isPinned && <Pin size={10} className="inline mr-1 text-primary" />}{note.title || '无标题'}</span>
+            {marks.length > 0 && <span className="flex-shrink-0 flex gap-0.5">{marks.map(m => <span key={m} className="w-1.5 h-1.5 rounded-full" style={{ background: m === '重要' ? '#ef4444' : m === '问题' ? '#f97316' : '#22c55e' }} title={m} />)}</span>}
+          </div>
+          <div className="text-xs text-muted-foreground truncate">
+            {snippet ? <>{snippet.before}<mark className="bg-yellow-200 rounded px-0.5">{snippet.hit}</mark>{snippet.after}</> : (htmlToText(note.content).slice(0, 30) || '空内容')}
+          </div>
+          <div className="flex items-center gap-2 mt-1 text-[10px] text-muted-foreground">
+            {note.category && <span className="px-1 py-0.5 bg-primary/10 text-primary rounded">{note.category}</span>}
+            <span className="px-1 py-0.5 bg-muted rounded">{note.folder}</span>
+            <span>{formatTime(note.updatedAt)}</span>
+          </div>
         </div>
-        <select className="border border-border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" value={folderFilter} onChange={e => handleFolderSelect(e.target.value)}>{FOLDERS.map(f => <option key={f} value={f}>{f}</option>)}<option value="__new__">+ 新建文件夹</option></select>
-        <select className="border border-border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)}><option value="全部分类">全部分类</option>{noteCategories.map(c => <option key={c} value={c}>{c}</option>)}</select>
-        <button onClick={handleNewNote} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90"><Plus size={14} /> 新建笔记</button>
+        {hasChildren && expanded && children.map(child => <NoteRow key={child.id} note={child} depth={depth + 1} />)}
       </div>
-      <div className="flex flex-1 min-h-0">
-        <div className="w-[200px] border-r border-border overflow-y-auto flex-shrink-0 hidden sm:block">
-          {sortedNotes.length === 0 && <div className="p-4 text-sm text-muted-foreground text-center">暂无笔记</div>}
-          {sortedNotes.map(note => (
-            <div key={note.id} className={`px-3 py-2.5 cursor-pointer border-b border-border/50 hover:bg-muted/30 transition-colors ${selectedNoteId === note.id ? 'bg-primary/5 border-l-[3px] border-l-primary' : note.color !== '#ffffff' ? 'border-l-[3px]' : ''}`} onClick={() => setSelectedNoteId(note.id)} style={{ borderLeftColor: selectedNoteId === note.id ? undefined : (note.color !== '#ffffff' ? note.color : undefined) }}>
-              <div className="flex items-center gap-1.5 mb-0.5"><div className="w-3 h-3 rounded flex-shrink-0 border border-gray-200" style={{ backgroundColor: note.color === '#ffffff' ? '#fff' : note.color }} /><span className={`text-sm truncate flex-1 ${note.isPinned ? 'font-bold' : 'font-medium'}`}>{note.isPinned && <Pin size={10} className="inline mr-1 text-primary" />}{note.title || '无标题'}</span></div>
-              <div className="text-xs text-muted-foreground truncate">{note.content.replace(/<[^>]*>/g, '').slice(0, 30) || '空内容'}</div>
-              <div className="flex items-center gap-2 mt-1 text-[10px] text-muted-foreground">{note.category && <span className="px-1 py-0.5 bg-primary/10 text-primary rounded">{note.category}</span>}<span className="px-1 py-0.5 bg-muted rounded">{note.folder}</span><span>{formatTime(note.updatedAt)}</span></div>
+    );
+  }
+
+  function renderLeftPanel() {
+    if (viewMode === 'trash') {
+      return (
+        <div className="w-[240px] border-r border-border overflow-y-auto flex-shrink-0 hidden sm:block">
+          <div className="px-3 py-2 text-xs font-semibold text-muted-foreground border-b border-border bg-muted/20 sticky top-0">回收站（{trashNotes.length}）· 30天后自动清理</div>
+          {trashNotes.length === 0 && <div className="p-4 text-sm text-muted-foreground text-center">回收站为空</div>}
+          {trashNotes.map(note => (
+            <div key={note.id} className="px-3 py-2.5 border-b border-border/50 hover:bg-muted/30">
+              <div className="text-sm truncate font-medium opacity-70">{note.title || '无标题'}</div>
+              <div className="text-xs text-muted-foreground truncate">{htmlToText(note.content).slice(0, 26) || '空内容'}</div>
+              <div className="flex items-center gap-1 mt-1.5">
+                <button className="flex items-center gap-1 px-2 py-1 text-[11px] rounded bg-primary/10 text-primary hover:bg-primary/20" onClick={() => handleRestoreNote(note.id)}><RotateCcw size={11} />恢复</button>
+                <button className="flex items-center gap-1 px-2 py-1 text-[11px] rounded bg-red-50 text-red-600 hover:bg-red-100" onClick={() => handlePurgeNote(note.id, note.title)}><Trash2 size={11} />彻底删除</button>
+              </div>
             </div>
           ))}
         </div>
+      );
+    }
+    // 正常分区树
+    const topLevel = sortedNotes.filter(n => { const p = noteParentId(n.tags); return !p || !sortedNotes.some(x => x.id === p); });
+    return (
+      <div className="w-[240px] border-r border-border overflow-y-auto flex-shrink-0 hidden sm:block">
+        {sectionFolders.length === 0 && topLevel.length === 0 && <div className="p-4 text-sm text-muted-foreground text-center">暂无笔记</div>}
+        {sectionFolders.map(folder => {
+          const folderNotes = topLevel.filter(n => n.folder === folder);
+          const expanded = expandedFolders.has(folder) || folderFilter === folder;
+          return (
+            <div key={folder}
+              onDragOver={e => e.preventDefault()}
+              onDrop={e => handleDropOnFolder(e, folder)}
+            >
+              <div className="flex items-center gap-1 px-3 py-2 text-xs font-semibold text-muted-foreground bg-muted/20 border-b border-border cursor-pointer select-none hover:bg-muted/40" onClick={() => toggleFolder(folder)}>
+                {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                <span className="flex-1 truncate">{folder}</span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">{folderNotes.length}</span>
+              </div>
+              {expanded && (folderNotes.length === 0
+                ? <div className="px-3 py-1.5 text-[11px] text-muted-foreground/60 border-b border-border/30">（空，可拖拽笔记到此分区）</div>
+                : folderNotes.map(note => <NoteRow key={note.id} note={note} />))}
+            </div>
+          );
+        })}
+        {topLevel.filter(n => !sectionFolders.includes(n.folder)).length > 0 && (
+          <>
+            <div className="px-3 py-2 text-xs font-semibold text-muted-foreground bg-muted/20 border-b border-border">未分区</div>
+            {topLevel.filter(n => !sectionFolders.includes(n.folder)).map(note => <NoteRow key={note.id} note={note} />)}
+          </>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-1 flex-col min-h-0">
+      {/* P2-11 折叠视图样式：开启后只看标题骨架与任务清单（OneNote 容器折叠的轻量对应物） */}
+      <style>{`
+        .note-folded-view .tiptap p, .note-folded-view .tiptap ul:not([data-type="taskList"]), .note-folded-view .tiptap ol:not([data-type="taskList"]),
+        .note-folded-view .tiptap blockquote, .note-folded-view .tiptap pre, .note-folded-view .tiptap table, .note-folded-view .tiptap img,
+        .note-folded-view .tiptap hr { display: none; }
+        .note-folded-view .tiptap h1, .note-folded-view .tiptap h2, .note-folded-view .tiptap h3 { margin: 0.35rem 0; }
+      `}</style>
+      {/* ===== 顶部工具行 ===== */}
+      <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-border flex-shrink-0">
+        <div className="relative flex-1 min-w-[150px] max-w-xs">
+          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <input className="w-full pl-8 pr-3 py-1.5 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20" placeholder="搜索笔记（标题+正文，已去除HTML误命中）..." value={noteSearch} onChange={e => setNoteSearch(e.target.value)} />
+        </div>
+        <select className="border border-border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" value={folderFilter} onChange={e => handleFolderSelect(e.target.value)}>{FOLDERS.map(f => <option key={f} value={f}>{f}</option>)}<option value="__new__">+ 新建文件夹</option></select>
+        <select className="border border-border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)}><option value="全部分类">全部分类</option>{noteCategories.map(c => <option key={c} value={c}>{c}</option>)}</select>
+        <button className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border ${markOnly ? 'bg-primary/10 text-primary border-primary/30' : 'text-muted-foreground border-border hover:bg-muted'}`} onClick={() => setMarkOnly(v => !v)} title="只看有标记（重要/问题/待办）的笔记">标记</button>
+        <button className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border ${viewMode === 'trash' ? 'bg-primary/10 text-primary border-primary/30' : 'text-muted-foreground border-border hover:bg-muted'}`} onClick={() => { setViewMode(v => v === 'trash' ? 'notes' : 'trash'); setSelectedNoteId(null); }} title="回收站（软删除，30天可恢复）">
+          <Trash2 size={13} />回收站{trashNotes.length > 0 && <span className="ml-0.5 px-1.5 rounded-full bg-red-100 text-red-600 text-[10px]">{trashNotes.length}</span>}
+        </button>
+        {viewMode === 'notes' && (
+          <div className="relative">
+            <div className="flex items-center gap-1">
+              <button onClick={() => handleNewNote()} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90"><Plus size={14} /> 新建笔记</button>
+              <button onClick={() => setShowTplMenu(v => !v)} className="inline-flex items-center px-2 py-1.5 rounded-lg text-sm border border-border text-muted-foreground hover:bg-muted" title="从模板新建"><FileText size={14} /></button>
+            </div>
+            {showTplMenu && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setShowTplMenu(false)} />
+                <div className="absolute right-0 top-full mt-1 bg-card border border-border rounded-lg shadow-lg py-1 z-50 min-w-[240px]">
+                  <div className="px-3 py-1.5 text-[10px] text-muted-foreground border-b border-border/50">质量场景模板（预置）</div>
+                  {templates.map(t => (
+                    <button key={t.id} className="w-full text-left px-3 py-2 text-sm hover:bg-muted flex flex-col" onClick={() => handleNewNote(t)}>
+                      <span className="font-medium">{t.title}</span>
+                      <span className="text-[11px] text-muted-foreground">{t.description}</span>
+                    </button>
+                  ))}
+                  {selectedNote && <button className="w-full text-left px-3 py-2 text-sm hover:bg-muted border-t border-border/50 text-primary" onClick={() => { handleSaveAsTemplate(); setShowTplMenu(false); }}><Sparkles size={12} className="inline mr-1" />把当前笔记另存为模板</button>}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+        {tplStatus && <span className="text-xs text-primary">{tplStatus}</span>}
+      </div>
+
+      <div className="flex flex-1 min-h-0">
+        {renderLeftPanel()}
+
         <div className="flex-1 flex flex-col min-w-0">
-          {selectedNote ? (
+          {viewMode === 'trash' ? (
+            <div className="flex-1 flex items-center justify-center text-muted-foreground"><div className="text-center"><Trash2 size={48} className="mx-auto mb-2 opacity-30" /><p className="text-sm">回收站视图：在左侧恢复或彻底删除笔记</p><p className="text-xs mt-1 opacity-70">删除的笔记保留 30 天，超期自动清理</p></div></div>
+          ) : selectedNote ? (
             <>
-              <div className="flex items-center gap-2 p-3 border-b border-border flex-shrink-0">
-                <input className="flex-1 text-base font-semibold border-none outline-none bg-transparent" placeholder="笔记标题" value={editingTitle} onChange={e => { setEditingTitle(e.target.value); handleNoteSave(); }} onBlur={handleNoteSave} />
+              {/* ===== 笔记头部：原有操作 + AI/大纲/版本 ===== */}
+              <div className="flex flex-wrap items-center gap-2 p-3 border-b border-border flex-shrink-0">
+                <input className="flex-1 min-w-[120px] text-base font-semibold border-none outline-none bg-transparent" placeholder="笔记标题" value={editingTitle} onChange={e => { setEditingTitle(e.target.value); handleNoteSave(); }} onBlur={handleNoteSave} />
                 <button className={`p-1.5 rounded-lg hover:bg-muted ${showPreview ? 'text-primary bg-primary/10' : 'text-muted-foreground'}`} onClick={() => setShowPreview(!showPreview)} title={showPreview ? '编辑模式' : '只读预览'}><Eye size={16} /></button>
-                <button className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground" onClick={() => setOverlayOpen(true)} title="展开到浮动窗口"><Maximize2 size={16} /></button>
+                {/* P2-11 大纲导航 */}
+                <div className="relative">
+                  <button className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground" onClick={() => setShowOutline(v => !v)} title="大纲导航（跳转到标题）"><ListTree size={16} /></button>
+                  {showOutline && (
+                    <>
+                      <div className="fixed inset-0 z-40" onClick={() => setShowOutline(false)} />
+                      <div className="absolute right-0 top-full mt-1 bg-card border border-border rounded-lg shadow-lg py-1 z-50 min-w-[220px] max-h-[300px] overflow-y-auto">
+                        {outline.length === 0 ? <div className="px-3 py-2 text-xs text-muted-foreground">无标题结构（用标题1-3组织长文后可跳转）</div> : outline.map((h, i) => (
+                          <button key={i} className="w-full text-left px-3 py-1.5 text-xs hover:bg-muted" style={{ paddingLeft: `${12 + (h.level - 1) * 14}px` }} onClick={() => handleOutlineJump(i)}>
+                            <span className="text-muted-foreground mr-1">H{h.level}</span>{h.text.slice(0, 24)}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                 </div>
+                <button className={`p-1.5 rounded-lg hover:bg-muted ${foldedView ? 'text-primary bg-primary/10' : 'text-muted-foreground'}`} onClick={() => setFoldedView(v => !v)} title={foldedView ? '展开全文' : '折叠视图（仅看标题骨架+待办清单）'}><ChevronDown size={16} /></button>
+                {/* P2-8 版本历史 */}
+                <div className="relative">
+                  <button className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground" onClick={() => setShowHistory(v => !v)} title="版本历史（本设备快照）"><History size={16} /></button>
+                  {showHistory && (
+                    <>
+                      <div className="fixed inset-0 z-40" onClick={() => setShowHistory(false)} />
+                      <div className="absolute right-0 top-full mt-1 bg-card border border-border rounded-lg shadow-lg py-1 z-50 min-w-[260px] max-h-[300px] overflow-y-auto">
+                        {versions.length === 0 ? <div className="px-3 py-2 text-xs text-muted-foreground">暂无历史快照（编辑5分钟后自动快照）</div> : versions.map((v, i) => (
+                          <div key={v.ts} className="flex items-center gap-2 px-3 py-2 border-b border-border/30 last:border-0">
+                            <div className="flex-1 min-w-0">
+                              <div className="text-xs font-medium truncate">{v.title || '无标题'}</div>
+                              <div className="text-[10px] text-muted-foreground">{new Date(v.ts).toLocaleString('zh-CN')} {i === 0 && '· 当前'}</div>
+                            </div>
+                            {i > 0 && <button className="px-2 py-1 text-[11px] rounded bg-primary/10 text-primary hover:bg-primary/20" onClick={() => handleRestoreVersion(v.content, v.title)}>恢复</button>}
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+                {/* P0-3 AI 三件套 */}
+                <button className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium bg-primary/10 text-primary hover:bg-primary/20" onClick={() => handleAiRun('full')} disabled={aiLoading} title="AI 摘要 / 要点 / 行动项">{aiLoading ? '分析中...' : <><Sparkles size={13} />AI 分析</>}</button>
+                <button className="p-1.5 rounded-lg hover:bg-muted" onClick={() => setOverlayOpen(true)} title="展开到浮动窗口"><Maximize2 size={16} /></button>
                 <button className="p-1.5 rounded-lg hover:bg-muted" onClick={() => togglePin(selectedNote.id, selectedNote.isPinned)}>{selectedNote.isPinned ? <PinOff size={16} className="text-primary" /> : <Pin size={16} className="text-muted-foreground" />}</button>
                 <div className="relative group">
                   <button className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground" title="分享到微信"><Share2 size={16} /></button>
@@ -147,8 +495,50 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
                   </div>
                 </div>
                 {shareStatus && <span className="text-xs text-muted-foreground">{shareStatus}</span>}
-                <button className="p-1.5 rounded-lg hover:bg-red-50 text-red-400 hover:text-red-600" onClick={() => handleDeleteNote(selectedNote.id, selectedNote.title)}><Trash2 size={16} /></button>
+                <button className="p-1.5 rounded-lg hover:bg-red-50 text-red-400 hover:text-red-600" onClick={() => handleDeleteNote(selectedNote.id, selectedNote.title)} title="移入回收站"><Trash2 size={16} /></button>
               </div>
+
+              {/* P1-5 标记摘要条（有标记时显示） */}
+              {(() => {
+                const marks = markTagsOf(selectedNote.tags);
+                if (marks.length === 0) return null;
+                return (
+                  <div className="flex items-center gap-2 px-3 py-1.5 border-b border-border/40 bg-muted/20 text-[11px] text-muted-foreground flex-shrink-0">
+                    <span>本笔记标记：</span>
+                    {marks.map(m => <span key={m} className="px-1.5 py-0.5 rounded" style={{ background: m === '重要' ? '#fee2e2' : m === '问题' ? '#ffedd5' : '#d1fae5' }}>{m}</span>)}
+                    <span className="ml-auto opacity-70">用工具栏「重要/问题/待办」标记，自动同步筛选</span>
+                  </div>
+                );
+              })()}
+
+              {/* P0-3 AI 结果面板 */}
+              {aiResult && (
+                <div className="border-b border-border/40 bg-primary/5 px-4 py-3 flex-shrink-0 relative">
+                  <button className="absolute right-2 top-2 p-1 rounded hover:bg-muted text-muted-foreground" onClick={() => setAiResult(null)}><X size={13} /></button>
+                  <div className="flex items-center gap-2 mb-2 text-xs font-semibold text-primary"><Sparkles size={13} />AI 分析结果（{aiResult.source === 'ai' ? 'AI' : '本地抽取'}）</div>
+                  {aiResult.summary && <p className="text-sm mb-2 leading-relaxed">{aiResult.summary}</p>}
+                  {aiResult.keyPoints.length > 0 && (
+                    <ul className="text-xs text-muted-foreground list-disc pl-5 mb-2 space-y-0.5">
+                      {aiResult.keyPoints.map((k, i) => <li key={i}>{k}</li>)}
+                    </ul>
+                  )}
+                  {aiResult.actionItems.length > 0 && (
+                    <div>
+                      <div className="text-[11px] font-semibold text-orange-600 mb-1">行动项（可一键转任务）：</div>
+                      <div className="flex flex-col gap-1">
+                        {aiResult.actionItems.map((a, i) => (
+                          <div key={i} className="flex items-center gap-2 text-xs bg-card border border-border/60 rounded px-2 py-1.5">
+                            <span className="flex-1">{a}</span>
+                            <button className="px-2 py-0.5 text-[11px] rounded bg-primary text-primary-foreground hover:bg-primary/90 whitespace-nowrap" onClick={() => handleActionToTask(a)}>转任务</button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                  {aiResult.actionItems.length === 0 && aiResult.keyPoints.length === 0 && !aiResult.summary && <div className="text-xs text-muted-foreground">未发现行动项</div>}
+                </div>
+              )}
+
               <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-border/50 flex-shrink-0">
                 <Palette size={13} className="text-muted-foreground" />{NOTE_COLORS.map(c => <button key={c} className={cn('w-5.5 h-5.5 rounded-full border-2 transition-transform hover:scale-110', editingColor === c ? 'border-primary ring-2 ring-primary/30 scale-110' : 'border-gray-300')} style={{ backgroundColor: c }} onClick={() => { setEditingColor(c); updateNote(selectedNote.id, { color: c }); }} />)}<span className="mx-1 text-border">|</span>
                 <Tag size={12} className="text-muted-foreground flex-shrink-0" /><input className="text-xs border border-border rounded px-1.5 py-0.5 w-20 focus:outline-none focus:ring-1 focus:ring-primary/20" placeholder="分类" value={editingCategory} onChange={e => { setEditingCategory(e.target.value); handleNoteSave(); }} onBlur={handleNoteSave} />
@@ -156,14 +546,16 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
               {showPreview ? (
                 <div className="flex-1 w-full p-4 text-sm overflow-y-auto prose prose-sm max-w-none" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(editingContent) }} />
               ) : (
-                <RichTextEditor
-                  key={selectedNoteId}
-                  initialContent={selectedNote?.content ?? ''}
-                  onChange={(html) => { latestContentRef.current = html; if (html !== selectedNote?.content) editorEditRef.current = true; setEditingContent(html); handleNoteSave(); }}
-                  onMentionsChange={handleMentionsChange}
-                  members={members}
-                  placeholder="开始书写..."
-                />
+                <div className={`flex flex-1 flex-col min-h-0 ${foldedView ? 'note-folded-view' : ''}`}>
+                  <RichTextEditor
+                    key={`${selectedNoteId}-${editorRemountTick}`}
+                    initialContent={selectedNote?.content ?? ''}
+                    onChange={(html) => { latestContentRef.current = html; if (html !== selectedNote?.content) editorEditRef.current = true; setEditingContent(html); handleNoteSave(); }}
+                    onMentionsChange={handleMentionsChange}
+                    members={members}
+                    placeholder="开始书写..."
+                  />
+                </div>
               )}
             </>
           ) : <div className="flex-1 flex items-center justify-center text-muted-foreground"><div className="text-center"><StickyNote size={48} className="mx-auto mb-2 opacity-30" /><p className="text-sm">选择或新建一条笔记</p></div></div>}
@@ -194,7 +586,7 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
               <div className="flex-1 w-full p-4 text-sm overflow-y-auto prose prose-sm max-w-none" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(editingContent) }} />
             ) : (
               <RichTextEditor
-                key={`overlay-${selectedNoteId}`}
+                key={`overlay-${selectedNoteId}-${editorRemountTick}`}
                 initialContent={selectedNote?.content ?? ''}
                 onChange={(html) => { latestContentRef.current = html; if (html !== selectedNote?.content) editorEditRef.current = true; setEditingContent(html); handleNoteSave(); }}
                 onMentionsChange={handleMentionsChange}

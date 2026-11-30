@@ -1,4 +1,4 @@
-import { useEditor, EditorContent, type Editor } from '@tiptap/react';
+import { useEditor, EditorContent, type Editor, Mark, mergeAttributes } from '@tiptap/react';
 import { StarterKit } from '@tiptap/starter-kit';
 import { Color } from '@tiptap/extension-color';
 import { TextStyle } from '@tiptap/extension-text-style';
@@ -13,10 +13,11 @@ import MentionExt from '@tiptap/extension-mention';
 import { ReactRenderer } from '@tiptap/react';
 import MentionList from '@/components/MentionList';
 import type { Member } from '@/types';
+import { compressImageToDataUrl } from '@/lib/imageCompress';
 import {
   Bold, Italic, Strikethrough, Heading1, Heading2, Heading3,
   List, ListOrdered, Code, Link2, Undo, Redo, Highlighter,
-  Palette, RemoveFormatting, Underline, Image as ImageIcon, ListTodo
+  Palette, RemoveFormatting, Underline, Image as ImageIcon, ListTodo, Sparkles
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -30,7 +31,38 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * - 编辑器内部own状态，onUpdate仅通知父组件保存
  * - 切换笔记时通过key={noteId}销毁旧实例、创建新实例
  * - 绝不用useEffect同步content prop → editor.setContent()
+ *
+ * 进化新增（对标 OneNote）：
+ * - P0-4 选区浮动工具条：选中文字就地浮出高频格式按钮，无需回滚顶部
+ * - P1-5 笔记标记 Mark：重要/问题/待办（span[data-note-mark]，同步到 note.tags）
+ * - P2-7 图片粘贴/拖入：压缩后 base64 内嵌（无 Storage bucket 架构）
  */
+
+/** P1-5 标记扩展：span[data-note-mark="重要|问题|待办"] */
+const NoteMark = Mark.create<{ markType: string }>({
+  name: 'noteMark',
+  addAttributes() {
+    return {
+      markType: {
+        default: '重要',
+        parseHTML: el => el.getAttribute('data-note-mark') || '重要',
+        renderHTML: attrs => ({ 'data-note-mark': attrs.markType }),
+      },
+    };
+  },
+  parseHTML() {
+    return [{ tag: 'span[data-note-mark]' }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ['span', mergeAttributes(HTMLAttributes), 0];
+  },
+});
+
+const MARK_STYLE: Record<string, { bg: string; bar: string }> = {
+  重要: { bg: '#fee2e2', bar: '#ef4444' },
+  问题: { bg: '#ffedd5', bar: '#f97316' },
+  待办: { bg: '#d1fae5', bar: '#22c55e' },
+};
 
 interface RichTextEditorProps {
   initialContent: string;
@@ -76,6 +108,9 @@ export default function RichTextEditor({ initialContent, onChange, placeholder, 
   const [showBgColor, setShowBgColor] = useState(false);
   const fontColorRef = useRef<HTMLDivElement>(null);
   const bgColorRef = useRef<HTMLDivElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  // P0-4 选区浮动工具条位置（null=隐藏）
+  const [selMenu, setSelMenu] = useState<{ top: number; left: number } | null>(null);
 
   // 点击外部关闭颜色面板
   useEffect(() => {
@@ -131,9 +166,10 @@ export default function RichTextEditor({ initialContent, onChange, placeholder, 
       Highlight.configure({ multicolor: true }),
       Link.configure({ openOnClick: false, autolink: true, HTMLAttributes: { class: 'text-primary underline', target: '_blank', rel: 'noopener noreferrer' } }),
       UnderlineExt,
-      ImageExt.configure({ inline: false, allowBase64: false, HTMLAttributes: { class: 'rounded-lg max-w-full' } }),
+      ImageExt.configure({ inline: false, allowBase64: true, HTMLAttributes: { class: 'rounded-lg max-w-full' } }),
       TaskListExt.configure({ itemTypeName: 'taskItem' }),
       TaskItemExt.configure({ nested: true }),
+      NoteMark,
       ...(mentionSuggestion ? [MentionExt.configure({
         HTMLAttributes: { class: 'mention' },
         suggestion: mentionSuggestion,
@@ -145,6 +181,33 @@ export default function RichTextEditor({ initialContent, onChange, placeholder, 
     editorProps: {
       attributes: {
         class: 'prose prose-sm max-w-none focus:outline-none min-h-full p-4 text-sm',
+      },
+      // P2-7 粘贴图片：压缩后 base64 内嵌（不依赖 Storage）
+      handlePaste: (view, event) => {
+        const files = event.clipboardData?.files;
+        if (!files || files.length === 0) return false;
+        const file = Array.from(files).find(f => f.type.startsWith('image/'));
+        if (!file) return false;
+        compressImageToDataUrl(file).then(dataUrl => {
+          if (!dataUrl) return;
+          const node = view.state.schema.nodes.image?.create({ src: dataUrl });
+          if (node) view.dispatch(view.state.tr.replaceSelectionWith(node));
+        });
+        return true;
+      },
+      // P2-7 拖入图片文件同样处理
+      handleDrop: (view, event) => {
+        const files = event.dataTransfer?.files;
+        if (!files || files.length === 0) return false;
+        const file = Array.from(files).find(f => f.type.startsWith('image/'));
+        if (!file) return false;
+        event.preventDefault();
+        compressImageToDataUrl(file).then(dataUrl => {
+          if (!dataUrl) return;
+          const node = view.state.schema.nodes.image?.create({ src: dataUrl });
+          if (node) view.dispatch(view.state.tr.replaceSelectionWith(node));
+        });
+        return true;
       },
     },
     onUpdate: ({ editor: e }) => {
@@ -177,6 +240,27 @@ export default function RichTextEditor({ initialContent, onChange, placeholder, 
     };
   }, []);
 
+  // P0-4 选区浮动工具条：非空选区时就地浮出（不再需要回滚顶部工具栏）
+  useEffect(() => {
+    if (!editor) return;
+    const updateSelMenu = () => {
+      const { from, to, empty } = editor.state.selection;
+      if (empty || from === to) { setSelMenu(null); return; }
+      const text = editor.state.doc.textBetween(from, to, ' ', ' ');
+      if (!text || !text.trim()) { setSelMenu(null); return; }
+      try {
+        const coords = editor.view.coordsAtPos(from);
+        const box = containerRef.current?.getBoundingClientRect();
+        if (!box) { setSelMenu(null); return; }
+        const left = Math.min(Math.max(coords.left - box.left - 90, 8), Math.max(box.width - 248, 8));
+        const top = Math.max(coords.top - box.top - 46, 4);
+        setSelMenu({ top, left });
+      } catch { setSelMenu(null); }
+    };
+    editor.on('selectionUpdate', updateSelMenu);
+    return () => { editor.off('selectionUpdate', updateSelMenu); };
+  }, [editor]);
+
   // Immediately flush pending changes when losing focus
   const handleBlur = useCallback(() => {
     if (debounceTimer.current) {
@@ -207,7 +291,24 @@ export default function RichTextEditor({ initialContent, onChange, placeholder, 
   if (!editor) return null;
 
   return (
-    <div className={`flex flex-col min-h-0 flex-1 ${className || ''}`} onBlur={handleBlur}>
+    <div ref={containerRef} className={`relative flex flex-col min-h-0 flex-1 ${className || ''}`} onBlur={handleBlur}>
+      {/* P0-4 选区浮动工具条：选中文字就地浮出，无需回滚顶部 */}
+      {selMenu && editor && (
+        <div
+          className="absolute z-40 flex items-center gap-0.5 px-1 py-0.5 bg-card border border-border rounded-lg shadow-lg"
+          style={{ top: selMenu.top, left: selMenu.left }}
+          onMouseDown={e => e.preventDefault()}
+        >
+          <ToolbarButton onClick={() => editor.chain().focus().toggleBold().run()} isActive={editor.isActive('bold')} title="加粗"><Bold size={13} /></ToolbarButton>
+          <ToolbarButton onClick={() => editor.chain().focus().toggleItalic().run()} isActive={editor.isActive('italic')} title="斜体"><Italic size={13} /></ToolbarButton>
+          <ToolbarButton onClick={() => editor.chain().focus().toggleUnderline().run()} isActive={editor.isActive('underline')} title="下划线"><Underline size={13} /></ToolbarButton>
+          <ToolbarButton onClick={() => editor.chain().focus().toggleStrike().run()} isActive={editor.isActive('strike')} title="删除线"><Strikethrough size={13} /></ToolbarButton>
+          <ToolbarButton onClick={() => editor.chain().focus().toggleHighlight().run()} isActive={editor.isActive('highlight')} title="高亮"><Highlighter size={13} /></ToolbarButton>
+          <ToolbarButton onClick={() => editor.chain().focus().toggleHeading({ level: 2 }).run()} isActive={editor.isActive('heading', { level: 2 })} title="二级标题"><Heading2 size={13} /></ToolbarButton>
+          <ToolbarButton onClick={() => editor.chain().focus().unsetAllMarks().run()} title="清除格式"><RemoveFormatting size={13} /></ToolbarButton>
+        </div>
+      )}
+
       {/* Toolbar */}
       <div className="flex flex-wrap items-center gap-0.5 px-3 py-2 border-b border-border/50 flex-shrink-0 bg-muted/20">
         <ToolbarButton onClick={() => editor.chain().focus().toggleBold().run()} isActive={editor.isActive('bold')} title="加粗">
@@ -310,9 +411,30 @@ export default function RichTextEditor({ initialContent, onChange, placeholder, 
         <ToolbarButton onClick={setLink} isActive={editor.isActive('link')} title="插入链接">
           <Link2 size={15} />
         </ToolbarButton>
-        <ToolbarButton onClick={setImage} title="插入图片">
+        <ToolbarButton onClick={setImage} title="插入图片（也支持直接粘贴/拖入）">
           <ImageIcon size={15} />
         </ToolbarButton>
+
+        <span className="w-px h-4 bg-border mx-1" />
+
+        {/* P1-5 笔记标记：重要/问题/待办（同步 note.tags） */}
+        {(['重要', '问题', '待办'] as const).map(mk => (
+          <ToolbarButton
+            key={`mark-${mk}`}
+            onClick={() => editor.chain().focus().toggleMark('noteMark', { markType: mk }).run()}
+            isActive={editor.isActive('noteMark', { markType: mk })}
+            title={`标记：${mk}`}
+          >
+            <span style={{
+              fontSize: 12,
+              padding: '0 5px',
+              borderRadius: 3,
+              background: MARK_STYLE[mk]?.bg,
+              borderLeft: `3px solid ${MARK_STYLE[mk]?.bar}`,
+              color: '#374151',
+            }}>{mk}</span>
+          </ToolbarButton>
+        ))}
 
         <span className="w-px h-4 bg-border mx-1" />
 
@@ -362,6 +484,10 @@ export default function RichTextEditor({ initialContent, onChange, placeholder, 
         .tiptap-editor-body .tiptap ul[data-type="taskList"] li > div { flex: 1; }
         .tiptap-editor-body .tiptap .mention { background: var(--primary); color: var(--primary-foreground); border-radius: 0.25rem; padding: 0.1em 0.3em; font-size: 0.85em; }
         .tiptap-editor-body .tiptap img { border-radius: 0.5rem; max-width: 100%; }
+        .tiptap-editor-body .tiptap span[data-note-mark] { border-radius: 3px; padding: 0 4px; margin: 0 1px; }
+        .tiptap-editor-body .tiptap span[data-note-mark="重要"] { background: #fee2e2; border-left: 3px solid #ef4444; }
+        .tiptap-editor-body .tiptap span[data-note-mark="问题"] { background: #ffedd5; border-left: 3px solid #f97316; }
+        .tiptap-editor-body .tiptap span[data-note-mark="待办"] { background: #d1fae5; border-left: 3px solid #22c55e; }
       `}</style>
     </div>
   );

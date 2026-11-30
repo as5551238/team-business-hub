@@ -7,11 +7,14 @@
  */
 import React, { useState, useEffect, useRef } from 'react';
 import { useStore } from '@/store/useStore';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import type { TaskStatus, TaskPriority, GoalType } from '@/types';
 import { cn } from '@/lib/utils';
-import { X, Plus, Target, FolderKanban, CheckSquare } from 'lucide-react';
+import { X, Plus, Target, FolderKanban, CheckSquare, StickyNote } from 'lucide-react';
 
-type ItemType = 'task' | 'goal' | 'project';
+import { NOTE_COLORS } from '@/pages/admin/constants';
+
+type ItemType = 'task' | 'goal' | 'project' | 'note';
 
 interface QuickCreateModalProps {
   open: boolean;
@@ -26,9 +29,12 @@ export function QuickCreateModal({ open, onClose, initialType = 'task' }: QuickC
   const [leaderId, setLeaderId] = useState(state.currentUser?.id || '');
   const [dueDate, setDueDate] = useState('');
   const [priority, setPriority] = useState<TaskPriority>('medium');
+  const [noteFolder, setNoteFolder] = useState('工作');
   const titleRef = useRef<HTMLInputElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(containerRef, open, { initialFocusSelector: 'input[type="text"]' });
 
-  useEffect(() => { if (open) { setTitle(''); setType(initialType); setLeaderId(state.currentUser?.id || ''); setDueDate(''); setPriority('medium'); setTimeout(() => titleRef.current?.focus(), 50); } }, [open, initialType]);
+  useEffect(() => { if (open) { setTitle(''); setType(initialType); setLeaderId(state.currentUser?.id || ''); setDueDate(''); setPriority('medium'); } }, [open, initialType]);
   useEffect(() => { if (open) { setType(initialType); } }, [initialType]);
 
   if (!open) return null;
@@ -39,11 +45,14 @@ export function QuickCreateModal({ open, onClose, initialType = 'task' }: QuickC
     if (!title.trim()) return;
     const now = new Date().toISOString();
     if (type === 'task') {
-      dispatch({ type: 'ADD_TASK', payload: { title: title.trim(), description: '', projectId: null, goalId: null, parentId: null, status: 'todo' as TaskStatus, priority, leaderId, supporterIds: [], tags: [], category: '', startDate: dueDate || null, dueDate: dueDate || null, reminderDate: null, completedAt: null, subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none', summary: '' } });
+      dispatch({ type: 'ADD_TASK', payload: { title: title.trim(), description: '', projectId: null, goalId: null, parentId: null, status: 'todo' as TaskStatus, priority, leaderId, supporterIds: [], tags: [], category: '', startDate: dueDate || null, dueDate: dueDate || null, reminderDate: null, completedAt: null, subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none', summary: '', appType: 'personal' as const, discussionThreadId: null, teamId: '__default__', blockedBy: [], sprintId: null } });
     } else if (type === 'goal') {
-      dispatch({ type: 'ADD_GOAL', payload: { title: title.trim(), description: '', type: 'okr' as GoalType, status: 'todo' as TaskStatus, priority, parentId: null, level: 0, category: '', startDate: dueDate || '', endDate: dueDate || '', leaderId, supporterIds: [], tags: [], keyResults: [], selectedKRIds: [], attachments: [], trackingRecords: [], repeatCycle: 'none', progress: 0, summary: '' } });
+      dispatch({ type: 'ADD_GOAL', payload: { title: title.trim(), description: '', type: 'okr' as GoalType, status: 'todo' as TaskStatus, priority, parentId: null, level: 0, category: '', startDate: dueDate || '', endDate: dueDate || '', leaderId, supporterIds: [], tags: [], keyResults: [], selectedKRIds: [], attachments: [], trackingRecords: [], repeatCycle: 'none', summary: '', appType: 'personal' as const, discussionThreadId: null, teamId: '__default__' } });
+    } else if (type === 'note') {
+      // P2-10 全局快速捕获：2秒内从任意页面存入笔记
+      dispatch({ type: 'ADD_NOTE', payload: { title: title.trim(), content: '', folder: noteFolder, color: NOTE_COLORS[0], isPinned: false, category: '', tags: [], linkedItemId: null, linkedItemType: null, createdBy: state.currentUser?.id || '', updatedBy: state.currentUser?.id || '' } });
     } else {
-      dispatch({ type: 'ADD_PROJECT', payload: { title: title.trim(), description: '', goalId: null, parentId: null, status: 'todo' as TaskStatus, priority, leaderId, supporterIds: [], tags: [], category: '', startDate: dueDate || '', endDate: dueDate || '', attachments: [], trackingRecords: [], repeatCycle: 'none', taskCount: 0 } });
+      dispatch({ type: 'ADD_PROJECT', payload: { title: title.trim(), description: '', goalId: null, parentId: null, status: 'todo' as TaskStatus, priority, leaderId, supporterIds: [], tags: [], category: '', startDate: dueDate || '', endDate: dueDate || '', attachments: [], trackingRecords: [], repeatCycle: 'none', taskCount: 0, appType: 'personal' as const, discussionThreadId: null, summary: '', teamId: '__default__' } });
     }
     onClose();
   }
@@ -59,18 +68,18 @@ export function QuickCreateModal({ open, onClose, initialType = 'task' }: QuickC
     // Tab through fields naturally
   }
 
-  const typeIcon = type === 'task' ? <CheckSquare size={14} /> : type === 'goal' ? <Target size={14} /> : <FolderKanban size={14} />;
-  const typeLabel = type === 'task' ? '任务' : type === 'goal' ? '目标' : '项目';
+  const typeIcon = type === 'task' ? <CheckSquare size={14} /> : type === 'goal' ? <Target size={14} /> : type === 'note' ? <StickyNote size={14} /> : <FolderKanban size={14} />;
+  const typeLabel = type === 'task' ? '任务' : type === 'goal' ? '目标' : type === 'note' ? '笔记' : '项目';
 
   return (
     <div className="fixed inset-0 z-[80] flex items-start justify-center pt-[10vh] md:pt-[15vh] bg-black/30" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label="快速创建" className="bg-card rounded-2xl shadow-2xl w-full max-w-[480px] mx-4 overflow-hidden mb-[300px] md:mb-0" onClick={e => e.stopPropagation()} onKeyDown={handleKeyDown}>
+      <div ref={containerRef} role="dialog" aria-modal="true" aria-label="快速创建" className="bg-card rounded-2xl shadow-2xl w-full max-w-[480px] mx-4 overflow-hidden mb-[300px] md:mb-0" onClick={e => e.stopPropagation()} onKeyDown={handleKeyDown}>
         {/* Header with type switcher */}
         <div className="flex items-center gap-1 px-4 pt-4 pb-2">
-          {(['task', 'goal', 'project'] as ItemType[]).map(t => (
+          {(['task', 'goal', 'project', 'note'] as ItemType[]).map(t => (
             <button key={t} onClick={() => setType(t)} className={cn('flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors', type === t ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted')}>
-              {t === 'task' ? <CheckSquare size={12} /> : t === 'goal' ? <Target size={12} /> : <FolderKanban size={12} />}
-              {t === 'task' ? '任务' : t === 'goal' ? '目标' : '项目'}
+              {t === 'task' ? <CheckSquare size={12} /> : t === 'goal' ? <Target size={12} /> : t === 'note' ? <StickyNote size={12} /> : <FolderKanban size={12} />}
+              {t === 'task' ? '任务' : t === 'goal' ? '目标' : t === 'note' ? '笔记' : '项目'}
             </button>
           ))}
           <button onClick={onClose} className="ml-auto p-1 hover:bg-muted rounded-lg" aria-label="关闭"><X size={16} /></button>
@@ -85,13 +94,13 @@ export function QuickCreateModal({ open, onClose, initialType = 'task' }: QuickC
         <div className="px-4 pb-3 flex items-center gap-3 flex-wrap">
           <div className="flex items-center gap-1.5">
             <label className="text-[10px] text-muted-foreground">负责人</label>
-            <select className="text-xs border border-input rounded-lg px-2 py-1 bg-card" value={leaderId} onChange={e => setLeaderId(e.target.value)}>
+            <select className="text-xs border border-input rounded-lg px-2 py-1 bg-card" value={leaderId} onChange={e => setLeaderId(e.target.value)} disabled={type === 'note'}>
               {activeMembers.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
             </select>
           </div>
           <div className="flex items-center gap-1.5">
             <label className="text-[10px] text-muted-foreground">优先级</label>
-            <select className="text-xs border border-input rounded-lg px-2 py-1 bg-card" value={priority} onChange={e => setPriority(e.target.value as TaskPriority)}>
+            <select className="text-xs border border-input rounded-lg px-2 py-1 bg-card" value={priority} onChange={e => setPriority(e.target.value as TaskPriority)} disabled={type === 'note'}>
               <option value="urgent">紧急(S)</option>
               <option value="high">高(A)</option>
               <option value="medium">中(B)</option>
@@ -99,8 +108,14 @@ export function QuickCreateModal({ open, onClose, initialType = 'task' }: QuickC
             </select>
           </div>
           <div className="flex items-center gap-1.5">
-            <label className="text-[10px] text-muted-foreground">{type === 'task' ? '截止日期' : '结束日期'}</label>
-            <input type="date" className="text-xs border border-input rounded-lg px-2 py-1" value={dueDate} onChange={e => setDueDate(e.target.value)} />
+            <label className="text-[10px] text-muted-foreground">{type === 'task' ? '截止日期' : type === 'note' ? '文件夹' : '结束日期'}</label>
+            {type === 'note' ? (
+              <select className="text-xs border border-input rounded-lg px-2 py-1 bg-card" value={noteFolder} onChange={e => setNoteFolder(e.target.value)}>
+                {['工作', '个人', '学习', '其他'].map(f => <option key={f} value={f}>{f}</option>)}
+              </select>
+            ) : (
+              <input type="date" className="text-xs border border-input rounded-lg px-2 py-1" value={dueDate} onChange={e => setDueDate(e.target.value)} />
+            )}
           </div>
         </div>
 

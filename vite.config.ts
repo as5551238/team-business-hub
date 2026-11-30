@@ -43,9 +43,10 @@ export default defineConfig({
           { name: '目标管理', short_name: '目标', url: './#/goals', icons: [{ src: './icon-120.png', sizes: '120x120' }] },
         ],
         share_target: {
-          action: './#/tasks',
-          method: 'POST',
-          enctype: 'application/x-www-form-urlencoded',
+          // P2-9 GET 方案：GitHub Pages 不支持 POST share target，改 GET 查询参数
+          // App.tsx 启动时解析 ?title=&text= 并自动存为笔记草稿
+          action: './',
+          method: 'GET',
           params: { title: 'title', text: 'text', url: 'url' },
         },
       },
