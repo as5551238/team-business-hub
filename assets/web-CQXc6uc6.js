@@ -1,1 +1,0 @@
-import{W as n}from"./index-DOLbpuoZ.js";import"./vendor-DjGbMCfA.js";import"./supabase-DzztzbAt.js";import"./motion-SL9YH-Xb.js";import"./sentry-DYRG16RN.js";class d extends n{async show(e){}async hide(e){}}export{d as SplashScreenWeb};
