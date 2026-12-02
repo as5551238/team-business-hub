@@ -6,7 +6,12 @@ const fs = require('fs');
 const path = require('path');
 const https = require('https');
 
-const GITHUB_TOKEN = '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';
+// Token从本地私有文件加载（.temp/.deploy-token，被.gitignore忽略），不再硬编码进脚本：
+// ① 防止活跃凭证被GitHub secret scanning拦截推送（422规则违规）
+// ② 防止凭证入库泄露。也可用环境变量 GITHUB_DEPLOY_TOKEN 覆盖。
+const GITHUB_TOKEN = process.env.GITHUB_DEPLOY_TOKEN || (() => {
+  try { return (fs.readFileSync(path.join(__dirname, '.deploy-token'), 'utf8').match(/ghp_[A-Za-z0-9]+/) || [])[0]; } catch { return ''; }
+})();
 const OWNER = 'as5551238';
 const REPO = 'team-business-hub';
 const DIST_DIR = path.join(__dirname, '..', 'dist');
@@ -123,12 +128,12 @@ async function main() {
     process.exit(1);
   }
 
-  // Create assets tree
-  const assetsTreeItems = Array.from(blobMap.entries()).map(([path, sha]) => {
-    const ext = path.split('.').pop();
-    const mode = '100644';
-    const type = 'blob';
-    return { mode, type, path, sha };
+  // Create assets tree (only files under assets/ directory)
+  const assetsBlobEntries = Array.from(blobMap.entries()).filter(([filePath]) => filePath.startsWith('assets/'));
+  const assetsTreeItems = assetsBlobEntries.map(([filePath, sha]) => {
+    // Strip the 'assets/' prefix since this tree IS the assets directory
+    const name = filePath.slice('assets/'.length);
+    return { mode: '100644', type: 'blob', path: name, sha };
   });
 
   const assetsTreeResult = await apiRequestWithRetry('POST', '/git/trees', { tree: assetsTreeItems });
@@ -138,19 +143,19 @@ async function main() {
     process.exit(1);
   }
 
-  // Build root tree (keep other files from current tree)
-  const keepEntries = treeData.data.tree.filter(e => e.path !== 'assets' && e.path !== 'index.html');
-  const rootTreeItems = [
-    ...keepEntries.map(e => ({ mode: e.mode, type: e.type, path: e.path, sha: e.sha })),
-    { mode: '040000', type: 'tree', path: 'assets', sha: assetsTreeResult.data.sha },
-  ];
+  // Build root tree: assets/ subtree + dist root-level files + .nojekyll
+  const rootTreeItems = [];
 
-  // Add index.html
-  const indexHtml = fs.readFileSync(path.join(DIST_DIR, 'index.html'), 'utf-8');
-  const indexBlob = await apiRequestWithRetry('POST', '/git/blobs', { content: Buffer.from(indexHtml).toString('base64'), encoding: 'base64' });
-  rootTreeItems.push({ mode: '100644', type: 'blob', path: 'index.html', sha: indexBlob.data?.sha });
+  // Add assets subtree
+  rootTreeItems.push({ mode: '040000', type: 'tree', path: 'assets', sha: assetsTreeResult.data.sha });
 
-  // Add .nojekyll
+  // Add all dist root-level files (reuse existing blobs from blobMap)
+  const rootFileEntries = Array.from(blobMap.entries()).filter(([filePath]) => !filePath.startsWith('assets/'));
+  for (const [filePath, sha] of rootFileEntries) {
+    rootTreeItems.push({ mode: '100644', type: 'blob', path: filePath, sha });
+  }
+
+  // Add .nojekyll (GitHub Pages needs this to serve without Jekyll processing)
   const nojekyllBlob = await apiRequestWithRetry('POST', '/git/blobs', { content: '', encoding: 'utf-8' });
   rootTreeItems.push({ mode: '100644', type: 'blob', path: '.nojekyll', sha: nojekyllBlob.data?.sha });
 
