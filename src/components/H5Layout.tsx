@@ -1,28 +1,31 @@
 /**
  * H5Layout — 微信/飞书/鸿蒙内嵌 H5 页面的完整布局
- * 特性：底部导航栏、FAB快速创建、通知权限引导、编辑能力、safe-area适配
- * 完全对齐主 Layout 功能，移动端专用
+ * 特性：底部导航栏（含知识库）、FAB快速创建、通知权限引导、safe-area适配
+ * 对齐主 Layout 核心功能；项目/报告/管理入口提示在浏览器打开后可用
  */
 import React, { useState, useEffect, useCallback } from 'react';
 import { getRoleLabel } from '@/lib/roleUtils';
 import { useStore } from '@/store/useStore';
+import { noteVisibleTo } from '@/store/hooks';
+import { isNoteDeleted } from '@/store/noteMeta';
 import { QuickCreateModal } from '@/components/QuickCreateModal';
 import { PWAInstallPrompt } from '@/components/PWAInstallPrompt';
 import { requestNotificationPermission, isNotificationSupported } from '@/lib/browserNotify';
 import { useTheme } from '@/hooks/useTheme';
-import { Sun, CheckSquare, Target, User, Plus, Bell, BellOff, Settings, Moon, Sparkles } from 'lucide-react';
+import { isInWeChat } from '@/lib/pwaInstall';
+import { Sun, CheckSquare, Target, User, Plus, Bell, BellOff, Settings, Moon, BookOpen, ExternalLink, Smartphone } from 'lucide-react';
 
 interface H5LayoutProps {
   children?: React.ReactNode;
 }
 
-type H5Tab = 'today' | 'tasks' | 'goals' | 'me';
+type H5Tab = 'today' | 'tasks' | 'goals' | 'knowledge' | 'me';
 
 export function H5Layout({ children }: H5LayoutProps) {
   const { state, dispatch } = useStore();
   const [activeTab, setActiveTab] = useState<H5Tab>('today');
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
-  const [quickCreateType, setQuickCreateType] = useState<'task' | 'goal' | 'project'>('task');
+  const [quickCreateType, setQuickCreateType] = useState<'task' | 'goal' | 'project' | 'note'>('task');
   const [notifyPermission, setNotifyPermission] = useState<NotificationPermission | 'default'>('default');
   const { theme, toggleTheme } = useTheme();
 
@@ -34,6 +37,11 @@ export function H5Layout({ children }: H5LayoutProps) {
   ) : [];
   const dueToday = myTasks.filter(t => t.dueDate === today);
   const overdue = myTasks.filter(t => t.dueDate && t.dueDate < today);
+  // 知识库：逐守 noteVisibleTo 权限（共享区全员可见、私人区仅本人）
+  const visibleNotes = state.notes
+    .filter(n => noteVisibleTo(n, userId))
+    .filter(n => !isNoteDeleted(n.tags))
+    .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
 
   useEffect(() => {
     if ('Notification' in window) {
@@ -55,6 +63,7 @@ export function H5Layout({ children }: H5LayoutProps) {
     { key: 'today', label: '今日', icon: Sun, badge: dueToday.length + overdue.length },
     { key: 'tasks', label: '任务', icon: CheckSquare, badge: myTasks.length },
     { key: 'goals', label: '目标', icon: Target },
+    { key: 'knowledge', label: '知识', icon: BookOpen, badge: visibleNotes.length || undefined },
     { key: 'me', label: '我的', icon: User },
   ];
 
@@ -67,6 +76,7 @@ export function H5Layout({ children }: H5LayoutProps) {
             {activeTab === 'today' && '我的今日'}
             {activeTab === 'tasks' && '我的任务'}
             {activeTab === 'goals' && '我的目标'}
+            {activeTab === 'knowledge' && '知识库'}
             {activeTab === 'me' && '个人中心'}
           </h1>
           <div className="flex items-center gap-2">
@@ -98,6 +108,9 @@ export function H5Layout({ children }: H5LayoutProps) {
           <H5GoalList goals={userId ? state.goals.filter(g =>
             g.leaderId === userId || (g.supporterIds ?? []).includes(userId)
           ) : []} />
+        )}
+        {activeTab === 'knowledge' && (
+          <H5NoteList notes={visibleNotes} />
         )}
         {activeTab === 'me' && (
           <H5MeView notifyPermission={notifyPermission} onRequestNotify={handleRequestNotify} />
@@ -248,10 +261,52 @@ function H5GoalList({ goals }: { goals: any[] }) {
   );
 }
 
+function H5NoteList({ notes }: { notes: any[] }) {
+  const pinned = notes.filter(n => n.isPinned);
+  const rest = notes.filter(n => !n.isPinned);
+  return (
+    <div className="space-y-4">
+      {pinned.length > 0 && (
+        <section>
+          <h3 className="text-sm font-semibold mb-2">置顶 ({pinned.length})</h3>
+          {pinned.slice(0, 5).map(n => (
+            <div key={n.id} className="p-3 mb-1 rounded-lg bg-card border border-primary/20">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: n.color || '#3b82f6' }} />
+                <span className="text-sm font-medium truncate">{n.title}</span>
+                <span className="text-[10px] text-muted-foreground ml-auto shrink-0">{n.folder}</span>
+              </div>
+              {n.content && <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{n.content.slice(0, 80)}</p>}
+            </div>
+          ))}
+        </section>
+      )}
+      <section>
+        <h3 className="text-sm font-semibold mb-2">全部笔记 ({notes.length})</h3>
+        {rest.length === 0 && pinned.length === 0 ? (
+          <p className="text-sm text-muted-foreground py-8 text-center">暂无笔记，点击 + 号快速创建</p>
+        ) : (
+          rest.slice(0, 20).map(n => (
+            <div key={n.id} className="p-3 mb-1 rounded-lg bg-card border border-border">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: n.color || '#3b82f6' }} />
+                <span className="text-sm truncate flex-1">{n.title}</span>
+                <span className="text-[10px] text-muted-foreground shrink-0">{n.folder}</span>
+              </div>
+              {n.content && <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{n.content.slice(0, 80)}</p>}
+            </div>
+          ))
+        )}
+      </section>
+    </div>
+  );
+}
+
 function H5MeView({ notifyPermission, onRequestNotify }: { notifyPermission: string; onRequestNotify: () => void }) {
   const { state } = useStore();
   const user = state.currentUser;
   if (!user) return null;
+  const wechat = isInWeChat();
 
   return (
     <div className="space-y-4">
@@ -279,6 +334,23 @@ function H5MeView({ notifyPermission, onRequestNotify }: { notifyPermission: str
           >
             {notifyPermission === 'denied' ? '通知已被禁止，请在系统设置中开启' : '开启通知'}
           </button>
+        </div>
+      )}
+
+      {/* 微信内嵌：引导在系统浏览器打开，解锁项目/报告/管理及添加桌面 */}
+      {wechat && (
+        <div className="p-4 rounded-xl bg-card border border-primary/20">
+          <div className="flex items-center gap-2 mb-2">
+            <Smartphone size={16} className="text-primary" />
+            <span className="text-sm font-medium">解锁全部功能</span>
+          </div>
+          <p className="text-xs text-muted-foreground mb-3 leading-relaxed">
+            微信内可查看今日/任务/目标/知识库。点击右上角「···」→「在浏览器打开」，即可：
+          </p>
+          <ul className="text-xs text-muted-foreground space-y-1.5 mb-3">
+            <li className="flex items-center gap-1.5"><ExternalLink size={12} className="text-primary" />访问项目中心、数据洞察、管理中心</li>
+            <li className="flex items-center gap-1.5"><ExternalLink size={12} className="text-primary" />添加到手机桌面，像 App 一样全屏使用</li>
+          </ul>
         </div>
       )}
     </div>

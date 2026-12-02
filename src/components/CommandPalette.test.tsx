@@ -165,4 +165,17 @@ describe('CommandPalette', () => {
     expect(screen.getAllByText('创建').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('操作').length).toBeGreaterThanOrEqual(1);
   });
+
+  // 13. 移动端响应式（2026-12-02）：面板宽度不超过视口、键盘提示在移动端不显示
+  it('uses responsive width classes for mobile viewport parity', () => {
+    renderOpen();
+    const dialog = screen.getByRole('dialog');
+    // 宽度 = 视口 - 2rem 且上限 520px，375px 手机不再横向溢出
+    expect(dialog.className).toContain('w-[calc(100vw-2rem)]');
+    expect(dialog.className).toContain('max-w-[520px]');
+    // 键盘快捷键页脚（↑↓ / 1-9）在移动端隐藏（无键盘）
+    const footer = dialog.querySelector('.border-t');
+    expect(footer?.className).toContain('hidden');
+    expect(footer?.className).toContain('md:flex');
+  });
 });

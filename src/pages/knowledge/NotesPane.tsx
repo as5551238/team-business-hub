@@ -4,7 +4,7 @@ import { useNotes } from '@/store/hooks';
 import { genId } from '@/store/utils';
 import {
   Plus, Trash2, Tag, Search, Pin, PinOff, Palette, StickyNote, Share2, Eye, Maximize2,
-  Sparkles, History, ListTree, RotateCcw, FileText, ChevronRight, ChevronDown, CornerDownRight, X
+  Sparkles, History, ListTree, RotateCcw, FileText, ChevronRight, ChevronDown, CornerDownRight, X, Mail
 } from 'lucide-react';
 import { NOTE_COLORS, FOLDERS } from '../admin/constants';
 import { cn } from '@/lib/utils';
@@ -20,6 +20,7 @@ import { htmlToText, matchSnippet, extractOutline, extractMarkNames } from '@/li
 import { listNoteTemplates, saveCustomTemplate, type NoteTemplate } from '@/lib/noteTemplates';
 import { saveNoteSnapshot, listNoteVersions } from '@/lib/noteVersioning';
 import { aiNoteAnalysis, isNoteAiThrottled, type NoteAiResult } from '@/lib/noteAi';
+import { buildShareText, buildMailtoUrl, buildSharePayload, canUseWebShare } from '@/lib/noteShare';
 import type { Note } from '@/types';
 
 /**
@@ -248,13 +249,12 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
 
   function formatTime(iso: string) { const d = new Date(iso); const now = new Date(); const diff = now.getTime() - d.getTime(); if (diff < 60000) return '刚刚'; if (diff < 3600000) return `${Math.floor(diff / 60000)}分钟前`; if (diff < 86400000) return `${Math.floor(diff / 3600000)}小时前`; return `${d.getMonth() + 1}/${d.getDate()}`; }
 
-  // WeChat share
+  // WeChat share（企业微信群：本机 IM 推送通道，与发好友通道互补）
   async function handleShareWechat() {
     if (!selectedNote) return;
     setShareStatus('发送中...');
     try {
-      const textContent = selectedNote.content.replace(/<[^>]*>/g, '').slice(0, 500);
-      const message = `📝 ${selectedNote.title}\n\n${textContent}${selectedNote.content.length > 500 ? '...' : ''}\n\n——来自团队业务中台·笔记`;
+      const message = buildShareText(selectedNote);
       const ok = await sendWeChatMessage(message);
       setShareStatus(ok ? '✓ 发送成功' : '✗ 发送失败');
     } catch {
@@ -263,14 +263,39 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
     setTimeout(() => setShareStatus(null), 3000);
   }
 
-  // Share via WeChat personal (URL scheme)
-  function handleSharePersonal() {
+  // 分享到微信好友/系统分享（P0 修复：原 weixin:// scheme 无效——桌面无协议 handler 被静默拦截，
+  // 且微信无公开的网页直接发好友接口；navigator.share 唤起系统分享面板，移动端含微信→选好友发送）
+  async function handleShareNative() {
     if (!selectedNote) return;
-    const textContent = selectedNote.content.replace(/<[^>]*>/g, '').slice(0, 500);
-    const text = encodeURIComponent(`📝 ${selectedNote.title}\n\n${textContent}${selectedNote.content.length > 500 ? '...' : ''}\n\n——来自团队业务中台·笔记`);
-    window.open(`weixin://dl/business/?t=${text}`, '_blank');
-    setShareStatus('已尝试打开微信，请在微信中选择联系人');
-    setTimeout(() => setShareStatus(null), 4000);
+    if (canUseWebShare()) {
+      try {
+        await navigator.share(buildSharePayload(selectedNote));
+        setShareStatus('✓ 已唤起分享面板');
+      } catch (e) {
+        const name = (e as DOMException)?.name;
+        if (name === 'AbortError') { setShareStatus(null); return; } // 用户取消不算失败
+        setShareStatus('✗ 分享失败，已复制内容可手动粘贴');
+        copyShareFallback();
+      }
+    } else {
+      // 环境不支持 Web Share（如桌面 Firefox）：降级邮件
+      setShareStatus('当前环境不支持系统分享，已打开邮件...');
+      handleShareEmail();
+    }
+  }
+
+  // 邮件分享（mailto 全平台标准通道）
+  function handleShareEmail() {
+    if (!selectedNote) return;
+    window.location.href = buildMailtoUrl(selectedNote);
+    setTimeout(() => setShareStatus(null), 2000);
+  }
+
+  // 复制完整内容（桌面端发微信好友的兜底路径：复制→粘贴到微信）
+  function copyShareFallback() {
+    if (!selectedNote) return;
+    const text = buildShareText(selectedNote, 5000);
+    navigator.clipboard.writeText(text).then(() => { setShareStatus('✓ 已复制，可粘贴到微信'); setTimeout(() => setShareStatus(null), 2500); }).catch(() => {});
   }
 
   // ===== 左栏：分区树（P1-4 两级组织 + 子笔记缩进） =====
@@ -395,7 +420,7 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
       <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-border flex-shrink-0">
         <div className="relative flex-1 min-w-[150px] max-w-xs">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-          <input className="w-full pl-8 pr-3 py-1.5 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20" placeholder="搜索笔记（标题+正文，已去除HTML误命中）..." value={noteSearch} onChange={e => setNoteSearch(e.target.value)} />
+          <input className="w-full pl-8 pr-3 py-1.5 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20" placeholder="搜索笔记（标题+正文）..." title="已优化中文分词与HTML误命中过滤" value={noteSearch} onChange={e => setNoteSearch(e.target.value)} />
         </div>
         <select className="border border-border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" value={folderFilter} onChange={e => handleFolderSelect(e.target.value)}>{FOLDERS.map(f => <option key={f} value={f}>{f}</option>)}<option value="__new__">+ 新建文件夹</option></select>
         <select className="border border-border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)}><option value="全部分类">全部分类</option>{noteCategories.map(c => <option key={c} value={c}>{c}</option>)}</select>
@@ -483,15 +508,12 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
                 <button className="p-1.5 rounded-lg hover:bg-muted" onClick={() => setOverlayOpen(true)} title="展开到浮动窗口"><Maximize2 size={16} /></button>
                 <button className="p-1.5 rounded-lg hover:bg-muted" onClick={() => togglePin(selectedNote.id, selectedNote.isPinned)}>{selectedNote.isPinned ? <PinOff size={16} className="text-primary" /> : <Pin size={16} className="text-muted-foreground" />}</button>
                 <div className="relative group">
-                  <button className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground" title="分享到微信"><Share2 size={16} /></button>
-                  <div className="absolute right-0 top-full mt-1 bg-card border border-border rounded-lg shadow-lg py-1 z-50 hidden group-hover:block min-w-[160px]">
+                  <button className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground" title="分享"><Share2 size={16} /></button>
+                  <div className="absolute right-0 top-full mt-1 bg-card border border-border rounded-lg shadow-lg py-1 z-50 hidden group-hover:block min-w-[190px]">
+                    <button type="button" className="w-full text-left px-3 py-2 text-sm hover:bg-muted flex items-center gap-2" onClick={handleShareNative}><Share2 size={13} /> 分享到微信好友/系统</button>
+                    <button type="button" className="w-full text-left px-3 py-2 text-sm hover:bg-muted flex items-center gap-2" onClick={handleShareEmail}><Mail size={13} /> 通过邮件分享</button>
                     <button type="button" className="w-full text-left px-3 py-2 text-sm hover:bg-muted flex items-center gap-2" onClick={handleShareWechat}><Share2 size={13} /> 分享到企业微信群</button>
-                    <button type="button" className="w-full text-left px-3 py-2 text-sm hover:bg-muted flex items-center gap-2" onClick={handleSharePersonal}><Share2 size={13} /> 分享到微信好友</button>
-                    <button type="button" className="w-full text-left px-3 py-2 text-sm hover:bg-muted flex items-center gap-2" onClick={() => {
-                      if (!selectedNote) return;
-                      const textContent = selectedNote.content.replace(/<[^>]*>/g, '');
-                      navigator.clipboard.writeText(`📝 ${selectedNote.title}\n\n${textContent}`).then(() => { setShareStatus('✓ 已复制到剪贴板'); setTimeout(() => setShareStatus(null), 2000); });
-                    }}><Tag size={13} /> 复制内容</button>
+                    <button type="button" className="w-full text-left px-3 py-2 text-sm hover:bg-muted flex items-center gap-2" onClick={copyShareFallback}><Tag size={13} /> 复制内容（发微信兜底）</button>
                   </div>
                 </div>
                 {shareStatus && <span className="text-xs text-muted-foreground">{shareStatus}</span>}

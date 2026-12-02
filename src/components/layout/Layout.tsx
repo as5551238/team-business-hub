@@ -16,6 +16,7 @@ import { CollabPresenceBar } from '@/components/CollabPresenceBar';
 import { getRoleLabel, isAdminRole, isManagerRole } from '@/lib/roleUtils';
 import { H5Layout } from '@/components/H5Layout';
 import { PWAInstallPrompt } from '@/components/PWAInstallPrompt';
+import { MobileMoreSheet } from '@/components/layout/MobileMoreSheet';
 import { OperationToast } from '@/components/OperationToast';
 import { requestNotificationPermission, sendBrowserNotification, isNotificationSupported } from '@/lib/browserNotify';
 import { isWeChatEnabled, sendWeChatMessage } from '@/supabase/wechat';
@@ -209,12 +210,26 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
     // 小屏默认收起，大屏默认展开
     return window.innerWidth < 768 ? 'hidden' : 'wide';
   });
+  // 视口跨 768px 断点时重算侧边栏默认值（移动端登录→拉宽到桌面 场景）；
+  // 用户手动持久化的偏好（tbh-sidebar-mode）优先，不被覆盖
+  useEffect(() => {
+    const mql = window.matchMedia('(max-width: 767px)');
+    const onBreakpointChange = () => {
+      let hasManualPref = false;
+      try { hasManualPref = !!localStorage.getItem('tbh-sidebar-mode'); } catch {}
+      if (hasManualPref) return;
+      setSidebarMode(mql.matches ? 'hidden' : 'wide');
+    };
+    mql.addEventListener('change', onBreakpointChange);
+    return () => mql.removeEventListener('change', onBreakpointChange);
+  }, []);
   const [showUserMenu, setShowUserMenu] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showMemberFilter, setShowMemberFilter] = useState(false);
   const [showTeamSelector, setShowTeamSelector] = useState(false);
   const [offlineWrites, setOfflineWrites] = useState(0);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [moreSheetOpen, setMoreSheetOpen] = useState(false);
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [quickCreateType, setQuickCreateType] = useState<'task' | 'goal' | 'project' | 'note'>('task');
   const [showOnboarding, setShowOnboarding] = useState(() => shouldShowOnboarding());
@@ -770,7 +785,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
               <PanelLeft size={20} />
             </button>
           )}
-          <h1 className="text-base font-semibold">
+          <h1 className="text-base font-semibold truncate max-w-[30vw] sm:max-w-none">
             {((currentPage as string) === 'settings' ? '系统设置' : navItems.find(n => n.page === currentPage)?.label)}
           </h1>
 
@@ -804,6 +819,15 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
           </div>
 
           <div className="flex-1" />
+          {/* 移动端搜索/AI 入口 — 与桌面端同名功能对齐（CommandPalette） */}
+          <button
+            className="flex md:hidden items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium border border-purple-200 text-purple-700 hover:bg-purple-50 dark:border-purple-500/30 dark:text-purple-300 transition-colors"
+            aria-label="搜索与AI助手"
+            onClick={() => setCommandPaletteOpen(true)}
+          >
+            <Sparkles size={14} />
+            <span>AI</span>
+          </button>
           <div className="hidden md:flex items-center gap-2 bg-muted rounded-lg px-3 py-1.5 text-sm w-64">
             <Search size={16} /><input ref={searchInputRef} type="text" placeholder="搜索... (⌘K)" className="bg-transparent border-none outline-none flex-1 text-sm text-foreground placeholder:text-muted-foreground" onKeyDown={handleGlobalSearch} />
           </div>
@@ -864,33 +888,56 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
         <main id="main-content" tabIndex={-1} className={`flex-1 overflow-y-auto bg-muted/30 ${density === 'compact' ? 'text-sm' : ''} focus:outline-none`} onTouchStart={handleMainTouchStart} onTouchEnd={handleMainTouchEnd} onTouchMove={handleMainTouchMove}><DensityContext.Provider value={density}><div className="min-h-full pb-8 md:pb-0"><PageTransition keyProp={currentPage}>{children}</PageTransition></div></DensityContext.Provider></main>
       </div>
 
-      {/* Mobile bottom navigation */}
+      {/* Mobile bottom navigation — 对标竞品共识：高频 Tab + FAB + 更多抽屉
+          覆盖桌面端全部入口：对话/目标/任务/知识库直达，项目/报告/管理/隐私与主题密度入口在"更多" */}
       <nav className="md:hidden fixed bottom-0 left-0 right-0 z-50 bg-background border-t border-border flex items-center justify-around h-14 px-1" style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}>
-        {navItems.filter(item => {
-          const featureMap: Record<string, string> = { dashboard: 'dashboard', goals: 'goals_basic', projects: 'projects', tasks: 'tasks', insight: 'insight', knowledge: 'knowledge', admin: 'dashboard' };
-          return isFeatureVisible(featureMap[item.page] || item.page);
-        }).filter(item => ['dashboard', 'goals', 'projects', 'tasks'].includes(item.page)).map(item => (
-          <button key={item.page} onClick={() => handlePageClick(item.page)}
-            className={`flex flex-col items-center justify-center flex-1 h-full transition-colors ${currentPage === item.page ? 'text-primary' : 'text-muted-foreground'}`}>
-            {item.icon}
-            <span className="text-[10px] mt-0.5">{item.label.slice(0, 2)}</span>
-          </button>
-        ))}
-        {/* Quick create button */}
-        <button onClick={() => { setQuickCreateType('task'); setQuickCreateOpen(true); }}
-          className="flex items-center justify-center w-10 h-10 rounded-full bg-primary text-white shadow-lg -mt-4">
-          <Plus size={20} />
-        </button>
-        <button onClick={() => handlePageClick('insight')}
-          className={`flex flex-col items-center justify-center flex-1 h-full transition-colors ${currentPage === 'insight' ? 'text-primary' : 'text-muted-foreground'}`}>
-          <BarChart3 size={20} />
-          <span className="text-[10px] mt-0.5">报告</span>
-        </button>
-        <button onClick={() => handlePageClick('admin')}
-          className={`flex flex-col items-center justify-center flex-1 h-full transition-colors ${currentPage === 'admin' ? 'text-primary' : 'text-muted-foreground'}`}>
-          <Settings size={20} />
-          <span className="text-[10px] mt-0.5">管理</span>
-        </button>
+        {(() => {
+          const quickTabs: Page[] = ['dashboard', 'goals', 'tasks', 'knowledge'];
+          const moreActive = ['projects', 'insight', 'admin', 'privacy'].includes(currentPage);
+          return (
+            <>
+              {quickTabs.map(page => {
+                const item = navItems.find(n => n.page === page);
+                if (!item) return null;
+                return (
+                  <button key={item.page} onClick={() => handlePageClick(item.page)}
+                    className={`flex flex-col items-center justify-center flex-1 h-full transition-colors ${currentPage === item.page ? 'text-primary' : 'text-muted-foreground'}`}>
+                    <div className="relative">
+                      {item.icon}
+                      {item.page === 'dashboard' && unreadCount > 0 && (
+                        <span className="absolute -top-1 -right-2 min-w-[14px] h-[14px] flex items-center justify-center text-[9px] font-bold text-white bg-destructive rounded-full px-0.5">
+                          {unreadCount > 9 ? '9+' : unreadCount}
+                        </span>
+                      )}
+                      {item.page === 'tasks' && overdueCount > 0 && (
+                        <span className="absolute -top-1 -right-2 min-w-[14px] h-[14px] flex items-center justify-center text-[9px] font-bold text-white bg-destructive rounded-full px-0.5">
+                          {overdueCount > 9 ? '9+' : overdueCount}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-[10px] mt-0.5">{item.label.slice(0, 2)}</span>
+                  </button>
+                );
+              })}
+              {/* Quick create FAB */}
+              <button onClick={() => { setQuickCreateType('task'); setQuickCreateOpen(true); }}
+                className="flex items-center justify-center w-10 h-10 rounded-full bg-primary text-white shadow-lg -mt-4" aria-label="快速创建">
+                <Plus size={20} />
+              </button>
+              {/* 更多：项目/报告/管理/隐私 + 主题/密度/安装 */}
+              <button onClick={() => setMoreSheetOpen(true)}
+                className={`flex flex-col items-center justify-center flex-1 h-full transition-colors ${moreActive ? 'text-primary' : 'text-muted-foreground'}`}>
+                <Menu size={20} />
+                <span className="text-[10px] mt-0.5">更多</span>
+              </button>
+              <button onClick={() => handlePageClick('insight')}
+                className={`flex flex-col items-center justify-center flex-1 h-full transition-colors ${currentPage === 'insight' ? 'text-primary' : 'text-muted-foreground'}`}>
+                <BarChart3 size={20} />
+                <span className="text-[10px] mt-0.5">报告</span>
+              </button>
+            </>
+          );
+        })()}
       </nav>
 
       {(showNotifications || showUserMenu || showMemberFilter) && <div className="fixed inset-0 z-40" onClick={closeAllDropdowns} />}
@@ -910,6 +957,16 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
       {/* Mobile long-press context menu */}
       {contextMenu && <MobileContextMenu x={contextMenu.x} y={contextMenu.y} items={contextMenuItems} onClose={() => setContextMenu(null)} onAction={handleContextAction} />}
       {showOnboarding && <OnboardingWizard onComplete={() => setShowOnboarding(false)} />}
+      <MobileMoreSheet
+        open={moreSheetOpen}
+        onClose={() => setMoreSheetOpen(false)}
+        currentPage={currentPage}
+        onNavigate={(page) => onPageChange(page as Page)}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        density={density}
+        onToggleDensity={toggleDensity}
+      />
       <PWAInstallPrompt />
       <OperationToast />
     </div>

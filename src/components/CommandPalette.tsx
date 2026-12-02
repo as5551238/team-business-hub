@@ -99,8 +99,8 @@ export function CommandPalette({ open, onClose, onNavigate, onPageChange, onNavi
   let flatIndex = 0;
 
   return (
-    <div className="fixed inset-0 z-[80] flex items-start justify-center pt-[15vh]" onClick={onClose}>
-      <div ref={containerRef} role="dialog" aria-modal="true" aria-label="命令面板" className="bg-card rounded-xl shadow-2xl border w-[520px] max-h-[60vh] overflow-hidden" onClick={e => e.stopPropagation()}>
+    <div className="fixed inset-0 z-[80] flex items-start justify-center pt-[6vh] md:pt-[15vh] bg-black/30 md:bg-transparent" onClick={onClose}>
+      <div ref={containerRef} role="dialog" aria-modal="true" aria-label="命令面板" className="bg-card rounded-xl shadow-2xl border w-[calc(100vw-2rem)] max-w-[520px] max-h-[70dvh] md:max-h-[60vh] overflow-hidden mx-0 md:mx-0" onClick={e => e.stopPropagation()}>
         <div className="flex items-center gap-2 px-4 py-3 border-b">
           <Command size={16} className="text-muted-foreground" />
           <input
@@ -114,7 +114,7 @@ export function CommandPalette({ open, onClose, onNavigate, onPageChange, onNavi
           />
           <kbd className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded border">ESC</kbd>
         </div>
-        <div className="max-h-[45vh] overflow-y-auto p-2" ref={listRef}>
+        <div className="max-h-[44dvh] md:max-h-[45vh] overflow-y-auto p-2" ref={listRef}>
           {Object.entries(grouped).map(([group, items]) => (
             <div key={group}>
               <div className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider px-3 pt-2 pb-1">{group}</div>
@@ -140,7 +140,7 @@ export function CommandPalette({ open, onClose, onNavigate, onPageChange, onNavi
           ))}
           {filtered.length === 0 && <p className="text-xs text-muted-foreground text-center py-4">无匹配命令</p>}
         </div>
-        <div className="border-t px-4 py-2 flex items-center gap-4 text-[10px] text-muted-foreground">
+        <div className="border-t px-4 py-2 hidden md:flex items-center gap-4 text-[10px] text-muted-foreground">
           <span className="flex items-center gap-1"><kbd className="bg-muted px-1 rounded">↑↓</kbd> 导航</span>
           <span className="flex items-center gap-1"><kbd className="bg-muted px-1 rounded">↵</kbd> 执行</span>
           <span className="flex items-center gap-1"><kbd className="bg-muted px-1 rounded">1-9</kbd> 快速选择</span>
