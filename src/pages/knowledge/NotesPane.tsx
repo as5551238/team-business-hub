@@ -464,7 +464,7 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
           ) : selectedNote ? (
             <>
               {/* ===== 笔记头部：原有操作 + AI/大纲/版本 ===== */}
-              <div className="flex flex-wrap items-center gap-2 p-3 border-b border-border flex-shrink-0">
+              <div className="flex items-center gap-2 p-3 border-b border-border flex-shrink-0 overflow-x-auto flex-nowrap md:flex-wrap md:overflow-visible [&>*]:shrink-0">
                 {/* 移动端返回按钮：点击清空选中，返回笔记列表 */}
                 <button className="sm:hidden p-1.5 rounded-lg hover:bg-muted text-muted-foreground flex-shrink-0" onClick={() => setSelectedNoteId(null)} title="返回笔记列表">
                   <ChevronRight size={16} className="rotate-180" />
@@ -566,7 +566,7 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-border/50 flex-shrink-0">
+              <div className="flex items-center gap-1.5 px-3 py-2 border-b border-border/50 flex-shrink-0 overflow-x-auto flex-nowrap md:flex-wrap md:overflow-visible [&>*]:shrink-0">
                 <Palette size={13} className="text-muted-foreground" />{NOTE_COLORS.map(c => <button key={c} className={cn('w-5.5 h-5.5 rounded-full border-2 transition-transform hover:scale-110', editingColor === c ? 'border-primary ring-2 ring-primary/30 scale-110' : 'border-gray-300')} style={{ backgroundColor: c }} onClick={() => { setEditingColor(c); updateNote(selectedNote.id, { color: c }); }} />)}<span className="mx-1 text-border">|</span>
                 <Tag size={12} className="text-muted-foreground flex-shrink-0" /><input className="text-xs border border-border rounded px-1.5 py-0.5 w-20 focus:outline-none focus:ring-1 focus:ring-primary/20" placeholder="分类" value={editingCategory} onChange={e => { setEditingCategory(e.target.value); handleNoteSave(); }} onBlur={handleNoteSave} />
               </div>

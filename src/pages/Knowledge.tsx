@@ -22,8 +22,9 @@ export default function KnowledgePage() {
   const [activeTab, setActiveTab] = useState<'entries' | 'notes'>('notes');
   return (
     <div className="h-full flex flex-col animate-fade-in">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-4 sm:px-6 pt-4 sm:pt-6 pb-4 flex-shrink-0">
-        <div>
+      {/* 页头：移动端压缩为单行（壳层顶部已显示"知识库"标题，此处不再重复），桌面端保留原标题+副标题 */}
+      <div className="flex items-center justify-between gap-3 px-4 sm:px-6 pt-2 pb-2 sm:pt-6 sm:pb-4 sm:flex-col sm:flex-row flex-shrink-0">
+        <div className="hidden sm:block">
           <h1 className="text-xl font-bold flex items-center gap-2"><BookOpen size={20} /> 知识库</h1>
           <EmptyState title="条目与笔记统一管理，可关联事项" compact />
         </div>
@@ -31,7 +32,7 @@ export default function KnowledgePage() {
           <ViewModeSwitch items={[{ value: 'entries', label: '条目', icon: BookOpen }, { value: 'notes', label: '笔记', icon: StickyNote }]} value={activeTab} onChange={v => setActiveTab(v as 'entries' | 'notes')} />
         </div>
       </div>
-      <div className="flex-1 min-h-0 px-4 sm:px-6 pb-6">
+      <div className="flex-1 min-h-0 px-3 sm:px-6 pb-3 sm:pb-6">
         <div className="bg-card rounded-xl border border-border shadow-sm h-full flex flex-col">
           {activeTab === 'entries' ? <EntriesView /> : <NotesPane />}
         </div>
