@@ -10,7 +10,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { Download, X, Smartphone, Share, PlusCircle } from 'lucide-react';
 import {
   initPWAInstallCapture, promptInstall, markInstallDismissed, clearInstallDismissed,
-  getInstallGuide, getPWAInstallState, hasDeferredPrompt,
+  getInstallGuide, getPWAInstallState, hasDeferredPrompt, trackInstallFunnel,
   type InstallPlatform,
 } from '@/lib/pwaInstall';
 
@@ -38,12 +38,16 @@ export function PWAInstallPrompt() {
 
     const delay = setTimeout(() => setCanDirectInstall(hasDeferredPrompt()), 800);
     // 自动横幅：Android（事件已捕获）直接弹；iOS/鸿蒙/微信 弹引导型横幅
-    const showTimer = setTimeout(() => setShowBanner(true), 1500);
+    const showTimer = setTimeout(() => {
+      setShowBanner(true);
+      trackInstallFunnel('banner_exposure', { canDirectInstall: hasDeferredPrompt() });
+    }, 1500);
     return () => { clearTimeout(delay); clearTimeout(showTimer); };
   }, []);
 
   const handleInstall = useCallback(async () => {
     setInstalling(true);
+    trackInstallFunnel('banner_click', { canDirectInstall });
     const outcome = await promptInstall();
     setInstalling(false);
     if (outcome === 'accepted') {
@@ -51,12 +55,14 @@ export function PWAInstallPrompt() {
     } else if (outcome === 'unsupported') {
       // 无法直接调起（iOS/微信/事件已过期）→ 展示分步引导
       setShowGuide(true);
+      trackInstallFunnel('guide_view', { outcome });
     }
-  }, []);
+  }, [canDirectInstall]);
 
   const handleDismiss = useCallback(() => {
     setShowBanner(false);
     setShowGuide(false);
+    trackInstallFunnel('banner_dismiss');
     markInstallDismissed();
     setInCooldown(true);
   }, []);
@@ -140,7 +146,7 @@ export function PWAInstallPrompt() {
               </button>
             ) : (
               <button
-                onClick={() => setShowGuide(true)}
+                onClick={() => { trackInstallFunnel('guide_view'); setShowGuide(true); }}
                 className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
               >
                 <PlusCircle size={12} /> 查看安装步骤

@@ -1,9 +1,9 @@
-import { useState, useMemo, useCallback, useRef, useEffect, Suspense, useTransition } from 'react';
+import { useState, useMemo, useCallback, useRef, useEffect, Suspense, useTransition, useSyncExternalStore } from 'react';
 import { useStore } from '@/store/useStore';
 import { useTags, useViewingMember, usePermissions } from '@/store/hooks';
 import { ItemDetailPanel } from '@/components/ItemDetailPanel';
 import type { Project, ProjectStatus, TaskPriority, Comment } from '@/types';
-import { Plus, FolderKanban, Search, Check, Users, Trash2, X, Filter, ChevronDown } from 'lucide-react';
+import { Plus, FolderKanban, Search, Check, Users, Trash2, X, Filter, ChevronDown, MonitorSmartphone } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { AiActionButton } from '@/components/AiActionButton';
 import { AIItemFlow } from '@/components/AIItemFlow';
@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils';
 import ViewModeSwitch from '@/components/ViewModeSwitch';
 import { viewRegistry } from '@/lib/viewRegistry';
 import '@/pages/projects/projectViewRegistry';
+import { PROJECTS_VIEW_NS } from '@/pages/projects/projectViewRegistry';
 import { statusOptions, priorityOptions, bpOptions, timeOptions, priorityFromBp } from './projects/constants';
 import type { ViewMode, BatchProps } from './projects/constants';
 
@@ -32,6 +33,14 @@ export default function Projects() {
   const [showAIFlow, setShowAIFlow] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [viewMode, setViewMode] = useState<ViewMode>('detail');
+  // 移动端视图降级（与任务中心同模式）：全量宽表桌面优化，移动端保留详细/清单
+  const isMobile = useSyncExternalStore(
+    useCallback(cb => { const mql = window.matchMedia('(max-width: 767px)'); mql.addEventListener('change', cb); return () => mql.removeEventListener('change', cb); }, []),
+    () => window.innerWidth < 768,
+    () => false,
+  );
+  const MOBILE_SUPPORTED_VIEWS: ViewMode[] = ['detail', 'list'];
+  const mobileViewFallback = isMobile && !MOBILE_SUPPORTED_VIEWS.includes(viewMode);
   const [selectedStatuses, setSelectedStatuses] = useState<Set<string>>(new Set());
   const [selectedPriorities, setSelectedPriorities] = useState<Set<string>>(new Set());
   const [selectedLevels, setSelectedLevels] = useState<Set<string>>(new Set());
@@ -194,7 +203,7 @@ export default function Projects() {
         </div>
       </div>
 
-      <ViewModeSwitch items={viewRegistry.getAll().map(v => ({ value: v.id, label: v.label, icon: v.icon }))} value={viewMode} onChange={v => startViewTransition(() => setViewMode(v as ViewMode))} />
+      <ViewModeSwitch items={viewRegistry.getAll(PROJECTS_VIEW_NS).filter(v => !isMobile || MOBILE_SUPPORTED_VIEWS.includes(v.id as ViewMode)).map(v => ({ value: v.id, label: v.label, icon: v.icon }))} value={mobileViewFallback ? 'list' : viewMode} onChange={v => startViewTransition(() => setViewMode(v as ViewMode))} />
 
         <div className={cn('bg-card rounded-xl border p-2.5 md:p-3 flex items-center gap-2 flex-wrap transition-opacity', viewPending && 'opacity-50')}>
         <Filter size={14} className="text-muted-foreground flex-shrink-0" />
@@ -218,8 +227,16 @@ export default function Projects() {
         <span className="text-xs text-muted-foreground ml-auto">{filteredProjects.length} 条</span>
       </div>
 
+      {mobileViewFallback && (
+        <div className="flex items-center gap-1.5 text-xs text-muted-foreground bg-muted/40 border border-border rounded-lg px-3 py-2">
+          <MonitorSmartphone size={13} className="shrink-0" />
+          <span>「{viewRegistry.get(viewMode, PROJECTS_VIEW_NS)?.label}」视图为桌面优化，移动端临时以清单呈现（桌面偏好已保留）</span>
+        </div>
+      )}
+
       {(() => {
-        const viewDef = viewRegistry.get(viewMode);
+        const effectiveMode: ViewMode = mobileViewFallback ? 'list' : viewMode;
+        const viewDef = viewRegistry.get(effectiveMode, PROJECTS_VIEW_NS);
         if (!viewDef) return null;
         const ViewComponent = viewDef.component;
         const viewProps: Record<string, any> = {

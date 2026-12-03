@@ -47,6 +47,9 @@ export default defineConfig({
           // App.tsx 启动时解析 ?title=&text= 并自动存为笔记草稿
           action: './',
           method: 'GET',
+          // 显式声明 enctype：Chrome 对 GET share_target 缺省 enctype 仍会抛
+          // "Enctype should be set to..." 建议级警告（跨部署持续复现），声明后静默
+          enctype: 'application/x-www-form-urlencoded',
           params: { title: 'title', text: 'text', url: 'url' },
         },
       },

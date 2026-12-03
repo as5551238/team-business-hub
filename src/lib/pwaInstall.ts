@@ -44,7 +44,44 @@ export function initPWAInstallCapture(): void {
     installedAtLeastOnce = true;
     deferredPrompt = null;
     try { localStorage.removeItem(DISMISS_KEY); } catch {}
+    trackInstallFunnel('install_complete');
   });
+}
+
+// --- 安装转化漏斗（localStorage 环形缓冲，零网络噪音） ---
+// 阶段：banner_exposure → banner_click / banner_dismiss → guide_view / more_sheet_click → install_complete
+// 设计说明：behavior_events 走匿名 RLS 写入会 401（既有噪音），故漏斗本地留存：
+// 安装是设备级事实 + 转化分析可离线完成；环形 100 条防溢出。
+const FUNNEL_KEY = 'tbh-install-funnel';
+const FUNNEL_MAX = 100;
+
+export type InstallFunnelStage =
+  | 'banner_exposure' | 'banner_click' | 'banner_dismiss'
+  | 'guide_view' | 'more_sheet_click' | 'install_complete';
+
+export interface InstallFunnelEvent {
+  stage: InstallFunnelStage;
+  ts: number;
+  platform: InstallPlatform;
+  extra?: Record<string, unknown>;
+}
+
+export function trackInstallFunnel(stage: InstallFunnelStage, extra: Record<string, unknown> = {}): void {
+  try {
+    const events: InstallFunnelEvent[] = JSON.parse(localStorage.getItem(FUNNEL_KEY) || '[]');
+    events.push({ stage, ts: Date.now(), platform: detectInstallPlatform(), extra });
+    localStorage.setItem(FUNNEL_KEY, JSON.stringify(events.slice(-FUNNEL_MAX)));
+  } catch { /* 存储满/禁用时静默放弃，不影响主流程 */ }
+}
+
+export function getInstallFunnel(): InstallFunnelEvent[] {
+  try {
+    return JSON.parse(localStorage.getItem(FUNNEL_KEY) || '[]');
+  } catch { return []; }
+}
+
+export function clearInstallFunnel(): void {
+  try { localStorage.removeItem(FUNNEL_KEY); } catch {}
 }
 
 export function isStandaloneMode(): boolean {

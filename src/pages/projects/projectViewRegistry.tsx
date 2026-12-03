@@ -35,6 +35,9 @@ const ProjectDetailView: React.FC<any> = (props) => {
   );
 };
 
+/** 项目中心视图命名空间 — 与任务中心隔离，防 id 冲突覆盖 */
+export const PROJECTS_VIEW_NS = 'projects';
+
 export function registerProjectViews() {
   viewRegistry.register([
     { id: 'detail', label: '详细', icon: LayoutGrid, component: ProjectDetailView, order: 0 },
@@ -43,7 +46,7 @@ export function registerProjectViews() {
     { id: 'kanban', label: '看板', icon: LayoutGrid, component: ProjectKanbanView, order: 3 },
     { id: 'matrix', label: '四象限', icon: TrendingUp, component: ProjectMatrixView, order: 4 },
     { id: 'timeline', label: '时间线', icon: Clock, component: ProjectTimelineView, order: 5 },
-  ]);
+  ], PROJECTS_VIEW_NS);
 }
 
 registerProjectViews();

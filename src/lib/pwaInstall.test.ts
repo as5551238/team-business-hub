@@ -8,9 +8,11 @@ import {
   detectInstallPlatform, isStandaloneMode, initPWAInstallCapture,
   markInstallDismissed, clearInstallDismissed, isInCooldown, cooldownRemainingMs,
   getInstallGuide, promptInstall, hasDeferredPrompt, getPWAInstallState,
+  trackInstallFunnel, getInstallFunnel, clearInstallFunnel,
 } from './pwaInstall';
 
 const DISMISS_KEY = 'tbh-pwa-install-dismissed-at';
+const FUNNEL_KEY = 'tbh-install-funnel';
 
 function setUA(ua: string) {
   Object.defineProperty(window.navigator, 'userAgent', { value: ua, configurable: true });
@@ -159,5 +161,54 @@ describe('pwaInstall — getPWAInstallState 汇总', () => {
     const s = getPWAInstallState();
     expect(s.platform).toBeTruthy();
     expect(s.canAutoPrompt).toBe(false);
+  });
+});
+
+describe('pwaInstall — 安装转化漏斗埋点', () => {
+  beforeEach(() => { localStorage.clear(); });
+
+  it('记录漏斗事件并携带平台与时间戳', () => {
+    trackInstallFunnel('banner_exposure', { canDirectInstall: false });
+    const events = getInstallFunnel();
+    expect(events).toHaveLength(1);
+    expect(events[0].stage).toBe('banner_exposure');
+    expect(events[0].ts).toBeGreaterThan(0);
+    expect(events[0].platform).toBeTruthy(); // 与 detectInstallPlatform 同源
+    expect((events[0].extra as any)?.canDirectInstall).toBe(false);
+  });
+
+  it('完整漏斗链路：曝光→点击→完成 顺序写入', () => {
+    trackInstallFunnel('banner_exposure');
+    trackInstallFunnel('banner_click');
+    trackInstallFunnel('install_complete');
+    const events = getInstallFunnel();
+    expect(events.map(e => e.stage)).toEqual(['banner_exposure', 'banner_click', 'install_complete']);
+    expect(events[2].ts).toBeGreaterThanOrEqual(events[1].ts);
+  });
+
+  it('环形缓冲：超 100 条仅保留最新 100 条', () => {
+    for (let i = 0; i < 130; i++) trackInstallFunnel('banner_exposure');
+    const events = getInstallFunnel();
+    expect(events).toHaveLength(100);
+  });
+
+  it('clearInstallFunnel 清空漏斗', () => {
+    trackInstallFunnel('banner_exposure');
+    clearInstallFunnel();
+    expect(getInstallFunnel()).toEqual([]);
+  });
+
+  it('存储异常时静默不抛错', () => {
+    const spy = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('quota'); });
+    expect(() => trackInstallFunnel('banner_click')).not.toThrow();
+    expect(() => getInstallFunnel()).not.toThrow();
+    spy.mockRestore();
+  });
+
+  it('appinstalled 事件自动写入 install_complete 埋点', () => {
+    initPWAInstallCapture();
+    window.dispatchEvent(new Event('appinstalled'));
+    const events = getInstallFunnel();
+    expect(events.some(e => e.stage === 'install_complete')).toBe(true);
   });
 });

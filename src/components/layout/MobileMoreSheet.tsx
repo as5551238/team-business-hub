@@ -8,7 +8,7 @@ import {
   FolderKanban, BarChart3, Settings as SettingsIcon, ShieldCheck,
   X, Moon, Sun, Monitor, Minus, Maximize2, Download, Check, Smartphone,
 } from 'lucide-react';
-import { promptInstall, getInstallGuide, isStandaloneMode, detectInstallPlatform, type InstallPlatform } from '@/lib/pwaInstall';
+import { promptInstall, getInstallGuide, isStandaloneMode, detectInstallPlatform, trackInstallFunnel, type InstallPlatform } from '@/lib/pwaInstall';
 
 export interface MobileMoreSheetProps {
   open: boolean;
@@ -51,6 +51,7 @@ export function MobileMoreSheet({ open, onClose, currentPage, onNavigate, theme,
 
   const handleInstall = async () => {
     setInstalling(true);
+    trackInstallFunnel('more_sheet_click', { platform });
     const outcome = await promptInstall();
     setInstalling(false);
     if (outcome === 'accepted' || outcome === 'standalone') setInstalled(true);

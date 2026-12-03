@@ -18,6 +18,9 @@ const TaskTimelineView = React.lazy(() =>
   import('@/pages/tasks/TasksTimeline').then(m => ({ default: m.TaskTimelineView }))
 );
 
+/** 任务中心视图命名空间 — 与项目中心隔离，防 id 冲突覆盖 */
+export const TASKS_VIEW_NS = 'tasks';
+
 export function registerTaskViews() {
   viewRegistry.register([
     { id: 'board', label: '看板', icon: LayoutGrid, component: TaskBoardView, order: 0 },
@@ -25,7 +28,7 @@ export function registerTaskViews() {
     { id: 'table', label: '全量', icon: Table, component: TaskTableView, order: 2 },
     { id: 'matrix', label: '四象限', icon: TrendingUp, component: TaskMatrixView, order: 3 },
     { id: 'timeline', label: '时间线', icon: Clock, component: TaskTimelineView, order: 4 },
-  ]);
+  ], TASKS_VIEW_NS);
 }
 
 registerTaskViews();

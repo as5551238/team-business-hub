@@ -1,16 +1,17 @@
-import React, { useState, useMemo, useRef, useCallback, useEffect, Suspense, useTransition } from 'react';
+import React, { useState, useMemo, useRef, useCallback, useEffect, Suspense, useTransition, useSyncExternalStore } from 'react';
 import { useStore } from '@/store/useStore';
 import { useTags, useViewingMember, useMemberLookup, useItemLookupMaps, usePermissions } from '@/store/hooks';
 import { ItemDetailPanel } from '@/components/ItemDetailPanel';
 import type { Task, TaskStatus, TaskPriority, Comment } from '@/types';
 import { cn } from '@/lib/utils';
-import { Plus, Search, ChevronDown, ChevronRight, Calendar, X, Clock, AlertCircle, CheckCircle2, Circle, FileText, Copy, MessageSquare, Trash2, Check, Filter, Sparkles, Users } from 'lucide-react';
+import { Plus, Search, ChevronDown, ChevronRight, Calendar, X, Clock, AlertCircle, CheckCircle2, Circle, FileText, Copy, MessageSquare, Trash2, Check, Filter, Sparkles, Users, MonitorSmartphone } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useCollabPresence, useCollabBroadcast } from '@/lib/collab';
 import { MultiSelectFilter } from '@/components/MultiSelectFilter';
 import { AIMatchPanel } from '@/components/AIMatchPanel';
 import { viewRegistry } from '@/lib/viewRegistry';
 import '@/pages/tasks/taskViewRegistry';
+import { TASKS_VIEW_NS } from '@/pages/tasks/taskViewRegistry';
 import { useDeferredSearch } from '@/hooks/useDeferredSearch';
 import {
   STATUS_CONFIG, TIME_OPTIONS,
@@ -28,6 +29,15 @@ export default function Tasks() {
   const currentUser = state.currentUser;
   const VIEW_MODE_LS_KEY = 'tbh-tasks-view-mode';
   const [viewMode, setViewMode] = useState<ViewMode>(() => { try { return (localStorage.getItem(VIEW_MODE_LS_KEY) || 'board') as ViewMode; } catch { return 'board'; } });
+  // 移动端视图降级（P1，对标共识③）：全量/四象限/时间线为桌面宽表格视图，
+  // 移动端仅保留看板/清单；桌面偏好持久化不被动改，临时以清单呈现并提示
+  const isMobile = useSyncExternalStore(
+    useCallback(cb => { const mql = window.matchMedia('(max-width: 767px)'); mql.addEventListener('change', cb); return () => mql.removeEventListener('change', cb); }, []),
+    () => window.innerWidth < 768,
+    () => false,
+  );
+  const MOBILE_SUPPORTED_VIEWS: ViewMode[] = ['board', 'list'];
+  const mobileViewFallback = isMobile && !MOBILE_SUPPORTED_VIEWS.includes(viewMode);
   useEffect(() => { try { localStorage.setItem(VIEW_MODE_LS_KEY, viewMode); } catch {} }, [viewMode]);
   const [selectedStatuses, setSelectedStatuses] = useState<Set<string>>(new Set());
   const [selectedPriorities, setSelectedPriorities] = useState<Set<string>>(new Set());
@@ -276,9 +286,9 @@ export default function Tasks() {
           </div>
 
           <div className={cn('flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1 transition-opacity', viewPending && 'opacity-50')}>
-            {viewRegistry.getAll().map(v => {
+            {viewRegistry.getAll(TASKS_VIEW_NS).filter(v => !isMobile || MOBILE_SUPPORTED_VIEWS.includes(v.id as ViewMode)).map(v => {
               const Icon = v.icon;
-              return <button key={v.id} className={cn('px-3 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap flex-shrink-0 flex items-center gap-1.5', viewMode === v.id ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80 text-muted-foreground')} onClick={() => startViewTransition(() => setViewMode(v.id as ViewMode))}>{Icon && <Icon size={14} />}{v.label}</button>;
+              return <button key={v.id} className={cn('px-3 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap flex-shrink-0 flex items-center gap-1.5', (mobileViewFallback ? 'list' : viewMode) === v.id ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80 text-muted-foreground')} onClick={() => startViewTransition(() => setViewMode(v.id as ViewMode))}>{Icon && <Icon size={14} />}{v.label}</button>;
             })}
           </div>
 
@@ -307,8 +317,17 @@ export default function Tasks() {
             <span className="text-xs text-muted-foreground ml-auto">{filteredTasks.length} 条</span>
           </div>
 
+          {mobileViewFallback && (
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground bg-muted/40 border border-border rounded-lg px-3 py-2">
+              <MonitorSmartphone size={13} className="shrink-0" />
+              <span>「{viewRegistry.get(viewMode, TASKS_VIEW_NS)?.label}」视图为桌面优化，移动端临时以清单呈现（桌面偏好已保留）</span>
+            </div>
+          )}
+
           {(() => {
-            const viewDef = viewRegistry.get(viewMode);
+            // 移动端降级：非看板/清单视图临时以清单渲染
+            const effectiveMode: ViewMode = mobileViewFallback ? 'list' : viewMode;
+            const viewDef = viewRegistry.get(effectiveMode, TASKS_VIEW_NS);
             if (!viewDef) return null;
             const ViewComponent = viewDef.component;
             const commonProps: Record<string, any> = {
