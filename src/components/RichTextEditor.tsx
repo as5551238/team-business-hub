@@ -309,8 +309,8 @@ export default function RichTextEditor({ initialContent, onChange, placeholder, 
         </div>
       )}
 
-      {/* Toolbar */}
-      <div className="flex flex-wrap items-center gap-0.5 px-3 py-2 border-b border-border/50 flex-shrink-0 bg-muted/20">
+      {/* Toolbar — 移动端单行横向滚动（21 个按钮在窄屏换行会占 110px+），桌面端换行 */}
+      <div className="flex items-center gap-0.5 px-3 py-2 border-b border-border/50 flex-shrink-0 bg-muted/20 overflow-x-auto flex-nowrap md:flex-wrap md:overflow-visible [&>*]:shrink-0">
         <ToolbarButton onClick={() => editor.chain().focus().toggleBold().run()} isActive={editor.isActive('bold')} title="加粗">
           <Bold size={15} />
         </ToolbarButton>

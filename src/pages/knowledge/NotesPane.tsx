@@ -416,8 +416,8 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
         .note-folded-view .tiptap hr { display: none; }
         .note-folded-view .tiptap h1, .note-folded-view .tiptap h2, .note-folded-view .tiptap h3 { margin: 0.35rem 0; }
       `}</style>
-      {/* ===== 顶部工具行 ===== */}
-      <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-border flex-shrink-0">
+      {/* ===== 顶部工具行（列表搜索/筛选）——移动端打开笔记后列表已隐藏，此行同步隐藏，把竖向空间还给正文 ===== */}
+      <div className={`${selectedNoteId ? 'hidden sm:flex' : 'flex'} flex-wrap items-center gap-2 px-4 py-3 border-b border-border flex-shrink-0`}>
         <div className="relative flex-1 min-w-[150px] max-w-xs">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input className="w-full pl-8 pr-3 py-1.5 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20" placeholder="搜索笔记（标题+正文）..." title="已优化中文分词与HTML误命中过滤" value={noteSearch} onChange={e => setNoteSearch(e.target.value)} />
@@ -530,7 +530,7 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
                 const marks = markTagsOf(selectedNote.tags);
                 if (marks.length === 0) return null;
                 return (
-                  <div className="flex items-center gap-2 px-3 py-1.5 border-b border-border/40 bg-muted/20 text-[11px] text-muted-foreground flex-shrink-0">
+                  <div className="hidden md:flex items-center gap-2 px-3 py-1.5 border-b border-border/40 bg-muted/20 text-[11px] text-muted-foreground flex-shrink-0">
                     <span>本笔记标记：</span>
                     {marks.map(m => <span key={m} className="px-1.5 py-0.5 rounded" style={{ background: m === '重要' ? '#fee2e2' : m === '问题' ? '#ffedd5' : '#d1fae5' }}>{m}</span>)}
                     <span className="ml-auto opacity-70">用工具栏「重要/问题/待办」标记，自动同步筛选</span>
