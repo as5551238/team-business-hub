@@ -64,7 +64,11 @@ export function MobileAssistant({ onOpenDetail, onNavigate }: Props) {
     try { return generateWeeklyReportLocal(state).goalProgress.slice(0, 6); } catch { return []; }
   }, [state]);
 
-  const qualityTemplates = useMemo(() => PRESET_NOTE_TEMPLATES.filter(t => t.category === '质量'), []);
+  // 三个预置质量模板（category 分别为 审核/会议/质量，按 ID 取更稳妥）
+  const qualityTemplates = useMemo(() => {
+    const ids = ['tpl-audit', 'tpl-supplier-meeting', 'tpl-8d'];
+    return ids.map(id => PRESET_NOTE_TEMPLATES.find(t => t.id === id)).filter((t): t is NoteTemplate => !!t);
+  }, []);
 
   const createFromTemplate = useCallback((tpl: NoteTemplate) => {
     dispatch({
