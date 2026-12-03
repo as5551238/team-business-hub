@@ -1,7 +1,25 @@
 import { describe, it, expect } from 'vitest';
 import {
-  isMobileViewport, isSubPage, pageToTab, pageForDetailType, SHELL_TABS, TAB_LABELS, SUB_PAGE_LABELS, LANDSCAPE_PHONE_QUERY,
+  isMobileViewport, isSubPage, pageToTab, pageForDetailType, SHELL_TABS, TAB_LABELS, SUB_PAGE_LABELS, LANDSCAPE_PHONE_QUERY, SHELL_SUBPAGE_CONTRACT,
 } from './mobileNav';
+
+describe('子页面容器契约（回归守护：笔记正文 39px 事故）', () => {
+  it('main 是有确定高度的 flex 列且自身不滚动', () => {
+    expect(SHELL_SUBPAGE_CONTRACT.main).toContain('flex-1');
+    expect(SHELL_SUBPAGE_CONTRACT.main).toContain('min-h-0');
+    expect(SHELL_SUBPAGE_CONTRACT.main).toContain('flex-col');
+    expect(SHELL_SUBPAGE_CONTRACT.main).not.toContain('overflow-y-auto');
+  });
+  it('滚动兜底层提供 overflow-y-auto，且不含横向内边距', () => {
+    expect(SHELL_SUBPAGE_CONTRACT.scrollWrap).toContain('overflow-y-auto');
+    expect(SHELL_SUBPAGE_CONTRACT.scrollWrap).not.toMatch(/\bpx-\d/);
+    expect(SHELL_SUBPAGE_CONTRACT.scrollWrap).not.toMatch(/\bp[xy]\b/);
+  });
+  it('min-h-full 包裹层存在，使页面 h-full 可解析', () => {
+    expect(SHELL_SUBPAGE_CONTRACT.minFullWrap).toContain('min-h-full');
+    expect(SHELL_SUBPAGE_CONTRACT.minFullWrap).toContain('flex-col');
+  });
+});
 
 describe('mobileNav', () => {
   it('底部导航恰好 5 个触控位（4 Tab + FAB），Tab 定义为 4 个', () => {

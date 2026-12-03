@@ -72,3 +72,20 @@ export const SUB_PAGE_LABELS: Record<string, string> = {
   privacy: '隐私与设置',
   settings: '设置',
 };
+
+/**
+ * 子页面容器契约 —— 移动壳层承载桌面页面（Tasks / Knowledge / Admin…）时必须满足的结构。
+ * 页面根节点普遍是 `h-full flex flex-col` + 内部 `flex-1 min-h-0` + 内部滚动，
+ * 这条高度链依赖父容器提供：① 有确定高度的 flex 列 ② 滚动兜底 ③ min-h-full 包裹 ④ 不加额外横向内边距。
+ *
+ * 2026-12-03 教训：壳层曾用 block + px-4 承载子页面，导致笔记正文滚动窗口只剩 39px。
+ * 修改这三组 class 前请对照 docs/mobile-personal-assistant-design.md §3，并运行 mobileNav.test.ts。
+ */
+export const SHELL_SUBPAGE_CONTRACT = {
+  /** main：有确定高度的 flex 列（flex-1 min-h-0），自身不滚动 */
+  main: 'shell-scroll flex-1 min-h-0 flex flex-col',
+  /** 滚动兜底层：页面内容超出时在此滚动 */
+  scrollWrap: 'flex-1 min-h-0 flex flex-col overflow-y-auto overscroll-contain',
+  /** min-h-full 包裹：使页面的 h-full 有解析基准（与 LayoutInner 一致） */
+  minFullWrap: 'min-h-full flex flex-col',
+} as const;

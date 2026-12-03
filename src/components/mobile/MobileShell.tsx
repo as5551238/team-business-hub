@@ -9,7 +9,7 @@ import { useState, useSyncExternalStore, useCallback, lazy, Suspense, Component,
 import { useStore } from '@/store/useStore';
 import { QuickCreateModal } from '@/components/QuickCreateModal';
 import { PWAInstallPrompt } from '@/components/PWAInstallPrompt';
-import { isSubPage, pageToTab, pageForDetailType, TAB_LABELS, SUB_PAGE_LABELS, MOBILE_BREAKPOINT, LANDSCAPE_PHONE_QUERY, isMobileViewport, type ShellTab } from '@/lib/mobileNav';
+import { isSubPage, pageToTab, pageForDetailType, TAB_LABELS, SUB_PAGE_LABELS, MOBILE_BREAKPOINT, LANDSCAPE_PHONE_QUERY, isMobileViewport, SHELL_SUBPAGE_CONTRACT, type ShellTab } from '@/lib/mobileNav';
 import { Sun, CheckSquare, Sparkles, User, Plus, Bell, ChevronLeft, X, RefreshCw } from 'lucide-react';
 
 interface MobileShellProps {
@@ -141,10 +141,10 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
        * 使页面的 h-full / flex-1 min-h-0 / 内部滚动 高度链正确解析。
        * 壳层自身的 Tab（今日/助手/我的）是普通流式内容，用带内边距的滚动包裹层。
        */}
-      <main id="main-content" className="shell-scroll flex-1 min-h-0 flex flex-col" tabIndex={-1}>
+      <main id="main-content" className={SHELL_SUBPAGE_CONTRACT.main} tabIndex={-1}>
         {isTasks || subPage ? (
-          <div className="flex-1 min-h-0 flex flex-col overflow-y-auto overscroll-contain">
-            <div className="min-h-full flex flex-col">{children}</div>
+          <div className={SHELL_SUBPAGE_CONTRACT.scrollWrap}>
+            <div className={SHELL_SUBPAGE_CONTRACT.minFullWrap}>{children}</div>
           </div>
         ) : (
           <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3">

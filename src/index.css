@@ -258,3 +258,11 @@
   -webkit-user-select: none;
   user-select: none;
 }
+/* 移动端工具栏触控目标：单行横向滚动条内的按钮至少 36px（原为 27–28px，低于触控下限）。
+   仅作用于壳层内的滚动工具栏，桌面端不受影响。 */
+@media (max-width: 767px) {
+  .shell-viewport .overflow-x-auto.flex-nowrap > button {
+    min-height: 36px;
+    min-width: 36px;
+  }
+}

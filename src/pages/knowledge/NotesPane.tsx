@@ -567,7 +567,7 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
               )}
 
               <div className="flex items-center gap-1.5 px-3 py-2 border-b border-border/50 flex-shrink-0 overflow-x-auto flex-nowrap md:flex-wrap md:overflow-visible [&>*]:shrink-0">
-                <Palette size={13} className="text-muted-foreground" />{NOTE_COLORS.map(c => <button key={c} className={cn('w-5.5 h-5.5 rounded-full border-2 transition-transform hover:scale-110', editingColor === c ? 'border-primary ring-2 ring-primary/30 scale-110' : 'border-gray-300')} style={{ backgroundColor: c }} onClick={() => { setEditingColor(c); updateNote(selectedNote.id, { color: c }); }} />)}<span className="mx-1 text-border">|</span>
+                <Palette size={13} className="text-muted-foreground" />{NOTE_COLORS.map(c => <button key={c} aria-label={`笔记颜色 ${c}`} className={cn('w-5 h-5 shrink-0 rounded-full border-2 transition-transform hover:scale-110', editingColor === c ? 'border-primary ring-2 ring-primary/30 scale-110' : 'border-gray-300')} style={{ backgroundColor: c }} onClick={() => { setEditingColor(c); updateNote(selectedNote.id, { color: c }); }} />)}<span className="mx-1 text-border">|</span>
                 <Tag size={12} className="text-muted-foreground flex-shrink-0" /><input className="text-xs border border-border rounded px-1.5 py-0.5 w-20 focus:outline-none focus:ring-1 focus:ring-primary/20" placeholder="分类" value={editingCategory} onChange={e => { setEditingCategory(e.target.value); handleNoteSave(); }} onBlur={handleNoteSave} />
               </div>
               {showPreview ? (
