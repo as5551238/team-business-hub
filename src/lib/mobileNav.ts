@@ -17,9 +17,22 @@ export const SUB_PAGES: readonly string[] = ['goals', 'projects', 'knowledge', '
 /** 与 Tailwind md 断点一致：低于 768 走移动壳层 */
 export const MOBILE_BREAKPOINT = 768;
 
-export function isMobileViewport(width: number): boolean {
-  return width < MOBILE_BREAKPOINT;
+/** 横屏手机判定：触控设备 + 视口高度低于此值（iPhone 横屏约 390–430，iPad 横屏 ≥768 不会命中） */
+export const LANDSCAPE_PHONE_MAX_HEIGHT = 500;
+
+/**
+ * 是否应使用移动壳层。
+ * - 竖屏：宽度 < 768
+ * - 横屏：触控设备（pointer: coarse）且高度 < 500 —— 手机横屏宽度可达 932px，
+ *   若只按宽度判断会退回桌面布局，导致所有移动端优化在横屏下失效。
+ */
+export function isMobileViewport(width: number, coarsePointer = false, height = Number.POSITIVE_INFINITY): boolean {
+  if (width < MOBILE_BREAKPOINT) return true;
+  return coarsePointer && height < LANDSCAPE_PHONE_MAX_HEIGHT;
 }
+
+/** 横屏手机媒体查询（与 isMobileViewport 的横屏分支保持一致） */
+export const LANDSCAPE_PHONE_QUERY = `(pointer: coarse) and (max-height: ${LANDSCAPE_PHONE_MAX_HEIGHT - 1}px)`;
 
 export function isSubPage(page: string): boolean {
   return SUB_PAGES.includes(page);

@@ -236,3 +236,25 @@
     transform: none !important;
   }
 }
+
+/* ===== 移动壳层跨端兼容 =====
+ * 1) 壳层高度：先写 100vh 作为回退，再写 100dvh 覆盖。
+ *    华为浏览器内核为 Chromium 99（UA: Chrome/99.0.4844.88），不支持 dvh（Chromium 108+），
+ *    若只写 h-dvh 会导致壳层无高度、底部导航不再固定。
+ *    注意不能同时写 Tailwind 的 h-dvh + h-screen：构建 CSS 中 h-screen 排在后面会覆盖 dvh。
+ * 2) iOS 惯性滚动：-webkit-overflow-scrolling 在旧版 WebKit 上启用原生惯性。
+ */
+.shell-viewport {
+  height: 100vh;
+  height: 100dvh;
+}
+.shell-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+/* 触摸设备上禁止长按选中/放大镜/呼出菜单，避免干扰滑动与点击 */
+.shell-no-callout {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}

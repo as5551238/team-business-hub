@@ -61,7 +61,7 @@ export function SwipeRow({ leading, children, onClick, onSnooze, snoozeLabel = '
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        className={`relative flex items-start gap-3 p-3 rounded-xl border bg-card active:bg-muted transition-transform ${TONE[tone]}`}
+        className={`shell-no-callout relative flex items-start gap-3 p-3 rounded-xl border bg-card active:bg-muted transition-transform ${TONE[tone]}`}
         style={{ transform: drag ? `translateX(${drag}px)` : undefined, transitionProperty: drag ? 'none' : undefined, touchAction: 'pan-y' }}
       >
         <span className="mt-0.5 shrink-0">{leading}</span>

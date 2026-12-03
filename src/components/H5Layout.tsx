@@ -76,7 +76,7 @@ export function H5Layout({ children }: H5LayoutProps) {
   ];
 
   return (
-    <div className="h-dvh h-screen flex flex-col bg-background">
+    <div className="shell-viewport flex flex-col bg-background">
       {/* Header */}
       <div className="flex-shrink-0 px-4 pt-3 pb-2 border-b border-border safe-area-top">
         <div className="flex items-center justify-between">

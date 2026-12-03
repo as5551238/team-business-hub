@@ -9,7 +9,7 @@ import { useState, useSyncExternalStore, useCallback, lazy, Suspense, Component,
 import { useStore } from '@/store/useStore';
 import { QuickCreateModal } from '@/components/QuickCreateModal';
 import { PWAInstallPrompt } from '@/components/PWAInstallPrompt';
-import { isSubPage, pageToTab, pageForDetailType, TAB_LABELS, SUB_PAGE_LABELS, MOBILE_BREAKPOINT, type ShellTab } from '@/lib/mobileNav';
+import { isSubPage, pageToTab, pageForDetailType, TAB_LABELS, SUB_PAGE_LABELS, MOBILE_BREAKPOINT, LANDSCAPE_PHONE_QUERY, isMobileViewport, type ShellTab } from '@/lib/mobileNav';
 import { Sun, CheckSquare, Sparkles, User, Plus, Bell, ChevronLeft, X, RefreshCw } from 'lucide-react';
 
 interface MobileShellProps {
@@ -22,13 +22,16 @@ const MobileToday = lazy(() => import('@/components/mobile/MobileToday').then(m 
 const MobileAssistant = lazy(() => import('@/components/mobile/MobileAssistant').then(m => ({ default: m.MobileAssistant })));
 const MobileMe = lazy(() => import('@/components/mobile/MobileMe').then(m => ({ default: m.MobileMe })));
 
-// ---- 视口检测（与 Tailwind md 断点一致）----
+// ---- 视口检测：竖屏按宽度（与 Tailwind md 断点一致），横屏按"触控 + 短视口" ----
+const PORTRAIT_QUERY = `(max-width: ${MOBILE_BREAKPOINT - 1}px)`;
 const subscribeMobile = (cb: () => void) => {
-  const mql = window.matchMedia(`(max-width: ${MOBILE_BREAKPOINT - 1}px)`);
-  mql.addEventListener('change', cb);
-  return () => mql.removeEventListener('change', cb);
+  const a = window.matchMedia(PORTRAIT_QUERY);
+  const b = window.matchMedia(LANDSCAPE_PHONE_QUERY);
+  a.addEventListener('change', cb);
+  b.addEventListener('change', cb);
+  return () => { a.removeEventListener('change', cb); b.removeEventListener('change', cb); };
 };
-const getMobileSnapshot = () => window.innerWidth < MOBILE_BREAKPOINT;
+const getMobileSnapshot = () => isMobileViewport(window.innerWidth, window.matchMedia('(pointer: coarse)').matches, window.innerHeight);
 const getServerSnapshot = () => false;
 
 export function useIsMobileViewport(): boolean {
@@ -116,7 +119,7 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
   };
 
   return (
-    <div className="h-dvh flex flex-col bg-background">
+    <div className="shell-viewport flex flex-col bg-background">
       {/* Header */}
       <header className="flex-shrink-0 px-4 pb-2 border-b border-border flex items-center justify-between gap-2" style={{ paddingTop: 'max(env(safe-area-inset-top, 0px), 0.75rem)' }} role="banner">
         {subPage ? (
@@ -134,7 +137,7 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
       </header>
 
       {/* Content */}
-      <main id="main-content" className="flex-1 overflow-y-auto overscroll-contain px-4 py-3" tabIndex={-1}>
+      <main id="main-content" className="shell-scroll flex-1 overflow-y-auto overscroll-contain px-4 py-3" tabIndex={-1}>
         {isTasks || subPage ? (
           children
         ) : (

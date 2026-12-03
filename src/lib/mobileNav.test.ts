@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  isMobileViewport, isSubPage, pageToTab, pageForDetailType, SHELL_TABS, TAB_LABELS, SUB_PAGE_LABELS,
+  isMobileViewport, isSubPage, pageToTab, pageForDetailType, SHELL_TABS, TAB_LABELS, SUB_PAGE_LABELS, LANDSCAPE_PHONE_QUERY,
 } from './mobileNav';
 
 describe('mobileNav', () => {
@@ -9,11 +9,27 @@ describe('mobileNav', () => {
     expect(Object.keys(TAB_LABELS)).toHaveLength(4);
   });
 
-  it('768px 以下走移动壳层，与 Tailwind md 断点一致', () => {
+  it('竖屏：768px 以下走移动壳层，与 Tailwind md 断点一致', () => {
     expect(isMobileViewport(375)).toBe(true);
     expect(isMobileViewport(767)).toBe(true);
     expect(isMobileViewport(768)).toBe(false);
     expect(isMobileViewport(1440)).toBe(false);
+  });
+
+  it('横屏手机（触控 + 短视口）也走移动壳层，不会退回桌面布局', () => {
+    // iPhone 15 Pro Max 横屏 932×430；Android 横屏 915×412；华为横屏 896×414
+    expect(isMobileViewport(932, true, 430)).toBe(true);
+    expect(isMobileViewport(915, true, 412)).toBe(true);
+    expect(isMobileViewport(896, true, 414)).toBe(true);
+  });
+
+  it('iPad 横屏（高度 ≥768）与桌面短窗口仍走桌面布局', () => {
+    expect(isMobileViewport(1024, true, 768)).toBe(false);
+    expect(isMobileViewport(1200, false, 400)).toBe(false); // 桌面浏览器把窗口拉矮
+  });
+
+  it('横屏媒体查询表达式与判定阈值一致', () => {
+    expect(LANDSCAPE_PHONE_QUERY).toBe('(pointer: coarse) and (max-height: 499px)');
   });
 
   it('任务页映射到任务 Tab', () => {
