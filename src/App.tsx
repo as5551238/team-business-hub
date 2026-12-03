@@ -7,6 +7,7 @@ import { startAiPushScan, stopAiPushScan } from '@/lib/pushEventEngine';
 import { useShareTarget } from '@/hooks/useShareTarget';
 import { startAutomaton, stopAutomaton } from '@/lib/ai/aiAutomaton';
 import { initNativeFeatures } from '@/lib/nativeBridge';
+import { initSwUpdateGuard } from '@/lib/swUpdate';
 const Dashboard = lazy(() => import('@/pages/Dashboard'));
 const Goals = lazy(() => import('@/pages/Goals'));
 const Projects = lazy(() => import('@/pages/Projects'));
@@ -608,18 +609,12 @@ function App() {
   // Initialize Capacitor native features (no-op in PWA/browser)
   useEffect(() => { initNativeFeatures(); }, []);
 
-  // Force SW update: detect new version and reload to bust stale PWA cache
+  // SW 更新自愈：版本标记 + 可见性触发 + 控制权变更重载（三层防御）
+  // 替代原先单一的 controllerchange 监听，解决"僵尸 SW 锁定旧 bundle"问题
   useEffect(() => {
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.addEventListener('controllerchange', () => {
-        // New SW has taken control — reload to use fresh code
-        window.location.reload();
-      });
-      // Also: if there's a waiting SW, force it to activate immediately
-      navigator.serviceWorker.getRegistration().then(reg => {
-        if (reg?.waiting) { reg.waiting.postMessage({ type: 'SKIP_WAITING' }); }
-      });
-    }
+    let cleanup: (() => void) | undefined;
+    initSwUpdateGuard().then((fn) => { cleanup = fn; });
+    return () => { cleanup?.(); };
   }, []);
 
   // D7: Deep link — handle NAVIGATE messages from SW (notificationclick)

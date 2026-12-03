@@ -1,7 +1,19 @@
 import path from "path";
 import react from "@vitejs/plugin-react";
+import { execSync } from "node:child_process";
 import { defineConfig } from "vite";
 import { VitePWA } from "vite-plugin-pwa";
+
+// 构建版本号：git 短 SHA + 构建时间戳，确保每次部署唯一。
+// 注入到 __APP_VERSION__，供 src/lib/swUpdate.ts 检测旧缓存并自愈。
+const resolveAppVersion = (): string => {
+  let sha = 'dev';
+  try {
+    sha = execSync('git rev-parse --short HEAD', { encoding: 'utf8' }).trim();
+  } catch { /* 非 git 环境或无提交 */ }
+  return `${sha}-${Date.now().toString(36)}`;
+};
+const APP_VERSION = resolveAppVersion();
 
 // CDN加速：静态资源从jsDelivr加载（国内有节点），HTML从GitHub Pages加载
 // jsDelivr格式：https://cdn.jsdelivr.net/gh/{user}/{repo}@{branch}/{path}
@@ -11,6 +23,9 @@ const CDN_BASE = process.env.CDN === '1'
 
 export default defineConfig({
   base: CDN_BASE,
+  define: {
+    __APP_VERSION__: JSON.stringify(APP_VERSION),
+  },
   plugins: [
     react(),
     VitePWA({
