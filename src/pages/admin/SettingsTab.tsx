@@ -17,6 +17,7 @@ import type { EmailConfig } from './constants';
 import { sendTestEmail, isEmailEnabled, getLastEmailError, setLastEmailError } from '@/supabase/email';
 import { AISettingsSection } from './AISettingsSection';
 import { PushSettingsPanel } from '@/components/PushSettingsPanel';
+import { InstallFunnelPanel } from './InstallFunnelPanel';
 
 function SupabaseSection() {
   const store = useStore();
@@ -453,6 +454,7 @@ export function SettingsTab() {
       <div className="bg-card rounded-xl border border-border shadow-sm p-5">
         <PushSettingsPanel />
       </div>
+      <InstallFunnelPanel />
       <TagsCategoriesSection />
       <DataStatsSection />
       <BackupSection />

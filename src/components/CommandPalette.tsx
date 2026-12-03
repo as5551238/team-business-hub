@@ -1,5 +1,8 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
+import { useStore } from '@/store/useStore';
+import { noteVisibleTo } from '@/store/hooks';
+import { isNoteDeleted } from '@/store/noteMeta';
 import { Search, Target, FolderKanban, CheckSquare, Settings, LayoutDashboard, X, Plus, Zap, BarChart3, GitBranch, Users, Command, ArrowRight, StickyNote } from 'lucide-react';
 
 // ===== 增强命令定义 =====
@@ -70,6 +73,38 @@ export function CommandPalette({ open, onClose, onNavigate, onPageChange, onNavi
     return groups;
   }, [filtered]);
 
+  // P1（2026-12-03）：全局搜索结果区 — 任务/笔记/成员实时搜索，对齐桌面全局搜索能力。
+  // 点击任务→导航到任务中心并打开详情（tbh-open-detail，Tasks/Goals 已监听）；
+  // 笔记→知识库；成员→管理中心（团队页）
+  const { state } = useStore();
+  const searchResults = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (q.length < 1) return { tasks: [] as typeof state.tasks, notes: [] as typeof state.notes, members: [] as typeof state.members };
+    const uid = state.currentUser?.id;
+    const tasks = state.tasks.filter(t => !t.deletedAt && (t.title || '').toLowerCase().includes(q)).slice(0, 3);
+    const notes = state.notes
+      .filter(n => noteVisibleTo(n, uid) && !isNoteDeleted(n.tags))
+      .filter(n => (n.title || '').toLowerCase().includes(q) || (n.content || '').toLowerCase().includes(q))
+      .slice(0, 3);
+    const members = state.members.filter(m => m.status === 'active' && (m.name || '').toLowerCase().includes(q)).slice(0, 3);
+    return { tasks, notes, members };
+  }, [query, state.tasks, state.notes, state.members, state.currentUser?.id]);
+  const hasSearchResults = searchResults.tasks.length + searchResults.notes.length + searchResults.members.length > 0;
+
+  const openSearchTarget = useCallback((kind: 'task' | 'note' | 'member', id: string) => {
+    if (kind === 'task') {
+      onPageChange?.('tasks');
+      setTimeout(() => window.dispatchEvent(new CustomEvent('tbh-open-detail', { detail: { itemType: 'task', itemId: id } })), 200);
+    } else if (kind === 'note') {
+      onPageChange?.('knowledge');
+      setTimeout(() => window.dispatchEvent(new CustomEvent('tbh-open-note', { detail: { id } })), 200);
+    } else {
+      onPageChange?.('admin');
+    }
+    onClose();
+    setQuery('');
+  }, [onPageChange, onClose]);
+
   // 键盘导航
   const handleKeyDown = useCallback((e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setSelectedIndex(i => Math.min(i + 1, filtered.length - 1)); }
@@ -106,7 +141,7 @@ export function CommandPalette({ open, onClose, onNavigate, onPageChange, onNavi
           <input
             type="text"
             className="flex-1 text-sm outline-none bg-transparent"
-            placeholder="输入命令或关键词... (数字键快速选择)"
+            placeholder="搜索任务/笔记/成员，或输入命令..."
             value={query}
             onChange={e => { setQuery(e.target.value); setSelectedIndex(0); }}
             onKeyDown={handleKeyDown}
@@ -115,6 +150,34 @@ export function CommandPalette({ open, onClose, onNavigate, onPageChange, onNavi
           <kbd className="text-[10px] bg-muted text-muted-foreground px-1.5 py-0.5 rounded border">ESC</kbd>
         </div>
         <div className="max-h-[44dvh] md:max-h-[45vh] overflow-y-auto p-2" ref={listRef}>
+          {/* P1：全局搜索结果区（任务/笔记/成员）——优先于命令列表展示 */}
+          {hasSearchResults && (
+            <div className="mb-2">
+              <div className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider px-3 pt-2 pb-1">搜索结果</div>
+              {searchResults.tasks.map(t => (
+                <button key={'sr-task-' + t.id} className="w-full flex items-center gap-3 px-3 py-2 text-sm rounded-lg text-left hover:bg-muted transition-colors" onClick={() => openSearchTarget('task', t.id)}>
+                  <CheckSquare size={16} className="text-muted-foreground shrink-0" />
+                  <span className="flex-1 truncate">{t.title || '（无标题任务）'}</span>
+                  <span className="text-[10px] text-muted-foreground whitespace-nowrap">任务</span>
+                </button>
+              ))}
+              {searchResults.notes.map(n => (
+                <button key={'sr-note-' + n.id} className="w-full flex items-center gap-3 px-3 py-2 text-sm rounded-lg text-left hover:bg-muted transition-colors" onClick={() => openSearchTarget('note', n.id)}>
+                  <StickyNote size={16} className="text-muted-foreground shrink-0" />
+                  <span className="flex-1 truncate">{n.title || '（无标题笔记）'}</span>
+                  <span className="text-[10px] text-muted-foreground whitespace-nowrap">笔记</span>
+                </button>
+              ))}
+              {searchResults.members.map(m => (
+                <button key={'sr-member-' + m.id} className="w-full flex items-center gap-3 px-3 py-2 text-sm rounded-lg text-left hover:bg-muted transition-colors" onClick={() => openSearchTarget('member', m.id)}>
+                  <Users size={16} className="text-muted-foreground shrink-0" />
+                  <span className="flex-1 truncate">{m.name}</span>
+                  <span className="text-[10px] text-muted-foreground whitespace-nowrap">成员</span>
+                </button>
+              ))}
+              <div className="border-t border-border my-1" />
+            </div>
+          )}
           {Object.entries(grouped).map(([group, items]) => (
             <div key={group}>
               <div className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider px-3 pt-2 pb-1">{group}</div>
@@ -138,7 +201,7 @@ export function CommandPalette({ open, onClose, onNavigate, onPageChange, onNavi
               })}
             </div>
           ))}
-          {filtered.length === 0 && <p className="text-xs text-muted-foreground text-center py-4">无匹配命令</p>}
+          {filtered.length === 0 && !hasSearchResults && <p className="text-xs text-muted-foreground text-center py-4">无匹配命令</p>}
         </div>
         <div className="border-t px-4 py-2 hidden md:flex items-center gap-4 text-[10px] text-muted-foreground">
           <span className="flex items-center gap-1"><kbd className="bg-muted px-1 rounded">↑↓</kbd> 导航</span>

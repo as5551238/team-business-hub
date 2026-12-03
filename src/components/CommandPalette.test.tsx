@@ -1,6 +1,33 @@
 import React from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+
+// P1（2026-12-03）：CommandPalette 新增 useStore 搜索结果 —— mock store 供测试
+const mocks = vi.hoisted(() => ({
+  mockState: {
+    members: [
+      { id: 'u1', name: '张三', status: 'active' },
+      { id: 'u2', name: '李四', status: 'active' },
+      { id: 'u3', name: '王五', status: 'inactive' },
+    ],
+    currentUser: { id: 'u1', name: '张三' },
+    tasks: [
+      { id: 't1', title: '设备点检整改', deletedAt: null },
+      { id: 't2', title: '工艺参数评审', deletedAt: null },
+      { id: 't3', title: '已删除任务', deletedAt: '2026-12-01' },
+    ],
+    notes: [
+      { id: 'n1', title: 'SPC控制图笔记', content: '判异准则记忆口诀', folder: '工作', tags: [], createdBy: 'u1', updatedAt: '2026-12-01T10:00:00Z' },
+      { id: 'n2', title: '私人日记', content: '只属于我', folder: '个人', tags: [], createdBy: 'u2', updatedAt: '2026-12-01T10:00:00Z' },
+    ],
+    goals: [], projects: [],
+  },
+}));
+
+vi.mock('@/store/useStore', () => ({
+  useStore: () => ({ state: mocks.mockState, dispatch: vi.fn() }),
+}));
+
 import { CommandPalette } from './CommandPalette';
 
 describe('CommandPalette', () => {
@@ -33,7 +60,7 @@ describe('CommandPalette', () => {
   };
 
   // Helper: get the search input
-  const getInput = () => screen.getByPlaceholderText(/输入命令或关键词/);
+  const getInput = () => screen.getByPlaceholderText(/搜索任务\/笔记\/成员|输入命令/);
 
   // 1. open=false 时不渲染
   it('does not render when open is false', () => {
@@ -177,5 +204,55 @@ describe('CommandPalette', () => {
     const footer = dialog.querySelector('.border-t');
     expect(footer?.className).toContain('hidden');
     expect(footer?.className).toContain('md:flex');
+  });
+
+  // ===== P1（2026-12-03）：全局搜索结果区 =====
+
+  // 14. 搜索任务标题 → 结果区出现任务条目
+  it('shows task search results when query matches a task title', () => {
+    renderOpen();
+    const input = getInput();
+    fireEvent.change(input, { target: { value: '设备点检' } });
+    expect(screen.getByText('设备点检整改')).toBeTruthy();
+    // 已删除任务（deletedAt 非空）不出现在结果
+    expect(screen.queryByText('已删除任务')).toBeNull();
+  });
+
+  // 15. 搜索笔记标题/正文 → 结果出现（遵守 noteVisibleTo 权限：他人私人区笔记不可见）
+  it('shows note search results respecting visibility permissions', () => {
+    renderOpen();
+    const input = getInput();
+    fireEvent.change(input, { target: { value: 'SPC' } });
+    expect(screen.getByText('SPC控制图笔记')).toBeTruthy();
+    // 他人私人区笔记不出现
+    fireEvent.change(input, { target: { value: '私人日记' } });
+    expect(screen.queryByText('私人日记')).toBeNull();
+  });
+
+  // 16. 搜索成员名（仅 active）
+  it('shows active member results only', () => {
+    renderOpen();
+    const input = getInput();
+    fireEvent.change(input, { target: { value: '王五' } });
+    expect(screen.queryByText('王五')).toBeNull(); // inactive 不可见
+    fireEvent.change(input, { target: { value: '张三' } });
+    expect(screen.getByText('张三')).toBeTruthy();
+  });
+
+  // 17. 点击任务结果 → 关闭面板并触发 open-detail 导航
+  it('closes palette and dispatches tbh-open-detail on task result click', () => {
+    renderOpen();
+    const input = getInput();
+    fireEvent.change(input, { target: { value: '工艺参数' } });
+    const btn = screen.getByText('工艺参数评审').closest('button')!;
+    fireEvent.click(btn);
+    expect(onClose).toHaveBeenCalled();
+    expect(onPageChange).toHaveBeenCalledWith('tasks');
+  });
+
+  // 18. 空查询不显示搜索结果组
+  it('does not show search results section when query is empty', () => {
+    renderOpen();
+    expect(screen.queryByText('搜索结果')).toBeNull();
   });
 });

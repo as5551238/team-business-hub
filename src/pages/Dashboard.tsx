@@ -3,14 +3,14 @@
  * Tab: 我的今日 / 业务现况 / 风险智能 / 后续计划 / 甘特图 / 其他
  * 非管理员默认"我的今日"，管理员/经理默认"业务现况"
  */
-import { useState, useCallback, useEffect, lazy, Suspense } from 'react';
+import { useState, useCallback, useEffect, useSyncExternalStore, lazy, Suspense } from 'react';
 import { useStore } from '@/store/useStore';
 import { useViewingMember } from '@/store/hooks';
 import { ItemDetailPanel } from '@/components/ItemDetailPanel';
 import { GanttModal } from '@/components/GanttModal';
 import { TabErrorBoundary, TabLoader } from '@/components/TabErrorBoundary';
 import ViewModeSwitch from '@/components/ViewModeSwitch';
-import { TrendingUp, AlertTriangle, Calendar, BarChart3, Settings, CheckCircle2, X, Rocket, UserPlus, Sparkles, Target, Zap, ListTodo, Sun, MessageSquare } from 'lucide-react';
+import { TrendingUp, AlertTriangle, Calendar, BarChart3, Settings, CheckCircle2, X, Rocket, UserPlus, Sparkles, Target, Zap, ListTodo, Sun, MessageSquare, MoreHorizontal, ChevronDown } from 'lucide-react';
 
 // ── 懒加载 Tab 组件 ──
 const MyTodayTab = lazy(() => import('./dashboard/MyTodayTab'));
@@ -57,6 +57,16 @@ export default function Dashboard({ onPageChange }: DashboardProps) {
   // 对话式首页作为默认 Tab（所有角色）
   const defaultTab: DashboardTab = 'conversational';
   const [tab, setTab] = useState<DashboardTab>(defaultTab);
+  // P1 精选化：移动端 3 高频 Tab + 「更多」下拉（对标飞书顶部 Tab 收纳范式）
+  const isMobile = useSyncExternalStore(
+    useCallback(cb => { const mql = window.matchMedia('(max-width: 767px)'); mql.addEventListener('change', cb); return () => mql.removeEventListener('change', cb); }, []),
+    () => window.innerWidth < 768,
+    () => false,
+  );
+  const MOBILE_QUICK_TABS: DashboardTab[] = ['conversational', 'myToday', 'business'];
+  const MOBILE_MORE_TABS: DashboardTab[] = ['riskAI', 'plans', 'gantt', 'other'];
+  const activeInMore = MOBILE_MORE_TABS.includes(tab);
+  const [showMoreTabs, setShowMoreTabs] = useState(false);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [selectedItemType, setSelectedItemType] = useState<'goal' | 'project' | 'task' | null>(null);
   const [ganttModalOpen, setGanttModalOpen] = useState(false);
@@ -118,7 +128,47 @@ export default function Dashboard({ onPageChange }: DashboardProps) {
       </div>
 
       <div className="flex-shrink-0 px-4 md:px-6 pb-2">
-        <ViewModeSwitch items={tabItems.map(t => ({ value: t.key, label: t.label, icon: t.icon }))} value={tab} onChange={v => setTab(v as DashboardTab)} size="sm" />
+        {isMobile ? (
+          /* P1：移动端 3 高频 Tab + 更多下拉 —— 首屏免横滑，全部 7 Tab 仍可达 */
+          <div className="relative">
+            <div className="flex items-center gap-0.5 bg-muted/50 rounded-lg p-0.5">
+              {MOBILE_QUICK_TABS.map(k => {
+                const it = tabItems.find(t => t.key === k)!;
+                const Icon = it.icon;
+                const active = tab === k;
+                return (
+                  <button key={k} onClick={() => { setTab(k); setShowMoreTabs(false); }} className={`flex-1 flex items-center justify-center gap-1 px-1 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${active ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground'}`}>
+                    <Icon size={14} /><span>{it.label}</span>
+                  </button>
+                );
+              })}
+              <button onClick={() => setShowMoreTabs(v => !v)} className={`flex items-center gap-1 px-2 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${activeInMore ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground'}`} aria-expanded={showMoreTabs} aria-label="更多视图">
+                <MoreHorizontal size={14} />
+                <span>{activeInMore ? TAB_LABELS[tab] : '更多'}</span>
+                <ChevronDown size={11} className={`transition-transform ${showMoreTabs ? 'rotate-180' : ''}`} />
+              </button>
+            </div>
+            {showMoreTabs && (
+              <>
+                <div className="fixed inset-0 z-20" onClick={() => setShowMoreTabs(false)} />
+                <div className="absolute top-full left-0 right-0 mt-1.5 z-30 bg-card border border-border rounded-xl shadow-lg p-1.5 flex flex-wrap gap-1 animate-fade-in">
+                  {MOBILE_MORE_TABS.map(k => {
+                    const it = tabItems.find(t => t.key === k)!;
+                    const Icon = it.icon;
+                    const active = tab === k;
+                    return (
+                      <button key={k} onClick={() => { setTab(k); setShowMoreTabs(false); }} className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors ${active ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted'}`}>
+                        <Icon size={14} /><span>{it.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+          </div>
+        ) : (
+          <ViewModeSwitch items={tabItems.map(t => ({ value: t.key, label: t.label, icon: t.icon }))} value={tab} onChange={v => setTab(v as DashboardTab)} size="sm" />
+        )}
       </div>
 
       {/* 可滚动内容区域 — 移动端额外底部留白避免被底栏遮挡 */}
