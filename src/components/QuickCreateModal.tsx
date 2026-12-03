@@ -13,6 +13,7 @@ import { cn } from '@/lib/utils';
 import { X, Plus, Target, FolderKanban, CheckSquare, StickyNote } from 'lucide-react';
 
 import { NOTE_COLORS } from '@/pages/admin/constants';
+import { parseNaturalCapture, describeMatched } from '@/lib/naturalLanguage';
 
 type ItemType = 'task' | 'goal' | 'project' | 'note';
 
@@ -41,18 +42,38 @@ export function QuickCreateModal({ open, onClose, initialType = 'task' }: QuickC
 
   const activeMembers = state.members.filter(m => m.status === 'active');
 
+  // 自然语言快速捕获：输入一句话自动识别日期 / @负责人 / 优先级（对标 Todoist Quick Add）
+  // 只在识别到对应字段时才预填，避免覆盖用户手动选择
+  const parsed = parseNaturalCapture(title, new Date(), activeMembers.map(m => m.name));
+  const matchedHint = type === 'note' ? '' : describeMatched(parsed.matched);
+
+  function handleTitleChange(v: string) {
+    setTitle(v);
+    if (type === 'note') return;
+    const p = parseNaturalCapture(v, new Date(), activeMembers.map(m => m.name));
+    if (p.dueDate) setDueDate(p.dueDate);
+    if (p.leaderName) {
+      const m = activeMembers.find(x => x.name === p.leaderName);
+      if (m) setLeaderId(m.id);
+    }
+    if (p.priority) setPriority(p.priority);
+  }
+
   function handleSubmit() {
-    if (!title.trim()) return;
+    // 提交时使用去掉已识别标记后的标题；若清理后为空则回退原始输入
+    const cleanTitle = type === 'note' ? title.trim() : (parseNaturalCapture(title, new Date(), activeMembers.map(m => m.name)).title || title.trim());
+    if (!cleanTitle) return;
     const now = new Date().toISOString();
+    const submitTitle = cleanTitle;
     if (type === 'task') {
-      dispatch({ type: 'ADD_TASK', payload: { title: title.trim(), description: '', projectId: null, goalId: null, parentId: null, status: 'todo' as TaskStatus, priority, leaderId, supporterIds: [], tags: [], category: '', startDate: dueDate || null, dueDate: dueDate || null, reminderDate: null, completedAt: null, subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none', summary: '', appType: 'personal' as const, discussionThreadId: null, teamId: '__default__', blockedBy: [], sprintId: null } });
+      dispatch({ type: 'ADD_TASK', payload: { title: submitTitle, description: '', projectId: null, goalId: null, parentId: null, status: 'todo' as TaskStatus, priority, leaderId, supporterIds: [], tags: [], category: '', startDate: dueDate || null, dueDate: dueDate || null, reminderDate: null, completedAt: null, subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none', summary: '', appType: 'personal' as const, discussionThreadId: null, teamId: '__default__', blockedBy: [], sprintId: null } });
     } else if (type === 'goal') {
-      dispatch({ type: 'ADD_GOAL', payload: { title: title.trim(), description: '', type: 'okr' as GoalType, status: 'todo' as TaskStatus, priority, parentId: null, level: 0, category: '', startDate: dueDate || '', endDate: dueDate || '', leaderId, supporterIds: [], tags: [], keyResults: [], selectedKRIds: [], attachments: [], trackingRecords: [], repeatCycle: 'none', summary: '', appType: 'personal' as const, discussionThreadId: null, teamId: '__default__' } });
+      dispatch({ type: 'ADD_GOAL', payload: { title: submitTitle, description: '', type: 'okr' as GoalType, status: 'todo' as TaskStatus, priority, parentId: null, level: 0, category: '', startDate: dueDate || '', endDate: dueDate || '', leaderId, supporterIds: [], tags: [], keyResults: [], selectedKRIds: [], attachments: [], trackingRecords: [], repeatCycle: 'none', summary: '', appType: 'personal' as const, discussionThreadId: null, teamId: '__default__' } });
     } else if (type === 'note') {
       // P2-10 全局快速捕获：2秒内从任意页面存入笔记
-      dispatch({ type: 'ADD_NOTE', payload: { title: title.trim(), content: '', folder: noteFolder, color: NOTE_COLORS[0], isPinned: false, category: '', tags: [], linkedItemId: null, linkedItemType: null, createdBy: state.currentUser?.id || '', updatedBy: state.currentUser?.id || '' } });
+      dispatch({ type: 'ADD_NOTE', payload: { title: submitTitle, content: '', folder: noteFolder, color: NOTE_COLORS[0], isPinned: false, category: '', tags: [], linkedItemId: null, linkedItemType: null, createdBy: state.currentUser?.id || '', updatedBy: state.currentUser?.id || '' } });
     } else {
-      dispatch({ type: 'ADD_PROJECT', payload: { title: title.trim(), description: '', goalId: null, parentId: null, status: 'todo' as TaskStatus, priority, leaderId, supporterIds: [], tags: [], category: '', startDate: dueDate || '', endDate: dueDate || '', attachments: [], trackingRecords: [], repeatCycle: 'none', taskCount: 0, appType: 'personal' as const, discussionThreadId: null, summary: '', teamId: '__default__' } });
+      dispatch({ type: 'ADD_PROJECT', payload: { title: submitTitle, description: '', goalId: null, parentId: null, status: 'todo' as TaskStatus, priority, leaderId, supporterIds: [], tags: [], category: '', startDate: dueDate || '', endDate: dueDate || '', attachments: [], trackingRecords: [], repeatCycle: 'none', taskCount: 0, appType: 'personal' as const, discussionThreadId: null, summary: '', teamId: '__default__' } });
     }
     onClose();
   }
@@ -87,8 +108,15 @@ export function QuickCreateModal({ open, onClose, initialType = 'task' }: QuickC
 
         {/* Title input — auto-focused */}
         <div className="px-4 pb-2">
-          <input ref={titleRef} type="text" className="w-full text-lg font-medium border-none outline-none placeholder:text-muted-foreground/50" placeholder={`${typeLabel}标题... (Enter 提交)`} value={title} onChange={e => setTitle(e.target.value)} onFocus={e => { setTimeout(() => e.target.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100); }} />
+          <input ref={titleRef} type="text" className="w-full text-lg font-medium border-none outline-none placeholder:text-muted-foreground/50" placeholder={`${typeLabel}标题... 支持"明天 / 周五 / @姓名 / !紧急"`} value={title} onChange={e => handleTitleChange(e.target.value)} onFocus={e => { setTimeout(() => e.target.scrollIntoView({ behavior: 'smooth', block: 'center' }), 100); }} />
         </div>
+
+        {/* 已识别提示：让用户看到哪三个字段被自动填了 */}
+        {matchedHint && (
+          <div className="px-4 pb-1 -mt-1" aria-live="polite">
+            <span className="inline-flex items-center gap-1 text-[11px] text-primary bg-primary/10 rounded-full px-2 py-0.5">已识别：{matchedHint}</span>
+          </div>
+        )}
 
         {/* Quick fields — Tab navigable */}
         <div className="px-4 pb-3 flex items-center gap-3 flex-wrap">

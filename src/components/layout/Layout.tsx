@@ -15,6 +15,7 @@ import { useCollabPresence } from '@/lib/collab';
 import { CollabPresenceBar } from '@/components/CollabPresenceBar';
 import { getRoleLabel, isAdminRole, isManagerRole } from '@/lib/roleUtils';
 import { H5Layout } from '@/components/H5Layout';
+import { MobileShell, useIsMobileViewport } from '@/components/mobile/MobileShell';
 import { isH5Mode } from '@/lib/h5Mode';
 import { PWAInstallPrompt } from '@/components/PWAInstallPrompt';
 import { MobileMoreSheet } from '@/components/layout/MobileMoreSheet';
@@ -188,6 +189,17 @@ export default function Layout(props: LayoutProps) {
   if (isH5Mode()) {
     return <H5Layout />;
   }
+  return <LayoutRouter {...props} />;
+}
+
+/**
+ * 桌面 / 移动壳层分流（与 Tailwind md 断点一致）。
+ * 桌面端继续使用 LayoutInner（三态侧栏 + 命令面板 + 多视图，全部保留）；
+ * 移动端使用独立的 MobileShell（今日 / 任务 / ＋ / 助手 / 我的）。
+ */
+function LayoutRouter(props: LayoutProps) {
+  const isMobile = useIsMobileViewport();
+  if (isMobile) return <MobileShell currentPage={props.currentPage} onPageChange={props.onPageChange}>{props.children}</MobileShell>;
   return <LayoutInner {...props} />;
 }
 
