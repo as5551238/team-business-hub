@@ -22,7 +22,7 @@ export default function KnowledgePage() {
   const [activeTab, setActiveTab] = useState<'entries' | 'notes'>('notes');
   return (
     <div className="h-full flex flex-col animate-fade-in">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-6 pt-6 pb-4 flex-shrink-0">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-4 sm:px-6 pt-4 sm:pt-6 pb-4 flex-shrink-0">
         <div>
           <h1 className="text-xl font-bold flex items-center gap-2"><BookOpen size={20} /> 知识库</h1>
           <EmptyState title="条目与笔记统一管理，可关联事项" compact />
@@ -31,7 +31,7 @@ export default function KnowledgePage() {
           <ViewModeSwitch items={[{ value: 'entries', label: '条目', icon: BookOpen }, { value: 'notes', label: '笔记', icon: StickyNote }]} value={activeTab} onChange={v => setActiveTab(v as 'entries' | 'notes')} />
         </div>
       </div>
-      <div className="flex-1 min-h-0 px-6 pb-6">
+      <div className="flex-1 min-h-0 px-4 sm:px-6 pb-6">
         <div className="bg-card rounded-xl border border-border shadow-sm h-full flex flex-col">
           {activeTab === 'entries' ? <EntriesView /> : <NotesPane />}
         </div>
@@ -292,8 +292,8 @@ function EntriesView() {
 
       {/* 右侧内容 */}
       <div className="flex-1 flex flex-col min-w-0">
-        <div className="flex items-center gap-2 p-4 border-b border-border flex-shrink-0">
-          <div className="relative flex-1">
+        <div className="flex flex-wrap items-center gap-2 p-3 sm:p-4 border-b border-border flex-shrink-0">
+          <div className="relative flex-1 min-w-[120px]">
             <Search size={14} className={cn('absolute left-3 top-1/2 -translate-y-1/2', isSearchStale ? 'text-primary animate-pulse' : 'text-muted-foreground')} />
             <input className="w-full pl-8 pr-3 py-1.5 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20" placeholder="搜索知识条目..." value={search} onChange={e => setSearch(e.target.value)} />
             {isSearchStale && <span className="absolute right-3 top-1/2 -translate-y-1/2 w-3 h-3 border-2 border-primary border-t-transparent rounded-full animate-spin" />}
@@ -304,13 +304,15 @@ function EntriesView() {
               <button onClick={() => setFilterTag(null)} className="hover:text-destructive"><X size={12} /></button>
             </span>
           )}
-          <select className="border border-border rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 flex-shrink-0" value={filterStatus} onChange={e => setFilterStatus(e.target.value as KnowledgeStatus | 'all')}>
-            <option value="all">全部状态</option>
-            {KNOWLEDGE_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
-          </select>
-          <ViewModeSwitch items={[{ value: 'card', label: '卡片', icon: LayoutGrid }, { value: 'gallery', label: '画廊', icon: ImageIcon }, { value: 'list', label: '列表', icon: List }, { value: 'table', label: '表格', icon: Table2 }, { value: 'kanban', label: '看板', icon: Columns3 }, { value: 'graph', label: '图谱', icon: Share2 }]} value={viewMode} onChange={v => startViewTransition(() => setViewMode(v as 'card' | 'list' | 'table' | 'kanban' | 'graph' | 'gallery'))} size="sm" />
-          <button onClick={() => setQaOpen(true)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border border-primary/30 text-primary hover:bg-primary/5 flex-shrink-0" title="AI问答 - 基于知识库内容智能回答"><MessageCircle size={14} /> AI问答</button>
-          <button onClick={startCreate} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90 flex-shrink-0"><Plus size={14} /> 新建条目</button>
+          <div className="flex items-center gap-2 flex-wrap">
+            <select className="border border-border rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 flex-shrink-0" value={filterStatus} onChange={e => setFilterStatus(e.target.value as KnowledgeStatus | 'all')}>
+              <option value="all">全部状态</option>
+              {KNOWLEDGE_STATUSES.map(s => <option key={s.value} value={s.value}>{s.label}</option>)}
+            </select>
+            <ViewModeSwitch items={[{ value: 'card', label: '卡片', icon: LayoutGrid }, { value: 'gallery', label: '画廊', icon: ImageIcon }, { value: 'list', label: '列表', icon: List }, { value: 'table', label: '表格', icon: Table2 }, { value: 'kanban', label: '看板', icon: Columns3 }, { value: 'graph', label: '图谱', icon: Share2 }]} value={viewMode} onChange={v => startViewTransition(() => setViewMode(v as 'card' | 'list' | 'table' | 'kanban' | 'graph' | 'gallery'))} size="sm" />
+            <button onClick={() => setQaOpen(true)} className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium border border-primary/30 text-primary hover:bg-primary/5 flex-shrink-0" title="AI问答 - 基于知识库内容智能回答"><MessageCircle size={14} /> AI问答</button>
+            <button onClick={startCreate} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90 flex-shrink-0"><Plus size={14} /> 新建条目</button>
+          </div>
         </div>
 
         {showEditor ? (

@@ -357,7 +357,7 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
   function renderLeftPanel() {
     if (viewMode === 'trash') {
       return (
-        <div className="w-[240px] border-r border-border overflow-y-auto flex-shrink-0 hidden sm:block">
+        <div className="w-full sm:w-[240px] border-r border-border overflow-y-auto flex-shrink-0">
           <div className="px-3 py-2 text-xs font-semibold text-muted-foreground border-b border-border bg-muted/20 sticky top-0">回收站（{trashNotes.length}）· 30天后自动清理</div>
           {trashNotes.length === 0 && <div className="p-4 text-sm text-muted-foreground text-center">回收站为空</div>}
           {trashNotes.map(note => (
@@ -376,7 +376,7 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
     // 正常分区树
     const topLevel = sortedNotes.filter(n => { const p = noteParentId(n.tags); return !p || !sortedNotes.some(x => x.id === p); });
     return (
-      <div className="w-[240px] border-r border-border overflow-y-auto flex-shrink-0 hidden sm:block">
+      <div className="w-full sm:w-[240px] border-r border-border overflow-y-auto flex-shrink-0">
         {sectionFolders.length === 0 && topLevel.length === 0 && <div className="p-4 text-sm text-muted-foreground text-center">暂无笔记</div>}
         {sectionFolders.map(folder => {
           const folderNotes = topLevel.filter(n => n.folder === folder);
@@ -455,15 +455,20 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
       </div>
 
       <div className="flex flex-1 min-h-0">
-        {renderLeftPanel()}
+        {/* 移动端：未选笔记时显示列表全宽；选中笔记后隐藏列表由编辑器接管 */}
+        <div className={selectedNoteId ? 'hidden sm:block' : 'block'}>{renderLeftPanel()}</div>
 
-        <div className="flex-1 flex flex-col min-w-0">
+        <div className={`flex-1 flex flex-col min-w-0 ${!selectedNoteId ? 'hidden sm:flex' : 'flex'}`}>
           {viewMode === 'trash' ? (
             <div className="flex-1 flex items-center justify-center text-muted-foreground"><div className="text-center"><Trash2 size={48} className="mx-auto mb-2 opacity-30" /><p className="text-sm">回收站视图：在左侧恢复或彻底删除笔记</p><p className="text-xs mt-1 opacity-70">删除的笔记保留 30 天，超期自动清理</p></div></div>
           ) : selectedNote ? (
             <>
               {/* ===== 笔记头部：原有操作 + AI/大纲/版本 ===== */}
               <div className="flex flex-wrap items-center gap-2 p-3 border-b border-border flex-shrink-0">
+                {/* 移动端返回按钮：点击清空选中，返回笔记列表 */}
+                <button className="sm:hidden p-1.5 rounded-lg hover:bg-muted text-muted-foreground flex-shrink-0" onClick={() => setSelectedNoteId(null)} title="返回笔记列表">
+                  <ChevronRight size={16} className="rotate-180" />
+                </button>
                 <input className="flex-1 min-w-[120px] text-base font-semibold border-none outline-none bg-transparent" placeholder="笔记标题" value={editingTitle} onChange={e => { setEditingTitle(e.target.value); handleNoteSave(); }} onBlur={handleNoteSave} />
                 <button className={`p-1.5 rounded-lg hover:bg-muted ${showPreview ? 'text-primary bg-primary/10' : 'text-muted-foreground'}`} onClick={() => setShowPreview(!showPreview)} title={showPreview ? '编辑模式' : '只读预览'}><Eye size={16} /></button>
                 {/* P2-11 大纲导航 */}
@@ -580,7 +585,15 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
                 </div>
               )}
             </>
-          ) : <div className="flex-1 flex items-center justify-center text-muted-foreground"><div className="text-center"><StickyNote size={48} className="mx-auto mb-2 opacity-30" /><p className="text-sm">选择或新建一条笔记</p></div></div>}
+          ) : (
+            /* 移动端空状态：当列表为空时在右侧区域提示；列表有内容但未选中时在桌面端显示空状态 */
+            <div className="flex-1 flex items-center justify-center text-muted-foreground">
+              <div className="text-center">
+                <StickyNote size={48} className="mx-auto mb-2 opacity-30" />
+                <p className="text-sm">选择或新建一条笔记</p>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
