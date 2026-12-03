@@ -13,7 +13,9 @@ import { PWAInstallPrompt } from '@/components/PWAInstallPrompt';
 import { requestNotificationPermission, isNotificationSupported } from '@/lib/browserNotify';
 import { useTheme } from '@/hooks/useTheme';
 import { isInWeChat } from '@/lib/pwaInstall';
-import { Sun, CheckSquare, Target, User, Plus, Bell, BellOff, Settings, Moon, BookOpen, ExternalLink, Smartphone } from 'lucide-react';
+import { stripHtml } from '@/lib/h5Mode';
+import DOMPurify from 'dompurify';
+import { Sun, CheckSquare, Target, User, Plus, Bell, BellOff, Settings, Moon, BookOpen, ExternalLink, Smartphone, X, Search } from 'lucide-react';
 
 interface H5LayoutProps {
   children?: React.ReactNode;
@@ -23,10 +25,16 @@ type H5Tab = 'today' | 'tasks' | 'goals' | 'knowledge' | 'me';
 
 export function H5Layout({ children }: H5LayoutProps) {
   const { state, dispatch } = useStore();
-  const [activeTab, setActiveTab] = useState<H5Tab>('today');
+  // 初始 Tab 跟随 hash 路由：#/knowledge → 知识，#/tasks → 任务 …
+  const [activeTab, setActiveTab] = useState<H5Tab>(() => {
+    const h = (typeof window !== 'undefined' ? window.location.hash : '').replace(/^#\/?/, '').split(/[/?]/)[0];
+    const map: Record<string, H5Tab> = { dashboard: 'today', tasks: 'tasks', goals: 'goals', knowledge: 'knowledge', me: 'me', profile: 'me' };
+    return map[h] ?? 'today';
+  });
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [quickCreateType, setQuickCreateType] = useState<'task' | 'goal' | 'project' | 'note'>('task');
   const [notifyPermission, setNotifyPermission] = useState<NotificationPermission | 'default'>('default');
+  const [readingNote, setReadingNote] = useState<any | null>(null);
   const { theme, toggleTheme } = useTheme();
 
   const userId = state.currentUser?.id;
@@ -110,7 +118,7 @@ export function H5Layout({ children }: H5LayoutProps) {
           ) : []} />
         )}
         {activeTab === 'knowledge' && (
-          <H5NoteList notes={visibleNotes} />
+          <H5NoteList notes={visibleNotes} onOpen={setReadingNote} />
         )}
         {activeTab === 'me' && (
           <H5MeView notifyPermission={notifyPermission} onRequestNotify={handleRequestNotify} />
@@ -151,6 +159,7 @@ export function H5Layout({ children }: H5LayoutProps) {
       </div>
 
       <QuickCreateModal open={quickCreateOpen} onClose={() => setQuickCreateOpen(false)} initialType={quickCreateType} />
+      <H5NoteReader note={readingNote} onClose={() => setReadingNote(null)} />
       <PWAInstallPrompt />
     </div>
   );
@@ -261,43 +270,105 @@ function H5GoalList({ goals }: { goals: any[] }) {
   );
 }
 
-function H5NoteList({ notes }: { notes: any[] }) {
-  const pinned = notes.filter(n => n.isPinned);
-  const rest = notes.filter(n => !n.isPinned);
+function H5NoteList({ notes, onOpen }: { notes: any[]; onOpen: (note: any) => void }) {
+  const [query, setQuery] = useState('');
+  const [folder, setFolder] = useState<string>('');
+  const folders = Array.from(new Set(notes.map(n => n.folder).filter(Boolean))) as string[];
+
+  const q = query.trim().toLowerCase();
+  const filtered = notes.filter(n => {
+    if (folder && n.folder !== folder) return false;
+    if (!q) return true;
+    const plain = stripHtml(n.content || '', 400).toLowerCase();
+    return (n.title || '').toLowerCase().includes(q) || plain.includes(q);
+  });
+  const pinned = filtered.filter(n => n.isPinned);
+  const rest = filtered.filter(n => !n.isPinned);
+
+  const Card = ({ n }: { n: any }) => (
+    <div
+      key={n.id}
+      role="button"
+      tabIndex={0}
+      onClick={() => onOpen(n)}
+      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(n); } }}
+      className="p-3 mb-1 rounded-lg bg-card border border-border cursor-pointer active:bg-muted transition-colors"
+    >
+      <div className="flex items-center gap-2">
+        <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: n.color || '#3b82f6' }} />
+        <span className="text-sm truncate flex-1">{n.title || '无标题'}</span>
+        {n.folder && <span className="text-[10px] text-muted-foreground shrink-0">{n.folder}</span>}
+      </div>
+      {n.content && <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{stripHtml(n.content, 80)}</p>}
+    </div>
+  );
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
+        <div className="relative flex-1">
+          <Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+          <input
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder="搜索笔记..."
+            className="w-full pl-8 pr-3 py-1.5 text-sm border border-border rounded-lg bg-card focus:outline-none focus:ring-2 focus:ring-primary/20"
+          />
+        </div>
+        {folders.length > 0 && (
+          <select
+            value={folder}
+            onChange={e => setFolder(e.target.value)}
+            className="text-xs border border-border rounded-lg px-2 py-1.5 bg-card focus:outline-none"
+            aria-label="按文件夹筛选"
+          >
+            <option value="">全部</option>
+            {folders.map(f => <option key={f} value={f}>{f}</option>)}
+          </select>
+        )}
+      </div>
+
+      {notes.length === 0 && <p className="text-sm text-muted-foreground py-8 text-center">暂无笔记，点击 + 号快速创建</p>}
+      {notes.length > 0 && filtered.length === 0 && <p className="text-sm text-muted-foreground py-8 text-center">没有匹配的笔记</p>}
+
       {pinned.length > 0 && (
         <section>
           <h3 className="text-sm font-semibold mb-2">置顶 ({pinned.length})</h3>
-          {pinned.slice(0, 5).map(n => (
-            <div key={n.id} className="p-3 mb-1 rounded-lg bg-card border border-primary/20">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: n.color || '#3b82f6' }} />
-                <span className="text-sm font-medium truncate">{n.title}</span>
-                <span className="text-[10px] text-muted-foreground ml-auto shrink-0">{n.folder}</span>
-              </div>
-              {n.content && <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{n.content.slice(0, 80)}</p>}
-            </div>
-          ))}
+          {pinned.map(n => <Card key={n.id} n={n} />)}
         </section>
       )}
-      <section>
-        <h3 className="text-sm font-semibold mb-2">全部笔记 ({notes.length})</h3>
-        {rest.length === 0 && pinned.length === 0 ? (
-          <p className="text-sm text-muted-foreground py-8 text-center">暂无笔记，点击 + 号快速创建</p>
-        ) : (
-          rest.slice(0, 20).map(n => (
-            <div key={n.id} className="p-3 mb-1 rounded-lg bg-card border border-border">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: n.color || '#3b82f6' }} />
-                <span className="text-sm truncate flex-1">{n.title}</span>
-                <span className="text-[10px] text-muted-foreground shrink-0">{n.folder}</span>
-              </div>
-              {n.content && <p className="text-xs text-muted-foreground mt-1 line-clamp-2">{n.content.slice(0, 80)}</p>}
-            </div>
-          ))
-        )}
-      </section>
+      {rest.length > 0 && (
+        <section>
+          <h3 className="text-sm font-semibold mb-2">全部笔记 ({rest.length})</h3>
+          {rest.map(n => <Card key={n.id} n={n} />)}
+        </section>
+      )}
+    </div>
+  );
+}
+
+/** 笔记只读阅读器：H5 嵌入环境下点击笔记后弹出 */
+function H5NoteReader({ note, onClose }: { note: any | null; onClose: () => void }) {
+  if (!note) return null;
+  const clean = DOMPurify.sanitize(note.content || '', { USE_PROFILES: { html: true } });
+  return (
+    <div className="fixed inset-0 z-[100] bg-black/50 flex items-end sm:items-center justify-center" onClick={onClose} role="dialog" aria-modal="true" aria-label={note.title || '笔记'}>
+      <div
+        className="bg-card w-full max-w-lg max-h-[85vh] rounded-t-2xl sm:rounded-2xl flex flex-col shadow-xl"
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="flex items-start gap-2 p-4 border-b border-border flex-shrink-0">
+          <span className="w-2.5 h-2.5 rounded-full shrink-0 mt-1.5" style={{ backgroundColor: note.color || '#3b82f6' }} />
+          <div className="flex-1 min-w-0">
+            <h2 className="text-base font-semibold leading-snug break-words">{note.title || '无标题'}</h2>
+            {note.folder && <p className="text-xs text-muted-foreground mt-0.5">{note.folder}</p>}
+          </div>
+          <button onClick={onClose} className="p-1.5 rounded-md hover:bg-muted shrink-0" aria-label="关闭">
+            <X size={18} />
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-4 text-sm leading-relaxed prose prose-sm max-w-none break-words" dangerouslySetInnerHTML={{ __html: clean }} />
+      </div>
     </div>
   );
 }

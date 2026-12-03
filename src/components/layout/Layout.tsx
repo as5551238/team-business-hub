@@ -15,6 +15,7 @@ import { useCollabPresence } from '@/lib/collab';
 import { CollabPresenceBar } from '@/components/CollabPresenceBar';
 import { getRoleLabel, isAdminRole, isManagerRole } from '@/lib/roleUtils';
 import { H5Layout } from '@/components/H5Layout';
+import { isH5Mode } from '@/lib/h5Mode';
 import { PWAInstallPrompt } from '@/components/PWAInstallPrompt';
 import { MobileMoreSheet } from '@/components/layout/MobileMoreSheet';
 import { OperationToast } from '@/components/OperationToast';
@@ -22,17 +23,8 @@ import { requestNotificationPermission, sendBrowserNotification, isNotificationS
 import { isWeChatEnabled, sendWeChatMessage } from '@/supabase/wechat';
 import { setWeChatNotify, fireAutomationRules } from '@/store/shared';
 
-// Detect H5 embedded mode (WeChat/Feishu/HarmonyOS in-app browser or ?h5=1 param)
-function isH5Mode(): boolean {
-  try {
-    const ua = navigator.userAgent.toLowerCase();
-    const isWechat = ua.includes('micromessenger');
-    const isFeishu = ua.includes('lark') || ua.includes('feishu');
-    const isHarmony = ua.includes('harmonyos') || ua.includes('harmonybrowser');
-    const hasParam = new URLSearchParams(window.location.search).get('h5') === '1';
-    return isWechat || isFeishu || isHarmony || hasParam;
-  } catch { return false; }
-}
+// H5 嵌入模式判定已抽至 @/lib/h5Mode（微信/飞书内嵌 或 ?h5=1）。
+// 注意：鸿蒙/华为浏览器是独立浏览器，不再降级为 H5 布局，直接走主布局的移动端适配。
 import {
   LayoutDashboard, Target, FolderKanban, CheckSquare, StickyNote,
   BarChart3, Users, Bell, Search, Menu, X, ChevronDown,
