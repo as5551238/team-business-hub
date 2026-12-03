@@ -56,7 +56,7 @@ describe('buildInboxItems', () => {
   });
 
   it('已忽略 / 已稍后的非任务条目不再出现；任务类不受影响', () => {
-    const dismiss = {}; const item: InboxItem = { id: 'c1', kind: 'mention', title: '', detailType: 'task', detailId: 't2', taskId: null, commentId: 'c1', priority: 1 };
+    const dismiss = {}; const item: InboxItem = { id: 'c1', kind: 'mention', title: '', detailType: 'task', detailId: 't2', taskId: null, commentId: 'c1', priority: 1, goalId: null, goalTitle: null, goalProgress: null };
     dismissItem(item, {
       getItem: (k: string) => k === 'tbh-inbox-dismiss' ? JSON.stringify(dismiss) : null,
       setItem: (_k: string, v: string) => { Object.assign(dismiss, JSON.parse(v)); },
@@ -72,6 +72,21 @@ describe('buildInboxItems', () => {
   });
 });
 
+describe('目标锚点', () => {
+  it('任务条目携带关联目标的标题与进度；无关联则为 null', () => {
+    const src = {
+      ...base,
+      goals: [{ id: 'g9', title: 'Team & Leadership', progress: 40, status: 'in_progress', leaderId: 'u1', supporterIds: [] }] as unknown as Goal[],
+      tasks: [task({ id: 't1', title: '逾期任务', dueDate: '2026-12-01', goalId: 'g9' }), task({ id: 't2', title: '今日任务', dueDate: TODAY })],
+    };
+    const items = buildInboxItems(src, {}, {}, NOW.getTime());
+    const t1 = items.find(i => i.id === 't1')!;
+    const t2 = items.find(i => i.id === 't2')!;
+    expect(t1).toMatchObject({ goalId: 'g9', goalTitle: 'Team & Leadership', goalProgress: 40 });
+    expect(t2).toMatchObject({ goalId: null, goalTitle: null, goalProgress: null });
+  });
+});
+
 describe('snooze', () => {
   it('各选项的目标时间', () => {
     expect(snoozeTargetTs('3h', NOW)).toBe(new Date(2026, 11, 3, 13).getTime());
@@ -83,7 +98,7 @@ describe('snooze', () => {
   it('snoozeItem 写入 map', () => {
     const store: Record<string, string> = {};
     const s = { getItem: (k: string) => store[k] ?? null, setItem: (k: string, v: string) => { store[k] = v; }, removeItem: (k: string) => { delete store[k]; } };
-    const item: InboxItem = { id: 'r1', kind: 'risk', title: '', detailType: 'task', detailId: 'r1', taskId: null, commentId: null, priority: 2 };
+    const item: InboxItem = { id: 'r1', kind: 'risk', title: '', detailType: 'task', detailId: 'r1', taskId: null, commentId: null, priority: 2, goalId: null, goalTitle: null, goalProgress: null };
     snoozeItem(item, 'tonight', s, NOW);
     expect(getSnoozeMap(s).r1).toBe(new Date(2026, 11, 3, 20).getTime());
   });

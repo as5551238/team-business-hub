@@ -12,7 +12,7 @@ import { generateMorningBriefingLocal } from '@/lib/ai/aiMorningBriefing';
 import { buildInboxItems, snoozeItem, dismissItem, getSnoozeMap, getDismissMap, SNOOZE_OPTIONS, snoozeTargetTs, type InboxItem } from '@/lib/inboxModel';
 import { takeDigestIfDue } from '@/lib/browserNotify';
 import { SwipeRow } from '@/components/mobile/SwipeRow';
-import { CheckCircle2, Circle, AlertTriangle, Clock, PlayCircle, AtSign, Lock, ShieldQuestion, X } from 'lucide-react';
+import { CheckCircle2, Circle, AlertTriangle, Clock, PlayCircle, AtSign, Lock, ShieldQuestion, X, Target } from 'lucide-react';
 import type { Task } from '@/types';
 
 interface Props {
@@ -121,6 +121,22 @@ export function MobileToday({ onOpenDetail }: Props) {
     <SwipeRow key={`${item.kind}:${item.id}`} leading={leadingFor(item)} onClick={() => !isDone && openItem(item)} onSnooze={() => setSnoozeTarget(item)} ariaLabel={item.title} tone={tone}>
       <p className={`text-sm leading-snug ${isDone ? 'line-through opacity-60' : ''}`}>{item.title}</p>
       {item.sub && <p className={`text-[11px] mt-0.5 ${item.kind === 'overdue' ? 'text-red-500' : 'text-muted-foreground'}`}>{item.sub}</p>}
+      {/* 目标锚点：这条任务服务于哪个目标 */}
+      {item.goalId && item.goalTitle != null && (
+        <div
+          className="mt-1.5 flex items-center gap-1.5 rounded-md bg-indigo-50 dark:bg-indigo-900/30 px-1.5 py-1 cursor-pointer"
+          onClick={e => { e.stopPropagation(); onOpenDetail(item.goalId!, 'goal'); }}
+          role="button"
+          tabIndex={0}
+          onKeyDown={e => { if (e.key === 'Enter') { e.stopPropagation(); onOpenDetail(item.goalId!, 'goal'); } }}
+          aria-label={`目标：${item.goalTitle}`}
+        >
+          <Target size={11} className="text-indigo-600 shrink-0" />
+          <span className="text-[10px] text-indigo-700 dark:text-indigo-300 truncate flex-1">{item.goalTitle}</span>
+          <span className="h-1 w-10 bg-indigo-200 dark:bg-indigo-800 rounded-full overflow-hidden shrink-0"><span className="block h-full bg-indigo-500 rounded-full" style={{ width: `${item.goalProgress ?? 0}%` }} /></span>
+          <span className="text-[10px] text-indigo-700 dark:text-indigo-300 font-medium shrink-0">{item.goalProgress}%</span>
+        </div>
+      )}
     </SwipeRow>
   );
 

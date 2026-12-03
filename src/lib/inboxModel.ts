@@ -26,6 +26,10 @@ export interface InboxItem {
   /** 评论 id（标记已读用） */
   commentId: string | null;
   priority: 1 | 2 | 3; // 1 最高
+  /** 目标锚点：该条目关联的目标（阶段 3「目标锚定的今日」） */
+  goalId: string | null;
+  goalTitle: string | null;
+  goalProgress: number | null;
 }
 
 export const SNOOZE_KEY = 'tbh-inbox-snooze';
@@ -106,6 +110,8 @@ export interface InboxSource {
   today: string;
 }
 
+const NO_GOAL = { goalId: null, goalTitle: null, goalProgress: null } as const;
+
 /**
  * 构建收件箱条目（已按优先级排序，已过滤 snooze / dismiss 的非任务项）。
  * 任务类条目即使被 snooze（改期）也会按新的截止日自然重新归类，因此不在此过滤。
@@ -115,25 +121,31 @@ export function buildInboxItems(src: InboxSource, snooze: Record<string, number>
   if (!userId) return [];
   const mine = (t: Task) => t.leaderId === userId || (t.supporterIds ?? []).includes(userId);
   const open = (t: Task) => t.status !== 'done' && t.status !== 'cancelled';
+  const goalById = new Map(goals.map(g => [g.id, g]));
+  const anchor = (t: Task) => {
+    const g = t.goalId ? goalById.get(t.goalId) : undefined;
+    return g ? { goalId: g.id, goalTitle: g.title, goalProgress: Math.round(g.progress || 0) } : NO_GOAL;
+  };
   const out: InboxItem[] = [];
 
   for (const t of tasks) {
     if (!mine(t) || !open(t)) continue;
-    if (t.dueDate && t.dueDate < today) out.push({ id: t.id, kind: 'overdue', title: t.title, sub: `逾期 ${t.dueDate.slice(5)}`, detailType: 'task', detailId: t.id, taskId: t.id, commentId: null, priority: 1 });
-    else if (t.dueDate === today) out.push({ id: t.id, kind: 'dueToday', title: t.title, sub: '今天到期', detailType: 'task', detailId: t.id, taskId: t.id, commentId: null, priority: 1 });
-    else if (t.status === 'blocked') out.push({ id: t.id, kind: 'blocked', title: t.title, sub: `被 ${t.blockedBy?.length ?? 0} 个任务阻塞`, detailType: 'task', detailId: t.id, taskId: t.id, commentId: null, priority: 2 });
+    const a = anchor(t);
+    if (t.dueDate && t.dueDate < today) out.push({ id: t.id, kind: 'overdue', title: t.title, sub: `逾期 ${t.dueDate.slice(5)}`, detailType: 'task', detailId: t.id, taskId: t.id, commentId: null, priority: 1, ...a });
+    else if (t.dueDate === today) out.push({ id: t.id, kind: 'dueToday', title: t.title, sub: '今天到期', detailType: 'task', detailId: t.id, taskId: t.id, commentId: null, priority: 1, ...a });
+    else if (t.status === 'blocked') out.push({ id: t.id, kind: 'blocked', title: t.title, sub: `被 ${t.blockedBy?.length ?? 0} 个任务阻塞`, detailType: 'task', detailId: t.id, taskId: t.id, commentId: null, priority: 2, ...a });
   }
 
   for (const c of comments) {
     if (!(c.mentionedMemberIds ?? []).includes(userId) || c.isRead) continue;
-    const it: InboxItem = { id: c.id, kind: 'mention', title: c.content?.slice(0, 80) || '(无内容)', sub: `${c.memberName} · @了我`, detailType: c.itemType === 'goal' || c.itemType === 'project' ? c.itemType : 'task', detailId: c.itemId, taskId: null, commentId: c.id, priority: 1 };
+    const it: InboxItem = { id: c.id, kind: 'mention', title: c.content?.slice(0, 80) || '(无内容)', sub: `${c.memberName} · @了我`, detailType: c.itemType === 'goal' || c.itemType === 'project' ? c.itemType : 'task', detailId: c.itemId, taskId: null, commentId: c.id, priority: 1, ...NO_GOAL };
     if (!isDismissed(it, dismiss) && !isSnoozed(it, snooze, now)) out.push(it);
   }
 
   if (isAdmin) {
     for (const g of goals) {
       if (g.approvalStatus !== 'pending') continue;
-      const it: InboxItem = { id: g.id, kind: 'approval', title: g.title, sub: '目标待审批', detailType: 'goal', detailId: g.id, taskId: null, commentId: null, priority: 2 };
+      const it: InboxItem = { id: g.id, kind: 'approval', title: g.title, sub: '目标待审批', detailType: 'goal', detailId: g.id, taskId: null, commentId: null, priority: 2, ...NO_GOAL };
       if (!isDismissed(it, dismiss) && !isSnoozed(it, snooze, now)) out.push(it);
     }
   }
@@ -142,7 +154,7 @@ export function buildInboxItems(src: InboxSource, snooze: Record<string, number>
     if (!r.itemId) continue;
     const t = tasks.find(x => x.id === r.itemId);
     if (t && !mine(t)) continue; // 只收与我相关的风险
-    const it: InboxItem = { id: r.itemId, kind: 'risk', title: r.itemTitle, sub: r.description.slice(0, 60), detailType: 'task', detailId: r.itemId, taskId: null, commentId: null, priority: r.severity === 'critical' ? 1 : 2 };
+    const it: InboxItem = { id: r.itemId, kind: 'risk', title: r.itemTitle, sub: r.description.slice(0, 60), detailType: 'task', detailId: r.itemId, taskId: null, commentId: null, priority: r.severity === 'critical' ? 1 : 2, ...NO_GOAL };
     if (!isDismissed(it, dismiss) && !isSnoozed(it, snooze, now)) out.push(it);
   }
 

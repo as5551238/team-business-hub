@@ -126,7 +126,7 @@ export function MobileMe({ onNavigate, onOpenAssistant }: Props) {
             <input type="time" value={policy.quietEnd} onChange={e => update({ quietEnd: e.target.value })} disabled={!policy.quietEnabled} className="text-xs border border-input rounded-lg px-2 py-1 bg-card disabled:opacity-50" aria-label="安静结束时间" />
             <Toggle checked={policy.quietEnabled} onChange={v => update({ quietEnabled: v })} label="安静时段开关" />
           </div>
-          <button onClick={() => update({ digestEnabled: !policy.digestEnabled })} className="w-full flex items-center gap-3 p-3 text-left active:bg-muted transition-colors" role="switch" aria-checked={policy.digestEnabled}>
+          <button onClick={() => update({ digestEnabled: !policy.digestEnabled })} className="w-full flex items-center gap-3 p-3 text-left active:bg-muted transition-colors" role="switch" aria-checked={policy.digestEnabled} aria-label="每日摘要">
             <Bell size={18} className="text-slate-600 dark:text-slate-300 shrink-0" />
             <span className="flex-1">
               <span className="block text-sm">每日摘要</span>
