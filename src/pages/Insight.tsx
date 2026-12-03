@@ -3,7 +3,7 @@ import { useStore } from '@/store/useStore';
 import { useViewingMember, useReviewList, usePermissions } from '@/store/hooks';
 import { isAdminRole } from '@/lib/roleUtils';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from 'recharts';
-import { BarChart3, Target, CheckCircle2, Clock, TrendingUp, Users, FolderKanban, FileText, Lightbulb, Save, Calendar, Brain, Sparkles } from 'lucide-react';
+import { BarChart3, Target, CheckCircle2, Clock, TrendingUp, Users, FolderKanban, FileText, Lightbulb, Save, Calendar, Brain, Sparkles, MoveHorizontal } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { TabErrorBoundary, TabLoader } from '@/components/TabErrorBoundary';
 import ViewModeSwitch from '@/components/ViewModeSwitch';
@@ -311,8 +311,8 @@ export default function Insight() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="bg-card rounded-xl border border-border shadow-sm p-5">
               <h3 className="font-semibold text-sm mb-4 flex items-center gap-2"><TrendingUp size={16} className="text-primary" />周任务趋势</h3>
-              <div className="overflow-x-auto -mx-5 px-5">
-                <div className="min-w-[400px]">
+              <div className="md:overflow-x-auto md:-mx-5 md:px-5">
+                <div className="min-w-0 md:min-w-[400px]">
                   <ResponsiveContainer width="100%" height={260}>
                     <AreaChart data={weeklyTrend}>
                       <defs>
@@ -345,8 +345,8 @@ export default function Insight() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="bg-card rounded-xl border border-border shadow-sm p-5">
               <h3 className="font-semibold text-sm mb-4 flex items-center gap-2"><Users size={16} className="text-primary" />成员任务分布 (Top 10)</h3>
-              <div className="overflow-x-auto -mx-5 px-5">
-                <div className="min-w-[400px]">
+              <div className="md:overflow-x-auto md:-mx-5 md:px-5">
+                <div className="min-w-0 md:min-w-[400px]">
                   <ResponsiveContainer width="100%" height={280}>
                     <BarChart data={memberTaskStats} layout="vertical">
                       <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
@@ -494,6 +494,10 @@ export default function Insight() {
               <h3 className="font-semibold text-sm flex items-center gap-2"><BarChart3 size={16} className="text-primary" />成员对比分析</h3>
               <EmptyState title="活跃成员关键指标一览，按完成率排序" compact />
             </div>
+            {/* 移动端横滑提示（业界惯例：宽表格保留横滑 + 可见性提示） */}
+            <div className="md:hidden px-5 pb-1 text-[11px] text-muted-foreground flex items-center gap-1">
+              <MoveHorizontal size={12} />左右滑动查看完整数据
+            </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead><tr className="border-b border-border bg-muted/50"><th className="px-5 py-3 text-left font-medium text-muted-foreground">成员</th><th className="px-5 py-3 text-center font-medium text-muted-foreground">目标数</th><th className="px-5 py-3 text-center font-medium text-muted-foreground">项目数</th><th className="px-5 py-3 text-center font-medium text-muted-foreground">任务总数</th><th className="px-5 py-3 text-center font-medium text-muted-foreground">已完成</th><th className="px-5 py-3 text-center font-medium text-muted-foreground">完成率</th><th className="px-5 py-3 text-center font-medium text-muted-foreground">逾期</th></tr></thead>
@@ -517,8 +521,8 @@ export default function Insight() {
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div className="bg-card rounded-xl border border-border shadow-sm p-5">
               <h3 className="font-semibold text-sm mb-4 flex items-center gap-2"><TrendingUp size={16} className="text-primary" />完成率对比</h3>
-              <div className="overflow-x-auto -mx-5 px-5">
-                <div className="min-w-[400px]">
+              <div className="md:overflow-x-auto md:-mx-5 md:px-5">
+                <div className="min-w-0 md:min-w-[400px]">
                   <ResponsiveContainer width="100%" height={300}>
                     <BarChart data={comparisonData}>
                       <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
@@ -534,8 +538,8 @@ export default function Insight() {
             </div>
             <div className="bg-card rounded-xl border border-border shadow-sm p-5">
               <h3 className="font-semibold text-sm mb-4 flex items-center gap-2"><Target size={16} className="text-primary" />任务量分布</h3>
-              <div className="overflow-x-auto -mx-5 px-5">
-                <div className="min-w-[400px]">
+              <div className="md:overflow-x-auto md:-mx-5 md:px-5">
+                <div className="min-w-0 md:min-w-[400px]">
                   <ResponsiveContainer width="100%" height={300}>
                     <BarChart data={comparisonData} layout="vertical">
                       <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />

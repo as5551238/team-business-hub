@@ -182,11 +182,15 @@ export default function Admin({ activeTab }: { activeTab?: string }) {
         ))}
       </nav>
 
-      {/* Mobile tab selector (replaces sidebar on small screens) */}
-      <div className="md:hidden fixed bottom-16 left-0 right-0 z-40 bg-background border-b border-border px-2 py-1 flex gap-1 overflow-x-auto">
+      {/* Mobile tab selector — 顶部 wrap 网格（对标飞书工作台范式）
+          2026-12-03 P0：原 fixed bottom-16 + overflow-x-auto 横滑设计，17 个 Tab
+          需横滑 952px 才能到达末位功能（“看得见摸不着”）。改为内容流顶部 wrap 网格，
+          全量可达零横滑。 */}
+      <div className="flex-1 flex flex-col min-w-0">
+      <div className="md:hidden bg-muted/40 border-b border-border px-2 py-1.5 flex flex-wrap gap-1">
         {visibleGroups.flatMap(g => g.tabs).map(t => (
           <button key={t.key} onClick={() => handleTabChange(t.key)}
-            className={`flex items-center gap-1 px-2 py-1 text-xs whitespace-nowrap rounded transition-colors ${tab === t.key ? 'bg-primary/10 text-primary font-medium' : 'text-muted-foreground hover:bg-muted'}`}>
+            className={`flex items-center gap-1 px-2 py-1 text-xs whitespace-nowrap rounded-md transition-colors ${tab === t.key ? 'bg-primary text-primary-foreground font-medium shadow-sm' : 'bg-card text-muted-foreground hover:bg-muted'}`}>
             <t.icon size={12} />
             <span>{t.label}</span>
           </button>
@@ -194,7 +198,7 @@ export default function Admin({ activeTab }: { activeTab?: string }) {
       </div>
 
       {/* Main content area */}
-      <div className="flex-1 min-w-0 overflow-y-auto p-4 md:p-6 md:pt-4 pt-10 pb-28 md:pb-6">
+      <div className="flex-1 min-w-0 overflow-y-auto p-4 md:p-6 md:pt-4 pb-24 md:pb-6">
         <div className="mb-4">
           <h1 className="text-xl font-bold">{TAB_LABELS[tab]}</h1>
         </div>
@@ -221,6 +225,7 @@ export default function Admin({ activeTab }: { activeTab?: string }) {
           {tab === 'templates' && <TabErrorBoundary key="templates" name={TAB_LABELS.templates}><Suspense fallback={<TabLoader />}><TemplateMarketTab /></Suspense></TabErrorBoundary>}
           {tab === 'privacy' && <TabErrorBoundary key="privacy" name={TAB_LABELS.privacy}><Suspense fallback={<TabLoader />}><PrivacySection onBack={() => setTab('team')} /></Suspense></TabErrorBoundary>}
         </div>
+      </div>
       </div>
     </div>
   );
