@@ -33,6 +33,9 @@ interface ChatMessage {
   intentData?: ParsedIntent;
   /** 触发右侧面板切换的信号 */
   signalPanel?: 'quadrant' | 'today' | 'briefing' | 'report' | 'risk';
+  /** 待人工确认的 AI 动作（对标 Slack「AI 生成内容人工复核」）：确认前不执行 */
+  pendingAction?: unknown;
+  confirmState?: 'pending' | 'executed' | 'cancelled';
 }
 
 export interface AiHomepageChatProps {
@@ -131,20 +134,19 @@ export function AiHomepageChat({ onPanelChange, activePanel, className }: AiHome
           if (currentAgent.allowedActions.includes(intent.actionId)) {
             const { action, description } = executeIntent(intent, state, { itemId: '', itemType: 'task' });
             if (action && !('error' in action)) {
-              // executeIntent 返回的 action 类型与 Action 联合类型不严格匹配，使用 as any 安全分发
-              dispatch(action as any);
+              // 人工确认门：AI 解析出的写操作先量示，用户确认后才执行
               const signal = intent.actionId.includes('goal') ? 'quadrant' :
                 intent.actionId.includes('risk') || intent.actionId.includes('predict') ? 'risk' :
                 intent.actionId.includes('report') || intent.actionId.includes('summary') ? 'report' : 'quadrant';
               setMessages(prev => [...prev, {
                 role: 'assistant',
-                content: `✅ ${description}`,
+                content: `我准备执行：${description}`,
                 timestamp: Date.now(),
                 agentId: currentAgent.id,
-                actionExecuted: true,
+                pendingAction: action,
+                confirmState: 'pending',
                 signalPanel: signal,
               }]);
-              if (onPanelChange) onPanelChange(signal as 'quadrant' | 'today' | 'briefing' | 'report' | 'risk');
               trackAIChat(text.length, 'action');
             } else {
               const errMsg = action && 'error' in action ? action.error : '执行失败';
@@ -201,6 +203,23 @@ export function AiHomepageChat({ onPanelChange, activePanel, className }: AiHome
       setIsTyping(false);
     }
   }, [input, isTyping, currentAgent, state, dispatch, globalContext, chatHistory, onPanelChange]);
+
+  /** 用户确认后执行 AI 解析出的动作 */
+  const confirmPending = useCallback((ts: number) => {
+    let action: unknown; let signal: ChatMessage['signalPanel'];
+    setMessages(prev => prev.map(m => {
+      if (m.timestamp !== ts || !m.pendingAction) return m;
+      action = m.pendingAction; signal = m.signalPanel;
+      return { ...m, actionExecuted: true, confirmState: 'executed' as const, content: `✅ 已执行：${m.content.replace(/^我准备执行：/, '')}` };
+    }));
+    if (action) dispatch(action as any);
+    if (onPanelChange && signal) onPanelChange(signal as 'quadrant' | 'today' | 'briefing' | 'report' | 'risk');
+  }, [dispatch, onPanelChange]);
+
+  /** 用户取消待确认动作（不执行任何写操作） */
+  const cancelPending = useCallback((ts: number) => {
+    setMessages(prev => prev.map(m => m.timestamp === ts ? { ...m, confirmState: 'cancelled' as const } : m));
+  }, []);
 
   return (
     <div className={cn('flex flex-col h-full', className)}>
@@ -277,13 +296,23 @@ export function AiHomepageChat({ onPanelChange, activePanel, className }: AiHome
               'max-w-[85%] rounded-lg px-3 py-2 text-xs leading-relaxed whitespace-pre-wrap',
               msg.role === 'user'
                 ? 'bg-primary text-primary-foreground'
-                : msg.actionExecuted
+                : msg.actionExecuted || msg.confirmState === 'executed'
                   ? 'bg-emerald-50 dark:bg-emerald-900/20 border border-emerald-200 dark:border-emerald-800'
+                  : msg.confirmState === 'pending'
+                    ? 'bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800'
                   : msg.isError
                     ? 'bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800'
                     : 'bg-muted'
             )}>
               {msg.content}
+              {msg.pendingAction && msg.confirmState === 'pending' && (
+                <div className="mt-2 flex items-center gap-2 flex-wrap" onClick={e => e.stopPropagation()}>
+                  <span className="text-[10px] text-muted-foreground">执行前请确认</span>
+                  <Button size="sm" className="h-7 px-2.5 text-[11px]" onClick={() => confirmPending(msg.timestamp)}>确认执行</Button>
+                  <Button size="sm" variant="outline" className="h-7 px-2.5 text-[11px]" onClick={() => cancelPending(msg.timestamp)}>取消</Button>
+                </div>
+              )}
+              {msg.confirmState === 'cancelled' && <span className="block text-[10px] text-muted-foreground mt-1">已取消，未执行</span>}
             </div>
           </div>
         ))}

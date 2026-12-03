@@ -1,15 +1,18 @@
 /**
- * MobileToday — 移动端「今日」首屏（个人指挥台）
+ * MobileToday — 移动端「今日」首屏（个人指挥台 + 收件箱）
  *
  * 对标：Todoist "Today"（只显示此刻相关）+ Linear "Inbox"（只呈现需要我处理的）。
- * 结构：Hero（今日 x/y + AI 一句话建议）→ 逾期 → 今日到期 → 进行中 → 需要关注（@我 / 阻塞）
- * 每个任务行可直接勾选完成；点击行打开详情。
+ * 结构：Hero（今日 x/y + AI 一句话建议）→ 摘要横幅（通知纪律）→ 逾期 → 今日到期 → 进行中 → 需要关注
+ * 每个条目：勾选完成 / 左滑或点时钟「稍后处理」/ 点击打开详情。
  */
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, useEffect, useCallback, type ReactNode } from 'react';
 import { useStore } from '@/store/useStore';
 import { activeTasks, activeGoals } from '@/store/shared';
 import { generateMorningBriefingLocal } from '@/lib/ai/aiMorningBriefing';
-import { CheckCircle2, Circle, AlertTriangle, Clock, PlayCircle, AtSign, Lock, ChevronRight, Target } from 'lucide-react';
+import { buildInboxItems, snoozeItem, dismissItem, getSnoozeMap, getDismissMap, SNOOZE_OPTIONS, snoozeTargetTs, type InboxItem } from '@/lib/inboxModel';
+import { takeDigestIfDue } from '@/lib/browserNotify';
+import { SwipeRow } from '@/components/mobile/SwipeRow';
+import { CheckCircle2, Circle, AlertTriangle, Clock, PlayCircle, AtSign, Lock, ShieldQuestion, X } from 'lucide-react';
 import type { Task } from '@/types';
 
 interface Props {
@@ -22,92 +25,117 @@ function todayISO(): string {
 }
 
 type DetailType = 'goal' | 'project' | 'task';
-type Tone = 'red' | 'blue' | 'gray';
-interface Row { id: string; title: string; goalId: string | null; sub?: string; tone: Tone }
 
 export function MobileToday({ onOpenDetail }: Props) {
   const { state, dispatch } = useStore();
-  // 刚勾选的任务先本地标记为完成，避免从列表瞬间消失造成跳动
   const [justDone, setJustDone] = useState<Set<string>>(() => new Set());
+  const [snoozeTarget, setSnoozeTarget] = useState<InboxItem | null>(null);
+  const [digest, setDigest] = useState<string | null>(null);
   const userId = state.currentUser?.id;
   const today = todayISO();
 
+  // 通知纪律：应用打开时若摘要到期则展示一次
+  useEffect(() => { setDigest(takeDigestIfDue()); }, []);
+
   const tasks = activeTasks(state.tasks) as Task[];
   const goals = activeGoals(state.goals);
-  const goalById = useMemo(() => new Map(goals.map(g => [g.id, g])), [goals]);
+  const isAdmin = state.currentUser?.role === 'admin' || state.currentUser?.role === 'owner';
 
   const isMine = (t: Task) => t.leaderId === userId || (t.supporterIds ?? []).includes(userId ?? '');
-  const isOpen = (t: Task) => t.status !== 'done' && t.status !== 'cancelled';
 
-  const overdue = useMemo(() => tasks.filter(t => isMine(t) && isOpen(t) && !!t.dueDate && t.dueDate < today), [tasks, userId, today]); // eslint-disable-line react-hooks/exhaustive-deps
-  const dueToday = useMemo(() => tasks.filter(t => isMine(t) && isOpen(t) && t.dueDate === today), [tasks, userId, today]); // eslint-disable-line react-hooks/exhaustive-deps
+  const briefing = useMemo(() => generateMorningBriefingLocal(state), [state]);
+  const inbox = useMemo(
+    () => buildInboxItems({ tasks, goals, comments: state.comments || [], risks: briefing.riskAlerts, userId, isAdmin, today }, getSnoozeMap(), getDismissMap()),
+    [tasks, goals, state.comments, briefing, userId, isAdmin, today],
+  );
+
+  const overdue = inbox.filter(i => i.kind === 'overdue');
+  const dueToday = inbox.filter(i => i.kind === 'dueToday');
+  const attention = inbox.filter(i => ['blocked', 'mention', 'approval', 'risk'].includes(i.kind));
   const inProgress = useMemo(() => tasks.filter(t => isMine(t) && t.status === 'in_progress' && t.dueDate !== today && !(!!t.dueDate && t.dueDate < today)), [tasks, userId, today]); // eslint-disable-line react-hooks/exhaustive-deps
-  const blocked = useMemo(() => tasks.filter(t => isMine(t) && t.status === 'blocked'), [tasks, userId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const unreadMentions = useMemo(() => (state.comments || []).filter(c => !!userId && (c.mentionedMemberIds ?? []).includes(userId) && !c.isRead), [state.comments, userId]);
 
   const doneToday = useMemo(() => tasks.filter(t => t.leaderId === userId && t.status === 'done' && ((t.completedAt || t.updatedAt || '').slice(0, 10) === today)).length, [tasks, userId, today]);
-  const visibleJustDone = [...overdue, ...dueToday].filter(t => justDone.has(t.id)).length;
+  const visibleJustDone = [...overdue, ...dueToday].filter(i => justDone.has(i.id)).length;
   const doneCount = doneToday + visibleJustDone;
-  const remaining = overdue.filter(t => !justDone.has(t.id)).length + dueToday.filter(t => !justDone.has(t.id)).length;
+  const remaining = overdue.filter(i => !justDone.has(i.id)).length + dueToday.filter(i => !justDone.has(i.id)).length;
   const totalCount = doneCount + remaining;
   const pct = totalCount === 0 ? 100 : Math.round((doneCount / totalCount) * 100);
-
-  // AI 晨间简报（本地生成，无需 LLM）：复用已有生成器，只取风险信号
-  const briefing = useMemo(() => generateMorningBriefingLocal(state), [state]);
-  const myRisks = briefing.riskAlerts.filter(r => {
-    const t = tasks.find(x => x.id === r.itemId);
-    return t ? isMine(t) : true;
-  });
 
   const suggestion = useMemo(() => {
     const parts: string[] = [];
     if (overdue.length) parts.push(`有 ${overdue.length} 项逾期任务需优先处理`);
-    if (myRisks.length) parts.push(`检测到 ${myRisks.length} 个风险信号`);
+    const risks = attention.filter(i => i.kind === 'risk').length;
+    if (risks) parts.push(`检测到 ${risks} 个风险信号`);
     if (!parts.length && dueToday.length) parts.push(`今天有 ${dueToday.length} 项到期，按节奏推进`);
     if (!parts.length) parts.push('今日无紧急事项，适合推进中长期目标');
     return parts.join('；') + '。';
-  }, [overdue.length, myRisks.length, dueToday.length]);
+  }, [overdue.length, dueToday.length, attention]);
 
-  function complete(id: string) {
+  const complete = useCallback((id: string) => {
     setJustDone(prev => { const n = new Set(prev); n.add(id); return n; });
     dispatch({ type: 'UPDATE_TASK', payload: { id, updates: { status: 'done' } } });
-  }
+  }, [dispatch]);
+
+  const openItem = useCallback((item: InboxItem) => {
+    if (item.commentId) dispatch({ type: 'UPDATE_COMMENT', payload: { id: item.commentId, updates: { isRead: true } } });
+    onOpenDetail(item.detailId, item.detailType);
+  }, [dispatch, onOpenDetail]);
+
+  const confirmSnooze = useCallback((key: string) => {
+    const item = snoozeTarget;
+    if (!item) return;
+    if (item.taskId) {
+      // 任务：真实改期到稍后目标日（用户在任务页可见）
+      const d = new Date(snoozeTargetTs(key));
+      const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      dispatch({ type: 'UPDATE_TASK', payload: { id: item.taskId, updates: { dueDate: iso } } });
+    } else {
+      snoozeItem(item, key);
+    }
+    setSnoozeTarget(null);
+  }, [snoozeTarget, dispatch]);
+
+  const ignoreItem = useCallback(() => {
+    if (snoozeTarget) dismissItem(snoozeTarget);
+    setSnoozeTarget(null);
+  }, [snoozeTarget]);
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? '早上好' : hour < 18 ? '下午好' : '晚上好';
   const firstName = (state.currentUser?.name || '').slice(0, 3);
 
-  const toRows = (list: Task[], sub: (t: Task) => string, tone: Tone): Row[] =>
-    list.map(t => ({ id: t.id, title: t.title, goalId: t.goalId ?? null, sub: sub(t), tone }));
-
-  const sections: { key: string; title: string; icon: ReactNode; rows: Row[]; empty?: string }[] = [
-    { key: 'overdue', title: `逾期 (${overdue.length})`, icon: <AlertTriangle size={15} className="text-red-600" />, rows: toRows(overdue, t => `逾期 ${t.dueDate?.slice(5) ?? ''}`, 'red'), empty: '没有逾期，保持得很好' },
-    { key: 'due', title: `今日到期 (${dueToday.length})`, icon: <Clock size={15} className="text-blue-600" />, rows: toRows(dueToday, () => '今天', 'blue'), empty: '今天没有到期任务' },
-    { key: 'prog', title: `进行中 (${inProgress.length})`, icon: <PlayCircle size={15} className="text-emerald-600" />, rows: toRows(inProgress, t => (t.dueDate ? `截止 ${t.dueDate.slice(5)}` : ''), 'gray'), empty: '暂无进行中任务' },
-  ];
-
-  const goalChip = (goalId: string | null) => {
-    if (!goalId) return null;
-    const g = goalById.get(goalId);
-    if (!g) return null;
-    return (
-      <span
-        className="inline-flex items-center gap-1 text-[10px] text-indigo-600 bg-indigo-50 dark:bg-indigo-900/30 dark:text-indigo-300 rounded-full px-1.5 py-0.5 mt-1"
-        onClick={e => { e.stopPropagation(); onOpenDetail(g.id, 'goal'); }}
-        role="button"
-        tabIndex={0}
-        onKeyDown={e => { if (e.key === 'Enter') { e.stopPropagation(); onOpenDetail(g.id, 'goal'); } }}
-      >
-        <Target size={10} /> {g.title.slice(0, 12)} {Math.round(g.progress || 0)}%
-      </span>
-    );
+  const leadingFor = (item: InboxItem): ReactNode => {
+    if (item.taskId && item.kind !== 'blocked') {
+      const done = justDone.has(item.id);
+      return (
+        <button onClick={e => { e.stopPropagation(); complete(item.taskId!); }} disabled={done} aria-label={done ? '已完成' : `完成 ${item.title}`} className="text-muted-foreground hover:text-primary disabled:text-emerald-600">
+          {done ? <CheckCircle2 size={22} className="text-emerald-600" /> : <Circle size={22} />}
+        </button>
+      );
+    }
+    const icon = item.kind === 'blocked' ? <Lock size={18} className="text-amber-600" /> : item.kind === 'mention' ? <AtSign size={18} className="text-purple-600" /> : item.kind === 'approval' ? <ShieldQuestion size={18} className="text-indigo-600" /> : <AlertTriangle size={18} className="text-rose-600" />;
+    return <span className="w-[22px] flex justify-center">{icon}</span>;
   };
 
-  const attentionCount = unreadMentions.length + blocked.length;
-  const everythingDone = remaining === 0 && inProgress.length === 0 && attentionCount === 0;
+  const row = (item: InboxItem, tone: 'red' | 'purple' | 'amber' | 'default', isDone: boolean) => (
+    <SwipeRow key={`${item.kind}:${item.id}`} leading={leadingFor(item)} onClick={() => !isDone && openItem(item)} onSnooze={() => setSnoozeTarget(item)} ariaLabel={item.title} tone={tone}>
+      <p className={`text-sm leading-snug ${isDone ? 'line-through opacity-60' : ''}`}>{item.title}</p>
+      {item.sub && <p className={`text-[11px] mt-0.5 ${item.kind === 'overdue' ? 'text-red-500' : 'text-muted-foreground'}`}>{item.sub}</p>}
+    </SwipeRow>
+  );
+
+  const everythingDone = remaining === 0 && inProgress.length === 0 && attention.length === 0;
 
   return (
     <div className="space-y-4">
+      {/* 摘要横幅（通知纪律：安静时段积压的通知在此一次性呈现） */}
+      {digest && (
+        <div className="flex items-start gap-2 p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-xs" role="status">
+          <span className="flex-1">📬 {digest}</span>
+          <button onClick={() => setDigest(null)} className="p-0.5 rounded hover:bg-amber-100 dark:hover:bg-amber-900/40" aria-label="关闭摘要"><X size={14} /></button>
+        </div>
+      )}
+
       {/* Hero */}
       <section className="rounded-2xl bg-gradient-to-br from-primary to-blue-500 text-white p-4 shadow-lg" aria-label="今日概览">
         <div className="flex items-end justify-between">
@@ -123,64 +151,40 @@ export function MobileToday({ onOpenDetail }: Props) {
         <p className="text-xs mt-3 leading-relaxed opacity-95">💡 {suggestion}</p>
       </section>
 
-      {/* Task stream */}
-      {sections.map(sec => (
-        <section key={sec.key} aria-label={sec.title}>
-          <h3 className="flex items-center gap-1.5 text-sm font-semibold mb-2">{sec.icon}{sec.title}</h3>
-          {sec.rows.length === 0 ? (
-            <p className="text-xs text-muted-foreground py-2">{sec.empty}</p>
-          ) : (
-            <div className="space-y-2">
-              {sec.rows.map(r => {
-                const done = justDone.has(r.id);
-                return (
-                  <div key={r.id} className={`flex items-start gap-3 p-3 rounded-xl border bg-card transition-all ${done ? 'opacity-50' : 'border-border active:bg-muted'} ${!done && r.tone === 'red' ? 'border-red-200 dark:border-red-900/40' : ''}`}>
-                    <button onClick={() => complete(r.id)} disabled={done} aria-label={done ? '已完成' : `完成 ${r.title}`} className="mt-0.5 shrink-0 text-muted-foreground hover:text-primary disabled:text-emerald-600">
-                      {done ? <CheckCircle2 size={22} className="text-emerald-600" /> : <Circle size={22} />}
-                    </button>
-                    <div
-                      className="flex-1 min-w-0 cursor-pointer"
-                      onClick={() => { if (!done) onOpenDetail(r.id, 'task'); }}
-                      role="button"
-                      tabIndex={0}
-                      onKeyDown={e => { if (e.key === 'Enter' && !done) onOpenDetail(r.id, 'task'); }}
-                    >
-                      <p className={`text-sm leading-snug ${done ? 'line-through' : ''}`}>{r.title}</p>
-                      {r.sub && <p className={`text-[11px] mt-0.5 ${r.tone === 'red' ? 'text-red-500' : 'text-muted-foreground'}`}>{r.sub}</p>}
-                      {goalChip(r.goalId)}
-                    </div>
-                    <ChevronRight size={16} className="text-muted-foreground/50 shrink-0 mt-1" />
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      ))}
+      {/* 逾期 */}
+      <section aria-label="逾期">
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold mb-2"><AlertTriangle size={15} className="text-red-600" />逾期 ({overdue.length})</h3>
+        {overdue.length === 0 ? <p className="text-xs text-muted-foreground py-2">没有逾期，保持得很好</p> : <div className="space-y-2">{overdue.map(i => row(i, 'red', justDone.has(i.id)))}</div>}
+      </section>
 
-      {/* 需要关注：@我 / 阻塞 */}
-      {attentionCount > 0 && (
+      {/* 今日到期 */}
+      <section aria-label="今日到期">
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold mb-2"><Clock size={15} className="text-blue-600" />今日到期 ({dueToday.length})</h3>
+        {dueToday.length === 0 ? <p className="text-xs text-muted-foreground py-2">今天没有到期任务</p> : <div className="space-y-2">{dueToday.map(i => row(i, 'default', justDone.has(i.id)))}</div>}
+      </section>
+
+      {/* 需要关注（收件箱：阻塞 / @我 / 审批 / 风险） */}
+      {attention.length > 0 && (
         <section aria-label="需要关注">
-          <h3 className="flex items-center gap-1.5 text-sm font-semibold mb-2"><AtSign size={15} className="text-purple-600" />需要关注 ({attentionCount})</h3>
+          <h3 className="flex items-center gap-1.5 text-sm font-semibold mb-2"><AtSign size={15} className="text-purple-600" />需要关注 ({attention.length})</h3>
           <div className="space-y-2">
-            {unreadMentions.slice(0, 5).map(c => {
-              const type: DetailType = c.itemType === 'goal' || c.itemType === 'project' ? c.itemType : 'task';
-              return (
-                <div key={c.id} className="flex items-start gap-3 p-3 rounded-xl border border-purple-200 dark:border-purple-900/40 bg-card cursor-pointer" role="button" tabIndex={0} onClick={() => onOpenDetail(c.itemId, type)} onKeyDown={e => { if (e.key === 'Enter') onOpenDetail(c.itemId, type); }}>
-                  <AtSign size={18} className="text-purple-600 mt-0.5 shrink-0" />
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm line-clamp-2">{c.content?.slice(0, 80)}</p>
-                    <p className="text-[11px] text-muted-foreground mt-0.5">{c.memberName} · @了我</p>
-                  </div>
-                </div>
-              );
-            })}
-            {blocked.slice(0, 5).map(t => (
-              <div key={t.id} className="flex items-start gap-3 p-3 rounded-xl border border-amber-200 dark:border-amber-900/40 bg-card cursor-pointer" role="button" tabIndex={0} onClick={() => onOpenDetail(t.id, 'task')} onKeyDown={e => { if (e.key === 'Enter') onOpenDetail(t.id, 'task'); }}>
-                <Lock size={18} className="text-amber-600 mt-0.5 shrink-0" />
+            {attention.map(i => row(i, i.kind === 'mention' ? 'purple' : i.kind === 'blocked' ? 'amber' : 'default', false))}
+          </div>
+          <p className="text-[10px] text-muted-foreground mt-1.5 px-1">左滑条目或点右侧时钟可「稍后处理」</p>
+        </section>
+      )}
+
+      {/* 进行中 */}
+      {inProgress.length > 0 && (
+        <section aria-label="进行中">
+          <h3 className="flex items-center gap-1.5 text-sm font-semibold mb-2"><PlayCircle size={15} className="text-emerald-600" />进行中 ({inProgress.length})</h3>
+          <div className="space-y-2">
+            {inProgress.map(t => (
+              <div key={t.id} className="flex items-start gap-3 p-3 rounded-xl border border-border bg-card cursor-pointer" role="button" tabIndex={0} onClick={() => onOpenDetail(t.id, 'task')} onKeyDown={e => { if (e.key === 'Enter') onOpenDetail(t.id, 'task'); }}>
+                <button onClick={e => { e.stopPropagation(); complete(t.id); }} aria-label={`完成 ${t.title}`} className="mt-0.5 shrink-0 text-muted-foreground hover:text-primary"><Circle size={22} /></button>
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm line-clamp-2">{t.title}</p>
-                  <p className="text-[11px] text-muted-foreground mt-0.5">被 {t.blockedBy?.length ?? 0} 个任务阻塞</p>
+                  <p className="text-sm leading-snug">{t.title}</p>
+                  {t.dueDate && <p className="text-[11px] text-muted-foreground mt-0.5">截止 {t.dueDate.slice(5)}</p>}
                 </div>
               </div>
             ))}
@@ -188,8 +192,26 @@ export function MobileToday({ onOpenDetail }: Props) {
         </section>
       )}
 
-      {everythingDone && (
-        <p className="text-center text-sm text-muted-foreground py-8">今天的事情都处理完了 🎉</p>
+      {everythingDone && <p className="text-center text-sm text-muted-foreground py-8">今天的事情都处理完了 🎉</p>}
+
+      {/* 稍后处理 / 忽略 弹层 */}
+      {snoozeTarget && (
+        <div className="fixed inset-0 z-[90] bg-black/40 flex items-end justify-center" onClick={() => setSnoozeTarget(null)} role="dialog" aria-modal="true" aria-label="稍后处理">
+          <div className="bg-card w-full max-w-lg rounded-t-2xl p-4 pb-[max(env(safe-area-inset-bottom,0px),1rem)] shadow-xl" onClick={e => e.stopPropagation()}>
+            <p className="text-xs text-muted-foreground mb-3 line-clamp-2">稍后处理：{snoozeTarget.title}</p>
+            <div className="grid grid-cols-2 gap-2">
+              {SNOOZE_OPTIONS.map(o => (
+                <button key={o.key} onClick={() => confirmSnooze(o.key)} className="p-3 rounded-xl border border-border text-sm text-left active:bg-muted">
+                  <Clock size={16} className="text-primary mb-1" />{o.label}
+                </button>
+              ))}
+            </div>
+            {!snoozeTarget.taskId && (
+              <button onClick={ignoreItem} className="w-full mt-2 p-2.5 text-xs text-muted-foreground rounded-lg hover:bg-muted">忽略这条（不再提醒）</button>
+            )}
+            {snoozeTarget.taskId && <p className="text-[10px] text-muted-foreground mt-2 text-center">任务将改期到所选时间</p>}
+          </div>
+        </div>
       )}
     </div>
   );

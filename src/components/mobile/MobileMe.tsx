@@ -9,6 +9,7 @@ import { useStore } from '@/store/useStore';
 import { getRoleLabel } from '@/lib/roleUtils';
 import { useTheme } from '@/hooks/useTheme';
 import { requestNotificationPermission, isNotificationSupported } from '@/lib/browserNotify';
+import { loadPolicy, savePolicy, type NotifyPolicy } from '@/lib/notificationPolicy';
 import { Target, FolderKanban, BookOpen, BarChart3, Settings, ShieldCheck, Sun, Moon, Bell, BellOff, ChevronRight, Sparkles } from 'lucide-react';
 
 interface Props {
@@ -35,7 +36,10 @@ export function MobileMe({ onNavigate, onOpenAssistant }: Props) {
   const { theme, toggleTheme } = useTheme();
   const [notifyPermission, setNotifyPermission] = useState<NotificationPermission | 'default'>(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'default');
+  const [policy, setPolicy] = useState<NotifyPolicy>(() => loadPolicy());
   const user = state.currentUser;
+
+  const update = (patch: Partial<NotifyPolicy>) => setPolicy(prev => { const next = { ...prev, ...patch }; savePolicy(next); return next; });
 
   async function handleNotify() {
     const ok = await requestNotificationPermission();
@@ -109,6 +113,47 @@ export function MobileMe({ onNavigate, onOpenAssistant }: Props) {
           )}
         </div>
       </section>
+
+      {/* 通知纪律：对标 Linear "实时但不是一直" */}
+      <section aria-label="通知纪律">
+        <h3 className="text-xs font-semibold text-muted-foreground mb-2 px-1">通知纪律</h3>
+        <div className="rounded-xl bg-card border border-border divide-y divide-border overflow-hidden">
+          <div className="flex items-center gap-3 p-3">
+            <Moon size={18} className="text-slate-600 dark:text-slate-300 shrink-0" />
+            <span className="text-sm flex-1">安静时段</span>
+            <input type="time" value={policy.quietStart} onChange={e => update({ quietStart: e.target.value })} disabled={!policy.quietEnabled} className="text-xs border border-input rounded-lg px-2 py-1 bg-card disabled:opacity-50" aria-label="安静开始时间" />
+            <span className="text-xs text-muted-foreground">至</span>
+            <input type="time" value={policy.quietEnd} onChange={e => update({ quietEnd: e.target.value })} disabled={!policy.quietEnabled} className="text-xs border border-input rounded-lg px-2 py-1 bg-card disabled:opacity-50" aria-label="安静结束时间" />
+            <Toggle checked={policy.quietEnabled} onChange={v => update({ quietEnabled: v })} label="安静时段开关" />
+          </div>
+          <button onClick={() => update({ digestEnabled: !policy.digestEnabled })} className="w-full flex items-center gap-3 p-3 text-left active:bg-muted transition-colors" role="switch" aria-checked={policy.digestEnabled}>
+            <Bell size={18} className="text-slate-600 dark:text-slate-300 shrink-0" />
+            <span className="flex-1">
+              <span className="block text-sm">每日摘要</span>
+              <span className="block text-[10px] text-muted-foreground">开启后通知不逐条弹出，打开应用时一次性呈现</span>
+            </span>
+            <Toggle checked={policy.digestEnabled} onChange={v => update({ digestEnabled: v })} label="每日摘要开关" />
+          </button>
+          <div className="flex items-center gap-3 p-3">
+            <ShieldCheck size={18} className="text-slate-600 dark:text-slate-300 shrink-0" />
+            <span className="text-sm flex-1">只接收</span>
+            <select value={policy.minPriority} onChange={e => update({ minPriority: e.target.value as NotifyPolicy['minPriority'] })} className="text-xs border border-input rounded-lg px-2 py-1 bg-card" aria-label="最低通知优先级">
+              <option value="low">全部</option>
+              <option value="normal">重要及以上</option>
+              <option value="important">仅紧急</option>
+            </select>
+          </div>
+        </div>
+        <p className="text-[10px] text-muted-foreground mt-1.5 px-1">安静时段内的通知不会丢失，会在时段结束后以摘要形式呈现。</p>
+      </section>
     </div>
+  );
+}
+
+function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+  return (
+    <button onClick={() => onChange(!checked)} role="switch" aria-checked={checked} aria-label={label} className={`relative w-10 h-6 rounded-full transition-colors shrink-0 ${checked ? 'bg-primary' : 'bg-muted-foreground/30'}`}>
+      <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${checked ? 'translate-x-4.5' : 'translate-x-0.5'}`} style={{ left: checked ? '18px' : '2px' }} />
+    </button>
   );
 }

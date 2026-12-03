@@ -1,0 +1,154 @@
+/**
+ * 收件箱模型（纯逻辑）
+ *
+ * 对标 Linear Inbox："只呈现需要我处理的"。
+ * 把分散在各处、需要"我"处理的事项统一成一种条目：
+ *   逾期任务 / 今日到期 / 被阻塞 / @我未读 / 待我审批目标 / AI 风险信号
+ * 每种条目都有明确的"处理"与"稍后"两个动作。
+ * "稍后"对任务是真实改期（UPDATE_TASK），对其他类型记录在本地 snooze 表。
+ */
+
+import type { Task, Goal, Comment } from '@/types';
+import type { RiskAlert } from '@/lib/ai/aiMorningBriefing';
+
+export type InboxKind = 'overdue' | 'dueToday' | 'blocked' | 'mention' | 'approval' | 'risk';
+
+export interface InboxItem {
+  id: string;
+  kind: InboxKind;
+  title: string;
+  sub?: string;
+  /** 点击打开详情时的类型 */
+  detailType: 'task' | 'goal' | 'project';
+  detailId: string;
+  /** 对应的任务 id（完成 / 改期用），非任务类为 null */
+  taskId: string | null;
+  /** 评论 id（标记已读用） */
+  commentId: string | null;
+  priority: 1 | 2 | 3; // 1 最高
+}
+
+export const SNOOZE_KEY = 'tbh-inbox-snooze';
+export const DISMISS_KEY = 'tbh-inbox-dismiss';
+
+type StorageLike = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+
+function readMap(key: string, storage?: StorageLike): Record<string, number> {
+  try {
+    const s = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
+    const raw = s?.getItem(key);
+    const obj = raw ? JSON.parse(raw) : {};
+    return obj && typeof obj === 'object' ? obj : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeMap(key: string, map: Record<string, number>, storage?: StorageLike): void {
+  try {
+    const s = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined);
+    s?.setItem(key, JSON.stringify(map));
+  } catch { /* ignore */ }
+}
+
+export function getSnoozeMap(storage?: StorageLike): Record<string, number> { return readMap(SNOOZE_KEY, storage); }
+export function getDismissMap(storage?: StorageLike): Record<string, number> { return readMap(DISMISS_KEY, storage); }
+
+/** 稍后选项 → 目标时间戳 */
+export const SNOOZE_OPTIONS: { key: string; label: string; hours: number }[] = [
+  { key: '3h', label: '3 小时后', hours: 3 },
+  { key: 'tonight', label: '今晚 20:00', hours: -1 },
+  { key: 'tomorrow', label: '明天上午', hours: -2 },
+  { key: 'nextweek', label: '下周一', hours: -3 },
+];
+
+export function snoozeTargetTs(key: string, now: Date = new Date()): number {
+  const opt = SNOOZE_OPTIONS.find(o => o.key === key);
+  if (!opt) return now.getTime();
+  const d = new Date(now);
+  if (opt.hours > 0) { d.setHours(d.getHours() + opt.hours); return d.getTime(); }
+  if (opt.hours === -1) { d.setHours(20, 0, 0, 0); if (d.getTime() <= now.getTime()) d.setDate(d.getDate() + 1); return d.getTime(); }
+  if (opt.hours === -2) { d.setDate(d.getDate() + 1); d.setHours(9, 0, 0, 0); return d.getTime(); }
+  // 下周一 09:00
+  const add = ((8 - d.getDay()) % 7) || 7;
+  d.setDate(d.getDate() + add); d.setHours(9, 0, 0, 0);
+  return d.getTime();
+}
+
+export function snoozeItem(item: InboxItem, key: string, storage?: StorageLike, now: Date = new Date()): void {
+  const map = getSnoozeMap(storage);
+  map[item.id] = snoozeTargetTs(key, now);
+  writeMap(SNOOZE_KEY, map, storage);
+}
+
+export function dismissItem(item: InboxItem, storage?: StorageLike): void {
+  const map = getDismissMap(storage);
+  map[`${item.kind}:${item.id}`] = Date.now();
+  writeMap(DISMISS_KEY, map, storage);
+}
+
+export function isSnoozed(item: InboxItem, snooze: Record<string, number>, now = Date.now()): boolean {
+  const until = snooze[item.id];
+  return typeof until === 'number' && until > now;
+}
+
+export function isDismissed(item: InboxItem, dismiss: Record<string, number>): boolean {
+  return typeof dismiss[`${item.kind}:${item.id}`] === 'number';
+}
+
+export interface InboxSource {
+  tasks: Task[];
+  goals: Goal[];
+  comments: Comment[];
+  risks: RiskAlert[];
+  userId: string | undefined;
+  isAdmin: boolean;
+  today: string;
+}
+
+/**
+ * 构建收件箱条目（已按优先级排序，已过滤 snooze / dismiss 的非任务项）。
+ * 任务类条目即使被 snooze（改期）也会按新的截止日自然重新归类，因此不在此过滤。
+ */
+export function buildInboxItems(src: InboxSource, snooze: Record<string, number> = {}, dismiss: Record<string, number> = {}, now = Date.now()): InboxItem[] {
+  const { tasks, goals, comments, risks, userId, isAdmin, today } = src;
+  if (!userId) return [];
+  const mine = (t: Task) => t.leaderId === userId || (t.supporterIds ?? []).includes(userId);
+  const open = (t: Task) => t.status !== 'done' && t.status !== 'cancelled';
+  const out: InboxItem[] = [];
+
+  for (const t of tasks) {
+    if (!mine(t) || !open(t)) continue;
+    if (t.dueDate && t.dueDate < today) out.push({ id: t.id, kind: 'overdue', title: t.title, sub: `逾期 ${t.dueDate.slice(5)}`, detailType: 'task', detailId: t.id, taskId: t.id, commentId: null, priority: 1 });
+    else if (t.dueDate === today) out.push({ id: t.id, kind: 'dueToday', title: t.title, sub: '今天到期', detailType: 'task', detailId: t.id, taskId: t.id, commentId: null, priority: 1 });
+    else if (t.status === 'blocked') out.push({ id: t.id, kind: 'blocked', title: t.title, sub: `被 ${t.blockedBy?.length ?? 0} 个任务阻塞`, detailType: 'task', detailId: t.id, taskId: t.id, commentId: null, priority: 2 });
+  }
+
+  for (const c of comments) {
+    if (!(c.mentionedMemberIds ?? []).includes(userId) || c.isRead) continue;
+    const it: InboxItem = { id: c.id, kind: 'mention', title: c.content?.slice(0, 80) || '(无内容)', sub: `${c.memberName} · @了我`, detailType: c.itemType === 'goal' || c.itemType === 'project' ? c.itemType : 'task', detailId: c.itemId, taskId: null, commentId: c.id, priority: 1 };
+    if (!isDismissed(it, dismiss) && !isSnoozed(it, snooze, now)) out.push(it);
+  }
+
+  if (isAdmin) {
+    for (const g of goals) {
+      if (g.approvalStatus !== 'pending') continue;
+      const it: InboxItem = { id: g.id, kind: 'approval', title: g.title, sub: '目标待审批', detailType: 'goal', detailId: g.id, taskId: null, commentId: null, priority: 2 };
+      if (!isDismissed(it, dismiss) && !isSnoozed(it, snooze, now)) out.push(it);
+    }
+  }
+
+  for (const r of risks) {
+    if (!r.itemId) continue;
+    const t = tasks.find(x => x.id === r.itemId);
+    if (t && !mine(t)) continue; // 只收与我相关的风险
+    const it: InboxItem = { id: r.itemId, kind: 'risk', title: r.itemTitle, sub: r.description.slice(0, 60), detailType: 'task', detailId: r.itemId, taskId: null, commentId: null, priority: r.severity === 'critical' ? 1 : 2 };
+    if (!isDismissed(it, dismiss) && !isSnoozed(it, snooze, now)) out.push(it);
+  }
+
+  return out.sort((a, b) => a.priority - b.priority);
+}
+
+export const INBOX_KIND_LABEL: Record<InboxKind, string> = {
+  overdue: '逾期', dueToday: '今日', blocked: '阻塞', mention: '@我', approval: '审批', risk: '风险',
+};
