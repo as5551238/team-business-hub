@@ -73,6 +73,14 @@ describe('mobileNav', () => {
     }
   });
 
+  it('新增模块（整体业务 / Agent 协作）按子页面承载：高亮「我的」且有返回栏标题', () => {
+    for (const p of ['biz', 'agents']) {
+      expect(isSubPage(p)).toBe(true);
+      expect(pageToTab(p)).toBe('me');
+      expect(SUB_PAGE_LABELS[p]).toBeTruthy();
+    }
+  });
+
   it('详情类型映射到承载页面', () => {
     expect(pageForDetailType('task')).toBe('tasks');
     expect(pageForDetailType('goal')).toBe('goals');

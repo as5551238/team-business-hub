@@ -18,6 +18,7 @@ import { sendTestEmail, isEmailEnabled, getLastEmailError, setLastEmailError } f
 import { AISettingsSection } from './AISettingsSection';
 import { PushSettingsPanel } from '@/components/PushSettingsPanel';
 import { InstallFunnelPanel } from './InstallFunnelPanel';
+import { FeatureSwitchSection } from '@/components/assistant/AssistantAdmin';
 
 function SupabaseSection() {
   const store = useStore();
@@ -475,6 +476,8 @@ export function SettingsTab() {
           </a>
         </div>
       </div>
+      {/* 新增层的总开关：放在页面末尾，不改变上方原有分区的位置。即使总开关关闭，这一块也保留，否则无法再打开。 */}
+      <FeatureSwitchSection />
     </div>
   );
 }

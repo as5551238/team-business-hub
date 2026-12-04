@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useCallback, useEffect, Suspense, useTransition, useSyncExternalStore } from 'react';
+import { ExternalBar } from '@/components/assistant/AssistantPanels';
 import { useStore } from '@/store/useStore';
 import { useTags, useViewingMember, useMemberLookup, useItemLookupMaps, usePermissions } from '@/store/hooks';
 import { ItemDetailPanel } from '@/components/ItemDetailPanel';
@@ -261,6 +262,7 @@ export default function Tasks() {
     <div className="h-full flex flex-col">
       <div className="flex-1 overflow-y-auto">
          <div className="p-4 sm:p-6 space-y-4">
+          <ExternalBar tasksMode />
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <h1 className="text-lg sm:text-xl font-bold whitespace-nowrap">任务中心</h1>

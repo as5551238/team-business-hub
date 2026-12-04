@@ -11,8 +11,12 @@ export type ShellTab = 'today' | 'tasks' | 'assistant' | 'me';
 
 export const SHELL_TABS: readonly ShellTab[] = ['today', 'tasks', 'assistant', 'me'] as const;
 
-/** 不在底部导航、需要从「我的」或今日进入的页面 */
-export const SUB_PAGES: readonly string[] = ['goals', 'projects', 'knowledge', 'insight', 'admin', 'health', 'privacy', 'settings'] as const;
+/**
+ * 不在底部导航、需要从「我的」或今日进入的页面。
+ * biz（整体业务）/ agents（Agent 协作）是新增模块，入口受「新功能开关」控制，
+ * 关闭开关后「我的」里不显示入口；但它们必须登记在此，否则移动端打开对应地址时会被当作「今日」处理。
+ */
+export const SUB_PAGES: readonly string[] = ['goals', 'projects', 'knowledge', 'insight', 'admin', 'health', 'privacy', 'settings', 'biz', 'agents'] as const;
 
 /** 与 Tailwind md 断点一致：低于 768 走移动壳层 */
 export const MOBILE_BREAKPOINT = 768;
@@ -71,6 +75,8 @@ export const SUB_PAGE_LABELS: Record<string, string> = {
   health: '系统健康',
   privacy: '隐私与设置',
   settings: '设置',
+  biz: '整体业务',
+  agents: 'Agent 协作',
 };
 
 /**

@@ -3,6 +3,9 @@
  *
  * 承载所有"可达但不抢占首屏"的入口：目标 / 项目 / 知识 / 报告 / 管理 / 隐私，
  * 以及个人卡片、主题、通知权限。阶段 2 在此追加"通知纪律"设置。
+ *
+ * 新增模块（整体业务 / Agent 协作 / 我的成长）单独成组、放在「工作」下方，
+ * 入口受「新功能开关」控制：总开关关闭时整组不显示，本页回到原来的样子。
  */
 import { useState, type ReactNode } from 'react';
 import { useStore } from '@/store/useStore';
@@ -10,7 +13,9 @@ import { getRoleLabel } from '@/lib/roleUtils';
 import { useTheme } from '@/hooks/useTheme';
 import { requestNotificationPermission, isNotificationSupported } from '@/lib/browserNotify';
 import { loadPolicy, savePolicy, type NotifyPolicy } from '@/lib/notificationPolicy';
-import { Target, FolderKanban, BookOpen, BarChart3, Settings, ShieldCheck, Sun, Moon, Bell, BellOff, ChevronRight, Sparkles } from 'lucide-react';
+import { Target, FolderKanban, BookOpen, BarChart3, Settings, ShieldCheck, Sun, Moon, Bell, BellOff, ChevronRight, Sparkles, Workflow, Bot, Sprout } from 'lucide-react';
+import { useAssistantFeatures } from '@/lib/assistant/core';
+import { GrowthDrawer } from '@/components/assistant/AssistantPanels';
 
 interface Props {
   onNavigate: (page: string) => void;
@@ -37,7 +42,16 @@ export function MobileMe({ onNavigate, onOpenAssistant }: Props) {
   const [notifyPermission, setNotifyPermission] = useState<NotificationPermission | 'default'>(() =>
     typeof Notification !== 'undefined' ? Notification.permission : 'default');
   const [policy, setPolicy] = useState<NotifyPolicy>(() => loadPolicy());
+  const features = useAssistantFeatures();
+  const [showGrowth, setShowGrowth] = useState(false);
   const user = state.currentUser;
+
+  // 新增模块入口：跟随「管理中心 › 设置 › 新功能开关」
+  const NEW_ENTRIES: Entry[] = [
+    ...(features.master && features.on.biz ? [{ page: 'biz', label: '整体业务', icon: <Workflow size={20} />, accent: 'bg-orange-50 text-orange-600 dark:bg-orange-900/30 dark:text-orange-300' }] : []),
+    ...(features.master && features.on.agents ? [{ page: 'agents', label: 'Agent 协作', icon: <Bot size={20} />, accent: 'bg-violet-50 text-violet-600 dark:bg-violet-900/30 dark:text-violet-300' }] : []),
+    ...(features.master && features.on.grow ? [{ page: '__growth', label: '我的成长', icon: <Sprout size={20} />, accent: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-300' }] : []),
+  ];
 
   const update = (patch: Partial<NotifyPolicy>) => setPolicy(prev => { const next = { ...prev, ...patch }; savePolicy(next); return next; });
 
@@ -76,6 +90,21 @@ export function MobileMe({ onNavigate, onOpenAssistant }: Props) {
           ))}
         </div>
       </section>
+
+      {/* 新增模块：受「新功能开关」控制，关闭后整组消失 */}
+      {NEW_ENTRIES.length > 0 && (
+        <section aria-label="新增模块" data-testid="mobile-new-modules">
+          <h3 className="text-xs font-semibold mb-2 px-1 text-muted-foreground">新增模块</h3>
+          <div className="grid grid-cols-2 gap-2.5">
+            {NEW_ENTRIES.map(e => (
+              <button key={e.page} onClick={() => (e.page === '__growth' ? setShowGrowth(true) : onNavigate(e.page))} className="flex items-center gap-3 p-3 rounded-xl bg-card border border-border text-left active:bg-muted transition-colors" data-testid={`mobile-nav-${e.page === '__growth' ? 'growth' : e.page}`}>
+                <span className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${e.accent}`}>{e.icon}</span>
+                <span className="text-sm font-medium truncate">{e.label}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* 系统 */}
       <section aria-label="系统">
@@ -146,6 +175,8 @@ export function MobileMe({ onNavigate, onOpenAssistant }: Props) {
         </div>
         <p className="text-[10px] text-muted-foreground mt-1.5 px-1">安静时段内的通知不会丢失，会在时段结束后以摘要形式呈现。</p>
       </section>
+
+      {showGrowth && <GrowthDrawer onClose={() => setShowGrowth(false)} />}
     </div>
   );
 }

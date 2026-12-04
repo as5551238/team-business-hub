@@ -4,6 +4,9 @@
  * 对标：Todoist "Today"（只显示此刻相关）+ Linear "Inbox"（只呈现需要我处理的）。
  * 结构：Hero（今日 x/y + AI 一句话建议）→ 摘要横幅（通知纪律）→ 逾期 → 今日到期 → 进行中 → 需要关注
  * 每个条目：勾选完成 / 左滑或点时钟「稍后处理」/ 点击打开详情。
+ *
+ * 新增层（开场问候、我的业务优先级、贴合度、做成的事等）插在 Hero 之后，
+ * 与桌面工作台使用同一套组件，受「新功能开关」控制；关闭后本页与原来完全一致。
  */
 import { useMemo, useState, useEffect, useCallback, type ReactNode } from 'react';
 import { useStore } from '@/store/useStore';
@@ -12,6 +15,7 @@ import { generateMorningBriefingLocal } from '@/lib/ai/aiMorningBriefing';
 import { buildInboxItems, snoozeItem, dismissItem, getSnoozeMap, getDismissMap, SNOOZE_OPTIONS, snoozeTargetTs, type InboxItem } from '@/lib/inboxModel';
 import { takeDigestIfDue } from '@/lib/browserNotify';
 import { SwipeRow } from '@/components/mobile/SwipeRow';
+import { GreetingCard, AssistantTodayPanels } from '@/components/assistant/AssistantPanels';
 import { CheckCircle2, Circle, AlertTriangle, Clock, PlayCircle, AtSign, Lock, ShieldQuestion, X, Target } from 'lucide-react';
 import type { Task } from '@/types';
 
@@ -166,6 +170,10 @@ export function MobileToday({ onOpenDetail }: Props) {
         </div>
         <p className="text-xs mt-3 leading-relaxed opacity-95">💡 {suggestion}</p>
       </section>
+
+      {/* 新增层：与桌面工作台同一套组件；总开关关闭时不渲染任何内容 */}
+      <GreetingCard mobile />
+      <AssistantTodayPanels mobile />
 
       {/* 逾期 */}
       <section aria-label="逾期">

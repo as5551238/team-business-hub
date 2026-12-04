@@ -3,6 +3,7 @@
  * Tab: 我的今日 / 业务现况 / 风险智能 / 后续计划 / 甘特图 / 其他
  * 非管理员默认"我的今日"，管理员/经理默认"业务现况"
  */
+import { GreetingCard, AssistantTodayPanels, WeeklyProgressCard } from '@/components/assistant/AssistantPanels';
 import { useState, useCallback, useEffect, useSyncExternalStore, lazy, Suspense } from 'react';
 import { useStore } from '@/store/useStore';
 import { useViewingMember } from '@/store/hooks';
@@ -242,9 +243,10 @@ export default function Dashboard({ onPageChange }: DashboardProps) {
         </div>
       ) : (
         <div key={tab} className="animate-fade-in">
+          <GreetingCard />
           {tab === 'conversational' && <TabErrorBoundary key="conversational" name={TAB_LABELS.conversational}><Suspense fallback={<TabLoader />}><ConversationalDashboard /></Suspense></TabErrorBoundary>}
-          {tab === 'myToday' && <TabErrorBoundary key="myToday" name={TAB_LABELS.myToday}><Suspense fallback={<TabLoader />}><MyTodayTab onOpenDetail={openDetail} onPageChange={onPageChange} /></Suspense></TabErrorBoundary>}
-          {tab === 'business' && <TabErrorBoundary key="business" name={TAB_LABELS.business}><Suspense fallback={<TabLoader />}><BusinessTab {...tabCallbacks} /></Suspense></TabErrorBoundary>}
+          {tab === 'myToday' && <TabErrorBoundary key="myToday" name={TAB_LABELS.myToday}><Suspense fallback={<TabLoader />}><AssistantTodayPanels /><MyTodayTab onOpenDetail={openDetail} onPageChange={onPageChange} /></Suspense></TabErrorBoundary>}
+          {tab === 'business' && <TabErrorBoundary key="business" name={TAB_LABELS.business}><Suspense fallback={<TabLoader />}><WeeklyProgressCard /><BusinessTab {...tabCallbacks} /></Suspense></TabErrorBoundary>}
           {tab === 'riskAI' && <TabErrorBoundary key="riskAI" name={TAB_LABELS.riskAI}><Suspense fallback={<TabLoader />}><RiskAITab {...tabCallbacks} /></Suspense></TabErrorBoundary>}
           {tab === 'plans' && <TabErrorBoundary key="plans" name={TAB_LABELS.plans}><Suspense fallback={<TabLoader />}><PlansTab {...tabCallbacks} /></Suspense></TabErrorBoundary>}
           {tab === 'gantt' && <TabErrorBoundary key="gantt" name={TAB_LABELS.gantt}><Suspense fallback={<TabLoader />}><GanttTab {...tabCallbacks} /></Suspense></TabErrorBoundary>}

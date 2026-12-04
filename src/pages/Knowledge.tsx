@@ -1,4 +1,5 @@
 import { useState, useMemo, useCallback, Fragment, useTransition } from 'react';
+import { ExternalBar } from '@/components/assistant/AssistantPanels';
 import { useStore } from '@/store/useStore';
 import { useKnowledge } from '@/store/hooks';
 import type { Knowledge, ItemType, KnowledgeStatus, KnowledgePriority, KnowledgeVisibility } from '@/types';
@@ -32,6 +33,7 @@ export default function KnowledgePage() {
           <ViewModeSwitch items={[{ value: 'entries', label: '条目', icon: BookOpen }, { value: 'notes', label: '笔记', icon: StickyNote }]} value={activeTab} onChange={v => setActiveTab(v as 'entries' | 'notes')} />
         </div>
       </div>
+      <div className="px-4 sm:px-6"><ExternalBar /></div>
       <div className="flex-1 min-h-0 px-3 sm:px-6 pb-3 sm:pb-6">
         <div className="bg-card rounded-xl border border-border shadow-sm h-full flex flex-col">
           {activeTab === 'entries' ? <EntriesView /> : <NotesPane />}

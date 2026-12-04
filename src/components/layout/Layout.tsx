@@ -19,6 +19,8 @@ import { MobileShell, useIsMobileViewport } from '@/components/mobile/MobileShel
 import { isH5Mode } from '@/lib/h5Mode';
 import { PWAInstallPrompt } from '@/components/PWAInstallPrompt';
 import { MobileMoreSheet } from '@/components/layout/MobileMoreSheet';
+import { GrowthDrawer } from '@/components/assistant/AssistantPanels';
+import { useAssistantFeatures } from '@/lib/assistant/core';
 import { OperationToast } from '@/components/OperationToast';
 import { requestNotificationPermission, sendBrowserNotification, isNotificationSupported } from '@/lib/browserNotify';
 import { isWeChatEnabled, sendWeChatMessage } from '@/supabase/wechat';
@@ -32,7 +34,7 @@ import {
   Settings, Cloud, CloudOff, Loader2, FileText, Eye, Users2,
   LogOut, BookOpen, Building2, PanelLeftClose, PanelLeft,
   ChevronsLeft, ChevronsRight, Plus, Minus, Maximize2, Edit2, Trash2, Check,
-  Moon, Sun, Monitor, Sparkles, MessageSquare
+  Moon, Sun, Monitor, Sparkles, MessageSquare, Bot
 } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { CURRENT_USER_KEY } from '@/store/types';
@@ -41,7 +43,7 @@ import { CURRENT_USER_KEY } from '@/store/types';
 export type DensityMode = 'comfortable' | 'compact';
 export const DensityContext = React.createContext<DensityMode>('comfortable');
 
-type Page = 'dashboard' | 'goals' | 'projects' | 'tasks' | 'insight' | 'knowledge' | 'admin' | 'health' | 'privacy';
+type Page = 'dashboard' | 'goals' | 'projects' | 'tasks' | 'insight' | 'knowledge' | 'admin' | 'health' | 'privacy' | 'biz' | 'agents';
 
 interface LayoutProps {
   currentPage: Page;
@@ -228,9 +230,12 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
     return () => mql.removeEventListener('change', onBreakpointChange);
   }, []);
   const [showUserMenu, setShowUserMenu] = useState(false);
+  const [showGrowth, setShowGrowth] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showMemberFilter, setShowMemberFilter] = useState(false);
   const [showTeamSelector, setShowTeamSelector] = useState(false);
+  // 新功能开关：订阅变化，管理员在设置里切换后，侧边栏和成长按钮立即显示或隐藏
+  const assistantFeatures = useAssistantFeatures();
   const [offlineWrites, setOfflineWrites] = useState(0);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
@@ -723,7 +728,14 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
               )}
             </button>
           ))}
-        </nav>
+        {(() => { const showBiz = assistantFeatures.master && assistantFeatures.on.biz, showAgents = assistantFeatures.master && assistantFeatures.on.agents; if (!showBiz && !showAgents) return null; return (
+            <>
+              <div className="pt-3 mt-2 border-t border-sidebar-border/40 text-[10px] text-sidebar-foreground/50 px-2" style={{ color: '#c2410c' }}>新增模块</div>
+              {showBiz && <button onClick={() => handlePageClick('biz')} className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs transition-colors ${currentPage === 'biz' ? 'bg-sidebar-accent text-sidebar-primary font-medium' : 'text-sidebar-foreground/80 hover:bg-sidebar-accent'}`} data-testid="nav-biz"><BarChart3 size={16} />整体业务</button>}
+              {showAgents && <button onClick={() => handlePageClick('agents')} className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs transition-colors ${currentPage === 'agents' ? 'bg-sidebar-accent text-sidebar-primary font-medium' : 'text-sidebar-foreground/80 hover:bg-sidebar-accent'}`} data-testid="nav-agents"><Bot size={16} />Agent 协作</button>}
+            </>
+          ); })()}
+          </nav>
 
         <div className={`px-3 py-3 border-t border-white/10 space-y-1 ${sidebarNarrow ? 'flex flex-col items-center' : ''}`}>
           {!sidebarNarrow && !sidebarCollapsed ? (
@@ -879,6 +891,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
             )}
           </div>
           <div className="relative">
+            {assistantFeatures.master && assistantFeatures.on.grow && <button className="p-1.5 rounded-lg hover:bg-muted transition-colors text-xs font-medium" style={{ color: '#1e40af' }} aria-label="我的成长" title="我的成长" onClick={() => setShowGrowth(true)} data-testid="growth-button">🌱 成长</button>}
             <button className="flex items-center gap-2 p-1.5 rounded-lg hover:bg-muted transition-colors" aria-label="用户菜单"
               onClick={() => { setShowUserMenu(!showUserMenu); setShowNotifications(false); setShowMemberFilter(false); }}>
               <div className="w-7 h-7 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold">{user?.avatar || '?'}</div>
@@ -960,6 +973,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
       <QuickCreateModal open={quickCreateOpen} onClose={() => setQuickCreateOpen(false)} initialType={quickCreateType} />
       {/* Mobile long-press context menu */}
       {contextMenu && <MobileContextMenu x={contextMenu.x} y={contextMenu.y} items={contextMenuItems} onClose={() => setContextMenu(null)} onAction={handleContextAction} />}
+      {showGrowth && <GrowthDrawer onClose={() => setShowGrowth(false)} />}
       {showOnboarding && <OnboardingWizard onComplete={() => setShowOnboarding(false)} />}
       <MobileMoreSheet
         open={moreSheetOpen}

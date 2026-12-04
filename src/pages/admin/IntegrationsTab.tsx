@@ -5,12 +5,13 @@
 import { useState, useCallback, useMemo } from 'react';
 import { useStore } from '@/store/useStore';
 import { usePermissions } from '@/store/hooks';
-import { Code, Globe, Webhook, Plus, Trash2, TestTube, CheckCircle2, Copy, ExternalLink, ChevronDown, ChevronRight, Key, Eye, EyeOff, MessageSquare, Send, Bell, Link2, Unlink, Activity } from 'lucide-react';
+import { Code, Globe, Webhook, Plus, Trash2, TestTube, CheckCircle2, Copy, ExternalLink, ChevronDown, ChevronRight, Key, Eye, EyeOff, MessageSquare, Send, Bell, Link2, Unlink, Activity, Plug } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { getApiTokens, createApiToken, revokeApiToken, ALL_PERMISSIONS, type ApiToken } from '@/lib/api';
 import { getPushConfigs, savePushConfigs, pushNotification, formatTaskNotification, type PushConfig, type PushChannel } from '@/lib/pushConnector';
 import { initiateOAuth, loadOAuthStatuses, getOAuthStatus, disconnectOAuth, PROVIDER_LABELS, type OAuthProvider } from '@/lib/oauthIntegration';
 import { IntegrationHealthTab } from './IntegrationHealthTab';
+import { ConnectorsSection } from '@/components/assistant/AssistantAdmin';
 
 // ===== Types =====
 interface WebhookEndpoint {
@@ -586,7 +587,7 @@ function OAuthSection() {
 
 // ===== Main Component =====
 export function IntegrationsTab() {
-  const [section, setSection] = useState<'api' | 'webhook' | 'push' | 'oauth' | 'health'>('api');
+  const [section, setSection] = useState<'api' | 'webhook' | 'push' | 'oauth' | 'health' | 'connectors'>('api');
 
   return (
     <div className="space-y-4">
@@ -608,9 +609,13 @@ export function IntegrationsTab() {
         <button onClick={() => setSection('health')} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${section === 'health' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'}`}>
           <Activity size={14} /> 健康
         </button>
+        {/* 新增：外部信息渠道与授权（排在原有分区之后） */}
+        <button onClick={() => setSection('connectors')} className={`flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${section === 'connectors' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'}`} data-testid="integrations-tab-connectors">
+          <Plug size={14} /> 信息连接
+        </button>
       </div>
 
-      {section === 'api' ? <OpenAPISection /> : section === 'webhook' ? <WebhookSection /> : section === 'push' ? <PushConnectorSection /> : section === 'oauth' ? <OAuthSection /> : <IntegrationHealthTab />}
+      {section === 'connectors' ? <ConnectorsSection /> : section === 'api' ? <OpenAPISection /> : section === 'webhook' ? <WebhookSection /> : section === 'push' ? <PushConnectorSection /> : section === 'oauth' ? <OAuthSection /> : <IntegrationHealthTab />}
     </div>
   );
 }

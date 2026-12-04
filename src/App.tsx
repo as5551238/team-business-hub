@@ -1,4 +1,7 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense, Component, useMemo, type ReactNode, type ErrorInfo } from 'react';
+import { AssistantBridge } from '@/components/assistant/AssistantPanels';
+const BusinessLoopPage = lazy(() => import('@/pages/BusinessLoopPage'));
+const AgentHubPage = lazy(() => import('@/pages/AgentHubPage'));
 import Layout from '@/components/layout/Layout';
 import { initSentry, setSentryUser, clearSentryUser } from '@/lib/sentry';
 import { DegradedBanner } from '@/components/DegradedMode';
@@ -39,13 +42,13 @@ class PageErrorBoundary extends Component<{ children: ReactNode; name: string },
   }
 }
 
-type Page = 'dashboard' | 'goals' | 'projects' | 'tasks' | 'insight' | 'knowledge' | 'admin' | 'health' | 'privacy';
+type Page = 'dashboard' | 'goals' | 'projects' | 'tasks' | 'insight' | 'knowledge' | 'admin' | 'health' | 'privacy' | 'biz' | 'agents';
 
 const LOGIN_KEY = 'tbh-current-user';
 const TEAM_KEY = 'tbh-current-team';
 import { genId } from '@/store/utils';
 
-const PAGE_LABELS: Record<Page, string> = { dashboard: '工作台', goals: '目标管理', projects: '项目中心', tasks: '任务中心', insight: '数据洞察', knowledge: '知识库', admin: '管理中心', health: '生产监控', privacy: '隐私设置' };
+const PAGE_LABELS: Record<Page, string> = { biz: '整体业务', agents: 'Agent 协作', dashboard: '工作台', goals: '目标管理', projects: '项目中心', tasks: '任务中心', insight: '数据洞察', knowledge: '知识库', admin: '管理中心', health: '生产监控', privacy: '隐私设置' };
 function navLabel(p: Page) { return PAGE_LABELS[p] || p; }
 
 function LoginScreen({ onLogin }: { onLogin: (userId: string) => void }) {
@@ -517,7 +520,7 @@ function AppInner({ loggedIn }: { loggedIn: string }) {
   // Hash format: #/dashboard, #/goals, #/tasks, etc.
   const PAGE_FROM_HASH = (hash: string): Page => {
     const p = hash.replace(/^#\/?/, '') as Page;
-    const valid: Page[] = ['dashboard', 'goals', 'projects', 'tasks', 'insight', 'knowledge', 'admin', 'health', 'privacy'];
+    const valid: Page[] = ['dashboard', 'goals', 'projects', 'tasks', 'insight', 'knowledge', 'admin', 'health', 'privacy', 'biz', 'agents'];
     return valid.includes(p) ? p : 'dashboard';
   };
   const [currentPage, setCurrentPage] = useState<Page>(() => PAGE_FROM_HASH(window.location.hash));
@@ -570,6 +573,8 @@ function AppInner({ loggedIn }: { loggedIn: string }) {
       case 'admin': return <Admin />;
       case 'health': return <Health />;
       case 'privacy': return <PrivacyPage onBack={() => navigateTo('dashboard')} />;
+      case 'biz': return <BusinessLoopPage />;
+      case 'agents': return <AgentHubPage />;
       default: return <Dashboard onPageChange={(p: string) => navigateTo(p as Page)} />;
     }
   }
@@ -591,6 +596,7 @@ function AppInner({ loggedIn }: { loggedIn: string }) {
           />
         </Suspense>
       )}
+      <AssistantBridge />
       <Layout currentPage={currentPage} onPageChange={navigateTo} currentUser={currentUser}>
         <Suspense fallback={<div className="flex items-center justify-center h-64 text-muted-foreground text-sm">加载中...</div>}>
           <PageErrorBoundary key={currentPage} name={navLabel(currentPage)}>

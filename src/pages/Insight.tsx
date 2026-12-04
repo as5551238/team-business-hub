@@ -1,4 +1,5 @@
 import { useMemo, useState, useCallback, Suspense, lazy } from 'react';
+import { ReportsAssistantCards } from '@/components/assistant/AssistantPanels';
 import { useStore } from '@/store/useStore';
 import { useViewingMember, useReviewList, usePermissions } from '@/store/hooks';
 import { isAdminRole } from '@/lib/roleUtils';
@@ -272,6 +273,7 @@ export default function Insight() {
         <h1 className="text-xl font-bold">数据洞察</h1>
         <EmptyState title="多维度分析团队数据，驱动决策优化" compact />
       </div>
+      <ReportsAssistantCards />
 
       <div className="flex-shrink-0 px-4 md:px-6 pb-2 flex items-center gap-2 overflow-x-auto">
         <ViewModeSwitch items={tabItems.map(t => ({ value: t.key, label: t.label, icon: t.icon }))} value={tab} onChange={v => setTab(v as InsightTab)} />

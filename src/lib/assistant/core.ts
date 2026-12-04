@@ -1,0 +1,92 @@
+/**
+ * TBH 助手层 · 核心：功能开关 + 事件总线 + 本地存储工具
+ *
+ * 设计原则（原地进化）：
+ * - 原有 7 个模块不变；本文件之后的所有新能力都受这里的开关控制。
+ * - 总开关关闭时，所有新增内容从界面上消失，系统回到原来的样子。
+ */
+import { useSyncExternalStore } from 'react';
+
+export type FeatureKey = 'greet' | 'prio' | 'align' | 'prog' | 'succ' | 'grow' | 'ext' | 'biz' | 'agents';
+
+export const FEATURE_KEYS: readonly FeatureKey[] = ['greet', 'prio', 'align', 'prog', 'succ', 'grow', 'ext', 'biz', 'agents'];
+
+export const FEATURE_LABELS: Record<FeatureKey, string> = {
+  greet: '开场问候',
+  prio: '我的业务优先级',
+  align: '主业务贴合度',
+  prog: '进步可视化',
+  succ: '成功可视化',
+  grow: '我的成长',
+  ext: '外部信息连接',
+  biz: '整体业务',
+  agents: 'Agent 协作',
+};
+
+const FLAGS_KEY = 'tbh-assistant-features';
+const MASTER_KEY = 'tbh-assistant-master';
+
+export interface FeatureState { master: boolean; on: Record<FeatureKey, boolean> }
+
+function load(): FeatureState {
+  const on = {} as Record<FeatureKey, boolean>;
+  for (const k of FEATURE_KEYS) on[k] = true;
+  try {
+    const raw = localStorage.getItem(FLAGS_KEY);
+    if (raw) { const parsed = JSON.parse(raw); if (parsed && typeof parsed === 'object') for (const k of FEATURE_KEYS) if (typeof parsed[k] === 'boolean') on[k] = parsed[k]; }
+  } catch { /* 忽略损坏的存储 */ }
+  let master = true;
+  try { master = localStorage.getItem(MASTER_KEY) !== '0'; } catch { /* ignore */ }
+  return { master, on };
+}
+
+let state: FeatureState = load();
+const listeners = new Set<() => void>();
+function commit(next: FeatureState) { state = next; listeners.forEach(l => l()); }
+
+export function getFeatureState(): FeatureState { return state; }
+export function isFeatureOn(k: FeatureKey): boolean { return state.master && state.on[k]; }
+
+export function setMaster(v: boolean): void {
+  const next = { ...state, master: v };
+  try { localStorage.setItem(MASTER_KEY, v ? '1' : '0'); } catch { /* ignore */ }
+  commit(next);
+}
+export function setFeature(k: FeatureKey, v: boolean): void {
+  const on = { ...state.on, [k]: v };
+  try { localStorage.setItem(FLAGS_KEY, JSON.stringify(on)); } catch { /* ignore */ }
+  commit({ ...state, on });
+}
+export function subscribeFeatures(fn: () => void): () => void { listeners.add(fn); return () => { listeners.delete(fn); }; }
+
+/** React 钩子：开关变化时重新渲染 */
+export function useAssistantFeatures(): FeatureState {
+  return useSyncExternalStore(subscribeFeatures, getFeatureState, getFeatureState);
+}
+
+/* ================= 事件总线 ================= */
+export type AssistantEvent =
+  | { type: 'task.completed'; taskId: string; title: string; category?: string; goalId?: string | null }
+  | { type: 'task.uncompleted'; taskId: string }
+  | { type: 'loop.advance'; goalId: string; goalTitle: string; stage: string }
+  | { type: 'loop.verify'; goalId: string; goalTitle: string; passed: boolean }
+  | { type: 'loop.close'; goalId: string; goalTitle: string }
+  | { type: 'coordination.confirmed'; goalId: string; goalTitle: string }
+  | { type: 'inbox.processed'; itemId: string; title: string };
+
+const eventListeners = new Set<(e: AssistantEvent) => void>();
+export function emitAssistant(e: AssistantEvent): void { eventListeners.forEach(l => { try { l(e); } catch { /* 单个监听器出错不影响其他 */ } }); }
+export function onAssistant(fn: (e: AssistantEvent) => void): () => void { eventListeners.add(fn); return () => { eventListeners.delete(fn); }; }
+
+/* ================= 存储工具 ================= */
+export function loadJSON<T>(key: string, fallback: T): T {
+  try { const raw = localStorage.getItem(key); return raw ? (JSON.parse(raw) as T) : fallback; } catch { return fallback; }
+}
+export function saveJSON(key: string, value: unknown): void {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 存储已满或隐私模式 */ }
+}
+export function uid(prefix = 'id'): string { return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`; }
+export function todayISO(d: Date = new Date()): string {
+  const y = d.getFullYear(); const m = String(d.getMonth() + 1).padStart(2, '0'); const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}

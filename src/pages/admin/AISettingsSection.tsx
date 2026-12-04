@@ -7,6 +7,7 @@ import { Key, Check, AlertCircle, Loader2, ChevronDown } from 'lucide-react';
 import { loadAIConfig, saveAIConfig, PROVIDER_PRESETS, callLLM } from '@/lib/ai';
 import type { AIConfig, AIModelProvider } from '@/lib/ai';
 import { inputCls, primaryBtnCls } from './constants';
+import { PrinciplesSection } from '@/components/assistant/AssistantAdmin';
 
 export function AISettingsSection() {
   const [config, setConfig] = useState<AIConfig>(loadAIConfig);
@@ -139,9 +140,14 @@ export function AISettingsSection() {
         {testResult === 'fail' && (
           <div className="flex-1">
             <span className="flex items-center gap-1 text-xs text-red-600"><AlertCircle size={14} />连接失败</span>
-            {testError && <p className="text-xs text-red-500 mt-1 break-all">{testError}</p>}
-          </div>
-        )}
+          {testError && <p className="text-xs text-red-500 mt-1 break-all">{testError}</p>}
+        </div>
+      )}
+      </div>
+
+      {/* 新增：团队原则（所有 AI 助手共同遵守，排在原有 AI 设置之后） */}
+      <div className="border-t border-border pt-4">
+        <PrinciplesSection bare />
       </div>
     </div>
   );

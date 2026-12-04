@@ -1,0 +1,96 @@
+/**
+ * TBH 助手层 · 管理中心里的三个设置区
+ * - FeatureSwitchSection  新功能开关（放在「设置」里）
+ * - ConnectorsSection     信息连接与授权（放在「集成」里）
+ * - PrinciplesSection    团队原则（放在「AI 设置」里）
+ */
+import { useEffect, useState, type ReactNode } from 'react';
+import { FEATURE_KEYS, FEATURE_LABELS, getFeatureState, setFeature, setMaster, subscribeFeatures } from '@/lib/assistant/core';
+import { getMainCategories, setMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/assistant/priorities';
+import { getChannels, saveChannels, NOT_READ } from '@/lib/assistant/inbox';
+import { getPrinciples, savePrinciples, type Principle } from '@/lib/assistant/agents';
+
+function useFeatures() {
+  const [, force] = useState(0);
+  useEffect(() => subscribeFeatures(() => force(v => v + 1)), []);
+  return getFeatureState();
+}
+
+/** 分区卡片；bare=true 时只保留标题和内容（用于已经被外层卡片包裹的场合） */
+function Section({ title, children, testId, bare = false }: { title: string; children: ReactNode; testId?: string; bare?: boolean }) {
+  return (
+    <div className={bare ? 'space-y-3' : 'bg-card border border-border rounded-xl p-4 space-y-3'} data-testid={testId}>
+      <div className="text-sm font-semibold">{title}</div>
+      {children}
+    </div>
+  );
+}
+const Switch = ({ on, onChange, disabled, label }: { on: boolean; onChange: (v: boolean) => void; disabled?: boolean; label?: string }) => (
+  <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)} style={{ width: 38, height: 22, borderRadius: 999, background: on ? '#1e40af' : '#cbd5e1', position: 'relative', border: 0, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.5 : 1, flexShrink: 0 }}>
+    <span style={{ position: 'absolute', top: 2, left: on ? 18 : 2, width: 18, height: 18, borderRadius: '50%', background: '#fff', transition: 'left .15s' }} />
+  </button>
+);
+
+/** 新功能开关 */
+export function FeatureSwitchSection() {
+  const f = useFeatures();
+  const [cats, setCats] = useState(getMainCategories().join('、'));
+  return (
+    <Section title="新功能开关" testId="feature-switches">
+      <div className="flex items-center justify-between text-xs"><span><b>总开关</b>：关闭后所有新增内容从界面上消失，系统回到原来的样子。</span><Switch on={f.master} onChange={v => { setMaster(v); }} label="新功能总开关" /></div>
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+        {FEATURE_KEYS.map(k => (
+          <div key={k} className="flex items-center justify-between text-xs border border-border rounded-lg px-2 py-1.5"><span>{FEATURE_LABELS[k]}</span><Switch on={f.on[k]} disabled={!f.master} onChange={v => setFeature(k, v)} label={FEATURE_LABELS[k]} /></div>
+        ))}
+      </div>
+      <div className="text-xs">
+        <div className="mb-1"><b>哪些业务分类算「团队主业务」</b>（用顿号分隔；用于计算贴合度和优先级）</div>
+        <div className="flex gap-2">
+          <input className="flex-1 border border-border rounded-lg px-2 py-1 text-xs" value={cats} onChange={e => setCats(e.target.value)} placeholder={DEFAULT_MAIN_CATEGORIES.join('、')} />
+          <button className="text-xs px-2 py-1 border border-border rounded-lg hover:bg-muted" onClick={() => { setMainCategories(cats.split(/[、,，\s]+/).filter(Boolean)); }}>保存</button>
+          <button className="text-xs px-2 py-1 border border-border rounded-lg hover:bg-muted" onClick={() => { setCats(DEFAULT_MAIN_CATEGORIES.join('、')); setMainCategories(DEFAULT_MAIN_CATEGORIES); }}>恢复默认</button>
+        </div>
+      </div>
+      {f.master === false && <div className="text-xs" style={{ color: '#b45309' }}>总开关已关闭：原有功能不受影响，新功能暂时隐藏。</div>}
+    </Section>
+  );
+}
+
+/** 信息连接与授权 */
+export function ConnectorsSection() {
+  const [list, setList] = useState(getChannels());
+  const [saved, setSaved] = useState(false);
+  return (
+    <Section title="信息连接与授权" testId="connectors-section">
+      <div className="text-xs text-muted-foreground">每个渠道都可以单独开关。涉及个人账号的渠道，只收集本人主动选择或明确授权的内容。</div>
+      {list.map((c, i) => (
+        <div key={c.k} className="flex items-start gap-3 py-2 border-b border-border/60 last:border-0">
+          <div className="flex-1 text-xs"><b>{c.k}</b> <span className="text-[10px] px-1.5 rounded" style={{ background: c.personal ? '#fce7f3' : '#ede9fe', color: c.personal ? '#be185d' : '#6d28d9' }}>{c.personal ? '含个人账号' : '工作账号'}</span>
+            <div className="text-muted-foreground mt-0.5">{c.scope}</div>{c.note && <div className="text-muted-foreground" style={{ color: '#b45309' }}>{c.note}</div>}</div>
+          <Switch on={c.on} disabled={c.locked} label={c.k} onChange={v => { const n = list.map((x, j) => j === i ? { ...x, on: v } : x); setList(n); saveChannels(n); setSaved(true); setTimeout(() => setSaved(false), 1500); }} />
+        </div>
+      ))}
+      <div className="text-xs bg-muted/40 rounded-lg p-2"><b>明确不读取：</b><ul className="list-disc ml-4 mt-0.5">{NOT_READ.map(x => <li key={x}>{x}</li>)}</ul><div className="text-muted-foreground mt-1">每位成员都可以在「我的今日」查看 TBH 从外部收集了自己的哪些内容，并可以忽略或删除。</div></div>
+      <div className="text-xs text-muted-foreground">其他数据（表格、ERP、设备记录等）可通过 Webhook 或自动化连接器接入，见本页的 Webhook 部分。</div>
+      {saved && <div className="text-xs" style={{ color: '#047857' }}>已保存</div>}
+    </Section>
+  );
+}
+
+/** 团队原则 */
+export function PrinciplesSection({ bare = false }: { bare?: boolean } = {}) {
+  const [list, setList] = useState<Principle[]>(getPrinciples());
+  const [saved, setSaved] = useState(false);
+  return (
+    <Section title="团队原则" testId="principles-section" bare={bare}>
+      <div className="text-xs text-muted-foreground">所有 AI 助手自动遵守这些原则。任何个人微调都不能覆盖它们。管理员可以修改文字。</div>
+      {list.map((p, i) => (
+        <div key={p.id} className="flex items-center gap-2 text-xs">
+          <input className="w-28 border border-border rounded-lg px-2 py-1" value={p.title} aria-label={`原则${i + 1}标题`} onChange={e => setList(l => l.map((x, j) => j === i ? { ...x, title: e.target.value } : x))} />
+          <input className="flex-1 border border-border rounded-lg px-2 py-1" value={p.desc} aria-label={`原则${i + 1}内容`} onChange={e => setList(l => l.map((x, j) => j === i ? { ...x, desc: e.target.value } : x))} />
+        </div>
+      ))}
+      <div className="flex items-center gap-2"><button className="text-xs px-3 py-1.5 rounded-lg text-white" style={{ background: '#1e40af' }} onClick={() => { savePrinciples(list); setSaved(true); setTimeout(() => setSaved(false), 1500); }}>保存</button><span className="text-xs text-muted-foreground">修改后对所有成员的 AI 助手生效。</span>{saved && <span className="text-xs" style={{ color: '#047857' }}>已保存</span>}</div>
+    </Section>
+  );
+}
