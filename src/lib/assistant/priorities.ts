@@ -20,6 +20,7 @@ export interface AssistantTask {
   blockedBy?: string[];
   leaderId?: string;
   supporterIds?: string[];
+  deletedAt?: string | null;
 }
 
 export interface GoalLite { id: string; name: string; category?: string; progress?: number }
@@ -34,7 +35,14 @@ export function normalizeCategory(c: string | undefined | null): string {
 
 export function getMainCategories(): string[] {
   const v = loadJSON<string[]>(MAIN_KEY, DEFAULT_MAIN_CATEGORIES);
-  return Array.isArray(v) && v.length ? v : DEFAULT_MAIN_CATEGORIES;
+  if (!Array.isArray(v)) return DEFAULT_MAIN_CATEGORIES;
+  const list = v.filter((x): x is string => typeof x === 'string' && !!x.trim()).map(x => x.trim());
+  return list.length ? list : DEFAULT_MAIN_CATEGORIES;
+}
+/** 与本人有关的任务：本人负责，或本人是协作人；已删除的不算。没有登录用户时返回空 */
+export function myTasks(tasks: AssistantTask[], meId: string | undefined): AssistantTask[] {
+  if (!meId) return [];
+  return tasks.filter(t => !!t && typeof t.id === 'string' && !t.deletedAt && (t.leaderId === meId || (!!t.supporterIds && t.supporterIds.includes(meId))));
 }
 export function setMainCategories(list: string[]): void { saveJSON(MAIN_KEY, list.filter(x => x.trim()).map(x => x.trim())); }
 

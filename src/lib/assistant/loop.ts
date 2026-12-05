@@ -19,16 +19,45 @@ export interface LoopHistory { at: string; who: 'system' | 'agent' | 'user'; kin
 export interface LoopState {
   goalId: string; stage: LoopStage; enteredAt: string; rounds: number;
   metric: LoopMetric | null;
-  readings: { date: string; value: number }[];
+  readings: { date: string; value: number; at?: string }[];
   verifications: { date: string; passed: boolean; text: string }[];
   improvements: { what: string; status: '未开始' | '进行中' | '已完成' }[];
   standardized: boolean; ownerOk: boolean; closedAt?: string; mark?: number;
+  /** 最近一轮改进开始跟踪的时间；此后录入的数据才算「改进后的新数据」 */
+  roundSince?: string;
   history: LoopHistory[];
 }
 export type LoopStore = Record<string, LoopState>;
 
 const KEY = 'tbh-loop-state';
-export function loadLoopStore(): LoopStore { return loadJSON<LoopStore>(KEY, {}) || {}; }
+const STAGES: LoopStage[] = ['plan', 'track', 'verify', 'improve', 'retrack', 'close', 'done'];
+const IMPROVE_STATUS = ['未开始', '进行中', '已完成'];
+/** 校验并整理一条闭环记录；结构不对时返回 null（调用方忽略这条记录） */
+export function sanitizeLoopState(raw: unknown): LoopState | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const s = raw as Partial<LoopState>;
+  if (typeof s.goalId !== 'string' || !STAGES.includes(s.stage as LoopStage)) return null;
+  const arr = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+  return {
+    goalId: s.goalId, stage: s.stage as LoopStage,
+    enteredAt: typeof s.enteredAt === 'string' ? s.enteredAt : new Date().toISOString(),
+    rounds: typeof s.rounds === 'number' && s.rounds >= 0 ? s.rounds : 0,
+    metric: s.metric && typeof s.metric === 'object' && typeof (s.metric as LoopMetric).target === 'number' ? s.metric : null,
+    readings: arr<LoopState['readings'][number]>(s.readings).filter(r => r && typeof r.date === 'string' && typeof r.value === 'number'),
+    verifications: arr<LoopState['verifications'][number]>(s.verifications).filter(v => v && typeof v.passed === 'boolean'),
+    improvements: arr<LoopState['improvements'][number]>(s.improvements).filter(i => i && typeof i.what === 'string').map(i => ({ what: i.what, status: IMPROVE_STATUS.includes(i.status) ? i.status : '未开始' })),
+    standardized: s.standardized === true, ownerOk: s.ownerOk === true, closedAt: s.closedAt, mark: s.mark,
+    roundSince: typeof s.roundSince === 'string' ? s.roundSince : undefined,
+    history: arr<LoopHistory>(s.history).filter(h => h && typeof h.at === 'string' && typeof h.text === 'string'),
+  };
+}
+export function loadLoopStore(): LoopStore {
+  const v = loadJSON<LoopStore>(KEY, {});
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
+  const out: LoopStore = {};
+  for (const [k, raw] of Object.entries(v)) { const st = sanitizeLoopState(raw); if (st) out[k] = st; }
+  return out;
+}
 export function saveLoopStore(s: LoopStore): void { saveJSON(KEY, s); }
 export function getLoop(store: LoopStore, goalId: string): LoopState | undefined { return store[goalId]; }
 export function isTracked(store: LoopStore, goalId: string): boolean { return !!store[goalId]; }
@@ -43,7 +72,21 @@ export function stopLoop(store: LoopStore, goalId: string): LoopStore { const n 
 /* ================= 判断 ================= */
 export function meets(m: LoopMetric, v: number): boolean { return m.dir === 'down' ? v <= m.target : v >= m.target; }
 export function latestReading(s: LoopState): number | null { return s.readings.length ? s.readings[s.readings.length - 1].value : null; }
-/** 从最新一条向前数，连续达标的周期数 */
+/** 当前这一轮要考察的数据：第一轮是全部数据；改进之后的轮次只算改进开始跟踪后新录入的数据 */
+export function roundReadings(s: LoopState): { date: string; value: number; at?: string }[] {
+  if (s.rounds === 0 || !s.roundSince) return s.readings;
+  const day = s.roundSince.slice(0, 10);
+  // 没有记录精确时间的旧数据，只认「晚于本轮开始日期」的，同一天的旧数据不算新数据
+  return s.readings.filter(r => (r.at ? r.at >= s.roundSince! : r.date > day));
+}
+/** 在当前这一轮的数据里，从最新一条向前数，连续达标的周期数 */
+export function sustainedRound(s: LoopState): number {
+  if (!s.metric) return 0; let n = 0;
+  const rs = roundReadings(s);
+  for (let i = rs.length - 1; i >= 0; i--) { if (meets(s.metric, rs[i].value)) n++; else break; }
+  return n;
+}
+/** 从最新一条向前数，连续达标的周期数（全部数据） */
 export function sustained(s: LoopState): number {
   if (!s.metric) return 0; let n = 0;
   for (let i = s.readings.length - 1; i >= 0; i--) { if (meets(s.metric, s.readings[i].value)) n++; else break; }
@@ -65,14 +108,16 @@ export function nextInfo(s: LoopState): AdvanceInfo {
     case 'track': return s.readings.length ? { ok: true, label: '进入有效性验证', why: [] } : { ok: false, label: '进入有效性验证', why: ['至少需要一个周期的跟踪数据'] };
     case 'verify': {
       if (!s.metric) return { ok: false, label: '确认有效性', why: ['尚未定义度量'] };
-      const n = sustained(s);
-      if (n >= s.metric.sustain) return { ok: true, label: '验证通过，进入关闭', why: [] };
-      const last = latestReading(s);
-      if (s.readings.length >= s.metric.sustain && last !== null && !meets(s.metric, last)) return { ok: true, label: '判定无效，进入改进', why: [] };
-      return { ok: false, label: '确认有效性', why: [`现在还不能下结论：需要连续 ${s.metric.sustain} 个周期达标（当前 ${n} 个）`] };
+      const rs = roundReadings(s); const n = sustainedRound(s);
+      if (n >= s.metric.sustain) return { ok: true, label: s.rounds ? '本轮验证有效，进入关闭' : '验证有效，进入关闭', why: [] };
+      const last = rs[rs.length - 1];
+      if (rs.length >= s.metric.sustain && last && !meets(s.metric, last.value)) return { ok: true, label: '判定无效，进入改进', why: [] };
+      return { ok: false, label: '确认有效性', why: [s.rounds
+        ? `改进后的数据还不够：已有 ${rs.length} 个周期的新数据，需要连续 ${s.metric.sustain} 个周期达标，或累计 ${s.metric.sustain} 个周期不达标才能下结论`
+        : `现在还不能下结论：需要连续 ${s.metric.sustain} 个周期达标（当前 ${n} 个）`] };
     }
     case 'improve': return s.improvements.some(i => i.status !== '未开始') ? { ok: true, label: '改进后进入跟踪', why: [] } : { ok: false, label: '改进后进入跟踪', why: ['至少要有一项改进措施已经启动'] };
-    case 'retrack': return s.readings.some(r => r.date >= s.enteredAt.slice(0, 10)) ? { ok: true, label: '再次确认有效性', why: [] } : { ok: false, label: '再次确认有效性', why: ['改进后还需要新的指标数据'] };
+    case 'retrack': return roundReadings(s).length ? { ok: true, label: '再次确认有效性', why: [] } : { ok: false, label: '再次确认有效性', why: ['改进后还需要新的指标数据（改进开始跟踪之前录入的不算）'] };
     case 'close': { const g = closureGates(s); return { ok: g.every(x => x.ok), label: '关闭业务', why: g.filter(x => !x.ok).map(x => x.t) }; }
     default: return { ok: false, label: '', why: ['这个业务已经关闭'] };
   }
@@ -89,7 +134,7 @@ export function addReading(store: LoopStore, goalId: string, value: number, now:
   const s = store[goalId]; if (!s || !Number.isFinite(value)) return store;
   const date = todayISO(now);
   const others = s.readings.filter(r => r.date !== date);
-  return { ...store, [goalId]: { ...s, readings: [...others, { date, value }].sort((a, b) => a.date.localeCompare(b.date)), history: push(s, { at: now.toISOString(), who: 'user', kind: 'reading', text: `录入本周数据：${value} ${s.metric?.unit || ''}` }) } };
+  return { ...store, [goalId]: { ...s, readings: [...others, { date, value, at: now.toISOString() }].sort((a, b) => a.date.localeCompare(b.date)), history: push(s, { at: now.toISOString(), who: 'user', kind: 'reading', text: `录入本周数据：${value} ${s.metric?.unit || ''}` }) } };
 }
 export function setImprovements(store: LoopStore, goalId: string, list: { what: string; status: '未开始' | '进行中' | '已完成' }[], now: Date = new Date()): LoopStore {
   const s = store[goalId]; if (!s) return store;
@@ -107,8 +152,10 @@ export function advanceLoop(store: LoopStore, goalId: string, goalTitle: string,
   if (!info.ok) return { store, blocked: info.why[0] };
   const at = now.toISOString();
   if (s.stage === 'verify') {
-    const passed = sustained(s) >= (s.metric?.sustain ?? 0);
-    const text = passed ? `连续 ${sustained(s)} 个周期达标，验证有效` : `连续达标 ${sustained(s)} 个周期，未达到 ${s.metric?.sustain}，验证无效`;
+    // 只根据本轮的数据判断：第一轮看全部数据，改进之后只看改进后新录入的数据
+    const passed = sustainedRound(s) >= (s.metric?.sustain ?? 0);
+    const n = sustainedRound(s);
+    const text = passed ? `${s.rounds ? `第 ${s.rounds + 1} 轮：改进后` : ''}连续 ${n} 个周期达标，验证有效` : `${s.rounds ? `第 ${s.rounds + 1} 轮：改进后` : ''}连续达标 ${n} 个周期，未达到 ${s.metric?.sustain}，验证无效`;
     const next: LoopState = { ...s, stage: passed ? 'close' : 'improve', enteredAt: at, rounds: passed ? s.rounds : s.rounds + 1,
       verifications: [...s.verifications, { date: todayISO(now), passed, text }], history: push(s, { at, who: 'user', kind: passed ? 'verify.pass' : 'verify.fail', text }) };
     return { store: { ...store, [goalId]: next }, event: { type: 'loop.verify', passed } };
@@ -117,11 +164,13 @@ export function advanceLoop(store: LoopStore, goalId: string, goalTitle: string,
     const next: LoopState = { ...s, stage: 'done', enteredAt: at, closedAt: at, history: push(s, { at, who: 'user', kind: 'close', text: '负责人确认关闭，复盘归档，做法写入团队模板' }) };
     return { store: { ...store, [goalId]: next }, event: { type: 'loop.close' } };
   }
-  const order: LoopStage[] = ['plan', 'track', 'verify', 'improve', 'retrack', 'close'];
-  let nextStage: LoopStage = order[order.indexOf(s.stage) + 1];
-  if (s.stage === 'plan') nextStage = 'track';
-  const extra: Partial<LoopState> = {};
-  const next: LoopState = { ...s, ...extra, stage: nextStage, enteredAt: at, history: push(s, { at, who: 'system', kind: 'advance', text: `进入「${LOOP_STAGES.find(x => x.k === nextStage)?.n ?? nextStage}」阶段` }) };
+  // 改进后的跟踪 -> 再次确认有效性（而不是直接关闭）：改进有没有用，必须用改进后的新数据重新验证
+  const NEXT: Partial<Record<LoopStage, LoopStage>> = { plan: 'track', track: 'verify', improve: 'retrack', retrack: 'verify' };
+  const nextStage = NEXT[s.stage];
+  if (!nextStage) return { store, blocked: '这一步不能推进' };
+  const extra: Partial<LoopState> = nextStage === 'retrack' ? { roundSince: at } : {};
+  const stageName = LOOP_STAGES.find(x => x.k === nextStage)?.n ?? nextStage;
+  const next: LoopState = { ...s, ...extra, stage: nextStage, enteredAt: at, history: push(s, { at, who: 'system', kind: 'advance', text: nextStage === 'verify' && s.rounds ? `进入「${stageName}」阶段（第 ${s.rounds + 1} 轮验证）` : `进入「${stageName}」阶段` }) };
   return { store: { ...store, [goalId]: next }, event: { type: 'loop.advance' } };
 }
 

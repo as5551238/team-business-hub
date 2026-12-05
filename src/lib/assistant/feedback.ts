@@ -9,13 +9,46 @@
  */
 import { loadJSON, saveJSON } from './core';
 
-export interface WinRecord { ts: number; title: string; when: string; goalId: string | null }
+export interface WinRecord { ts: number; title: string; when: string; goalId: string | null; taskId?: string }
 const WINS_KEY = 'tbh-wins';
 
-export function loadWins(): WinRecord[] { return loadJSON<WinRecord[]>(WINS_KEY, []); }
-export function pushWin(title: string, goalId: string | null = null): WinRecord[] {
-  const list = [{ ts: Date.now(), title, when: '刚才', goalId }, ...loadWins()].slice(0, 30);
+/** 「做成的事」在界面上的一条 */
+export interface WinItem { id: string; title: string; when: string; goalId: string | null; kind: 'record' | 'task' | 'goal' }
+
+export function loadWins(): WinRecord[] {
+  const v = loadJSON<WinRecord[]>(WINS_KEY, []);
+  if (!Array.isArray(v)) return [];
+  // 逐条校验：损坏的条目直接忽略
+  return v.filter(w => w && typeof w === 'object' && typeof w.title === 'string' && typeof w.ts === 'number')
+    .map(w => ({ ts: w.ts, title: w.title, when: typeof w.when === 'string' ? w.when : '', goalId: w.goalId ?? null, taskId: w.taskId }));
+}
+export function pushWin(title: string, goalId: string | null = null, taskId?: string): WinRecord[] {
+  const list = [{ ts: Date.now(), title, when: '刚才', goalId, taskId }, ...loadWins()].slice(0, 30);
   saveJSON(WINS_KEY, list); return list;
+}
+/** 把时间戳写成「刚才 / 今天 / 昨天 / N 天前」 */
+export function whenText(ts: number, now: number = Date.now()): string {
+  const day = (t: number) => { const d = new Date(t); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const diff = Math.round((new Date(day(now) + 'T00:00:00').getTime() - new Date(day(ts) + 'T00:00:00').getTime()) / 86400000);
+  if (diff <= 0) return now - ts < 60 * 60 * 1000 ? '刚才' : '今天';
+  if (diff === 1) return '昨天';
+  if (diff < 30) return `${diff} 天前`;
+  return day(ts);
+}
+/**
+ * 合并「做成的事」：已记录的条目 + 从今天完成的任务推算出来的条目。
+ * 同一件事只显示一次：已记录里按任务编号或标题能对上的，不再重复推算。
+ */
+export function mergeWins(stored: WinRecord[], computed: { id: string; title: string; goalId: string | null; when: string }[], now: number = Date.now()): WinItem[] {
+  const out: WinItem[] = stored.map(w => ({ id: `w${w.ts}`, title: w.title, when: whenText(w.ts, now), goalId: w.goalId, kind: 'record' }));
+  const seenTasks = new Set(stored.map(w => w.taskId).filter(Boolean));
+  const seenTitles = new Set(stored.filter(w => now - w.ts < 24 * 60 * 60 * 1000).map(w => w.title));
+  for (const c of computed) {
+    const taskId = c.id.replace(/^t/, '');
+    if (seenTasks.has(taskId) || seenTitles.has(c.title)) continue;
+    out.push({ id: c.id, title: c.title, when: c.when, goalId: c.goalId, kind: 'task' });
+  }
+  return out;
 }
 
 /** 庆祝动画：从屏幕顶部落下的彩纸，约两秒后自动清理；不拦截任何点击 */
@@ -27,6 +60,7 @@ export function celebrate(): void {
     box.style.cssText = 'position:fixed;left:0;top:0;width:100vw;height:100vh;pointer-events:none;z-index:9999;overflow:hidden';
     document.body.appendChild(box);
   }
+  box.innerHTML = ''; // 短时间内连续触发时，先清掉上一轮，避免越叠越多
   const colors = ['#1e40af', '#6d28d9', '#047857', '#c2410c', '#be185d'];
   for (let i = 0; i < 36; i++) {
     const s = document.createElement('span');

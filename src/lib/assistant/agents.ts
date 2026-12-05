@@ -29,7 +29,12 @@ const PRINCIPLES_KEY = 'tbh-team-principles';
 const AGENTS_KEY = 'tbh-agents';
 const AUDIT_KEY = 'tbh-agent-audit';
 
-export function getPrinciples(): Principle[] { const v = loadJSON<Principle[]>(PRINCIPLES_KEY, DEFAULT_PRINCIPLES); return Array.isArray(v) && v.length ? v : DEFAULT_PRINCIPLES; }
+export function getPrinciples(): Principle[] {
+  const v = loadJSON<Principle[]>(PRINCIPLES_KEY, DEFAULT_PRINCIPLES);
+  if (!Array.isArray(v)) return DEFAULT_PRINCIPLES;
+  const list = v.filter(p => !!p && typeof p.id === 'string' && typeof p.title === 'string' && typeof p.desc === 'string');
+  return list.length ? list : DEFAULT_PRINCIPLES;
+}
 export function savePrinciples(p: Principle[]): void { saveJSON(PRINCIPLES_KEY, p); }
 
 export const ROLE_TEMPLATES: Record<string, Partial<AgentTuning> & { focus: string[] }> = {
@@ -44,7 +49,13 @@ export function defaultTuning(role = '通用'): AgentTuning {
   return { persona: t.persona ?? '温和的同事', style: t.style ?? '简洁要点', proactivity: t.proactivity ?? '先草稿后由我决定', focus: [...t.focus], quietHours: '22:00–07:30' };
 }
 
-export function loadAgents(): AgentDef[] { const v = loadJSON<AgentDef[]>(AGENTS_KEY, []); return Array.isArray(v) ? v : []; }
+const TIERS: AgentTier[] = ['team', 'module', 'personal'];
+export function loadAgents(): AgentDef[] {
+  const v = loadJSON<AgentDef[]>(AGENTS_KEY, []);
+  if (!Array.isArray(v)) return [];
+  // 逐条校验：结构不对的条目忽略；缺少配置的补上默认配置
+  return v.filter(a => !!a && typeof a.id === 'string' && typeof a.name === 'string' && TIERS.includes(a.tier)).map(a => ({ ...a, tuning: a.tuning && typeof a.tuning === 'object' ? { ...defaultTuning(), ...a.tuning, focus: Array.isArray(a.tuning.focus) ? a.tuning.focus : [] } : defaultTuning() }));
+}
 export function saveAgents(a: AgentDef[]): void { saveJSON(AGENTS_KEY, a); }
 
 /** 首次使用时建立默认的三层 Agent：团队 1 个 + 本人 1 个；业务模块 Agent 在跟踪业务时自动补齐 */
@@ -116,7 +127,14 @@ export function applyCoordination(store: LoopStore, p: CoordinationProposal, now
 /* ================= 审计 ================= */
 export interface AuditEntry { id: string; at: string; who: string; action: string; refId?: string }
 export function appendAudit(who: string, action: string, refId?: string, now: Date = new Date()): AuditEntry[] {
-  const list = [ { id: uid('audit'), at: now.toISOString(), who, action, refId }, ...loadJSON<AuditEntry[]>(AUDIT_KEY, []) ].slice(0, 200);
+  const list = [ { id: uid('audit'), at: now.toISOString(), who, action, refId }, ...loadAudit() ].slice(0, 200);
   saveJSON(AUDIT_KEY, list); return list;
 }
-export function loadAudit(): AuditEntry[] { return loadJSON<AuditEntry[]>(AUDIT_KEY, []); }
+export function loadAudit(): AuditEntry[] {
+  const v = loadJSON<AuditEntry[]>(AUDIT_KEY, []);
+  return Array.isArray(v) ? v.filter(e => !!e && typeof e.at === 'string' && typeof e.action === 'string') : [];
+}
+/** 当前用户能否调整某个 Agent 的配置：团队层和业务模块层可以调整；个人层只有本人可以 */
+export function canTuneAgent(a: AgentDef, userId: string | undefined): boolean {
+  return a.tier !== 'personal' || (!!userId && a.ownerUserId === userId);
+}

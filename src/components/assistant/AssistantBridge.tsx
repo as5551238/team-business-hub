@@ -12,6 +12,7 @@ import { isFeatureOn, useAssistantFeatures, onAssistant, emitAssistant } from '@
 import { isMainCategory } from '@/lib/assistant/priorities';
 import { loadGrowth, saveGrowth, recordGrowth, growthTypeForEvent } from '@/lib/assistant/growth';
 import { celebrate, notify, pushWin } from '@/lib/assistant/feedback';
+import { findNewlyCompleted, snapshotStatuses, type BridgeTask } from '@/lib/assistant/bridge';
 
 export function AssistantBridge() {
   const { master } = useAssistantFeatures();
@@ -21,20 +22,17 @@ export function AssistantBridge() {
   const featuresRef = useRef(master);
   useEffect(() => { featuresRef.current = master; }, [master]);
 
-  // 任务完成：对比前后状态，避免修改任何任务视图
+  // 任务完成：对比前后状态，避免修改任何任务视图；只统计本人负责的任务。
+  // 这里始终检测（成长值需要它），是否播放庆祝由下面的「成功可视化」开关决定。
   useEffect(() => {
-    const tasks = state.tasks as { id: string; status: string; title: string; category?: string; goalId?: string | null }[];
-    const cur = new Map(tasks.map(t => [t.id, t.status]));
-    if (prev.current.size) {
-      for (const t of tasks) {
-        const before = prev.current.get(t.id);
-        if (before !== undefined && before !== 'done' && t.status === 'done' && featuresRef.current && isFeatureOn('succ')) {
-          emitAssistant({ type: 'task.completed', taskId: t.id, title: t.title, category: t.category, goalId: t.goalId });
-        }
+    const tasks = state.tasks as BridgeTask[];
+    if (featuresRef.current) {
+      for (const t of findNewlyCompleted(prev.current, tasks, state.currentUser?.id)) {
+        emitAssistant({ type: 'task.completed', taskId: t.id, title: t.title, category: t.category, goalId: t.goalId });
       }
     }
-    prev.current = cur;
-  }, [state.tasks]);
+    prev.current = snapshotStatuses(tasks);
+  }, [state.tasks, state.currentUser?.id]);
 
   useEffect(() => {
     if (!master) return;

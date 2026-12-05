@@ -58,6 +58,8 @@ export default function BusinessLoopPage() {
   const [sel, setSel] = useState<string | null>(null);
   const [reading, setReading] = useState('');
   const [improveText, setImproveText] = useState('');
+  // 「关闭业务」和「取消跟踪」会影响已有的闭环记录，需要点两次确认（先确认后执行）
+  const [confirmId, setConfirmId] = useState<string | null>(null);
   const goals = (state.goals as GoalLite[]).filter(g => g.status !== 'done' && g.status !== 'cancelled');
   const name = (id: string) => (state.goals as GoalLite[]).find(g => g.id === id)?.title ?? '业务';
   const store = loadLoopStore();
@@ -78,6 +80,7 @@ export default function BusinessLoopPage() {
     appendAudit(userId, `整体业务：「${g.title}」纳入闭环跟踪`, g.id);
   }
   function advance(s: LoopState) {
+    if (s.stage === 'close' && confirmId !== s.goalId) { setConfirmId(s.goalId); notify('关闭业务会归档这个闭环，请再点一次确认'); return; }
     const r = advanceLoop(store, s.goalId, name(s.goalId));
     if (r.blocked) { notify(`暂不能推进：${r.blocked}`); return; }
     const ev = r.event; const after = r.store[s.goalId];
@@ -88,6 +91,7 @@ export default function BusinessLoopPage() {
       appendAudit(userId, `整体业务：「${name(s.goalId)}」${ev.type === 'loop.close' ? '已关闭' : ev.type === 'loop.verify' ? (ev.passed ? '验证有效' : '验证无效') : '推进到下一阶段'}`, s.goalId);
     }
     commit(r.store);
+    setConfirmId(null);
   }
 
   let body: ReactNode = <div className="text-sm text-muted-foreground p-6 border border-dashed rounded-xl">在左侧勾选一个业务，开始闭环跟踪。</div>;
@@ -97,7 +101,7 @@ export default function BusinessLoopPage() {
       <div className="bg-card border border-border rounded-xl p-4 space-y-3" data-testid="loop-detail">
         <div className="flex items-start justify-between gap-2">
           <div><div className="text-base font-semibold">{name(s.goalId)}</div><div className="text-xs text-muted-foreground">当前阶段已停留 {days} 天{s.rounds ? ` · 第 ${s.rounds + 1} 轮闭环` : ''}</div></div>
-          <div className="flex gap-2">{s.stage !== 'done' && <Btn primary onClick={() => advance(s)} testId="loop-advance">{info.label}</Btn>}<Btn onClick={() => { commit(stopLoop(store, s.goalId)); appendAudit(userId, `整体业务：「${name(s.goalId)}」取消闭环跟踪`, s.goalId); }}>取消跟踪</Btn></div>
+          <div className="flex gap-2">{s.stage !== 'done' && <Btn primary onClick={() => advance(s)} testId="loop-advance">{s.stage === 'close' && confirmId === s.goalId ? '确认关闭业务' : info.label}</Btn>}<Btn onClick={() => { if (confirmId !== s.goalId) { setConfirmId(s.goalId); notify('取消跟踪会删除这个业务的闭环记录，请再点一次确认'); return; } commit(stopLoop(store, s.goalId)); appendAudit(userId, `整体业务：「${name(s.goalId)}」取消闭环跟踪`, s.goalId); setConfirmId(null); notify(`已取消跟踪「${name(s.goalId)}」`); }}>{confirmId === s.goalId && s.stage !== 'close' ? '确认取消跟踪' : '取消跟踪'}</Btn></div>
         </div>
         <StageBar s={s} />
         {!info.ok && info.why.length > 0 && s.stage !== 'done' && <div className="text-xs" style={{ color: '#b45309' }}>待满足：{info.why.join('；')}</div>}

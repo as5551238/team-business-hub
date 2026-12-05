@@ -17,13 +17,13 @@ import { useStore } from '@/store/useStore';
 import {
   isFeatureOn, useAssistantFeatures, emitAssistant, saveJSON, todayISO,
 } from '@/lib/assistant/core';
-import { getMainCategories, isMainCategory, rankPriorities, tasksToPriorities, computeAlignment, computeWins, computeWeeklyProgress, type AssistantTask } from '@/lib/assistant/priorities';
+import { getMainCategories, isMainCategory, rankPriorities, tasksToPriorities, computeAlignment, computeWins, computeWeeklyProgress, myTasks, type AssistantTask } from '@/lib/assistant/priorities';
 import { getGreetingSettings, inferContext, pickQuote, markGreetingSeen, shouldShowGreeting, teamNewsLine, helloByHour } from '@/lib/assistant/greeting';
 import { loadLoopStore, loopPriorities, gardenLeaves, GARDEN_GOAL } from '@/lib/assistant/loop';
 import { loadGrowth, levelOf, nextLevel, unlockedRewards, XP_RULES } from '@/lib/assistant/growth';
 import { loadInbox, markInboxDone, makeInboxItem, SOURCE_LABEL, OUTBOUND_LABEL, canCollect, type InboxItem } from '@/lib/assistant/inbox';
 import { ensureSnapshot, mainBusinessBoard } from '@/lib/assistant/progressSnap';
-import { notify, loadWins } from '@/lib/assistant/feedback';
+import { notify, loadWins, mergeWins } from '@/lib/assistant/feedback';
 import { NOTE_COLORS } from '@/pages/admin/constants';
 import { getPushConfig, pushNotification } from '@/lib/pushConnector';
 
@@ -42,14 +42,18 @@ export function GreetingCard({ mobile = false }: { mobile?: boolean } = {}) {
   const { state } = useStore();
   const [seed, setSeed] = useState(0);
   const [hidden, setHidden] = useState(false);
+  // 先判断开关：关闭时不做任何新增计算，本机数据异常也不会影响原有页面
+  if (!master || !isFeatureOn('greet') || hidden) return null;
   const settings = getGreetingSettings();
   const today = todayISO();
-  const overdue = state.tasks.filter(t => t.status !== 'done' && t.dueDate && t.dueDate < today).length;
-  const wins = computeWins(state.tasks as AssistantTask[], 1, today).length;
-  const ctx = inferContext({ overdue, winsToday: wins });
+  if (!shouldShowGreeting(settings, today)) return null;
+  // 只统计与本人有关的任务，否则管理员看到的会是全团队的逾期数量
+  const mine = myTasks(state.tasks as AssistantTask[], state.currentUser?.id);
+  const overdue = mine.filter(t => t.status !== 'done' && t.dueDate && t.dueDate < today).length;
+  const wins = computeWins(mine.filter(t => t.leaderId === state.currentUser?.id), 1, today);
+  const ctx = inferContext({ overdue, winsToday: wins.length });
   const q = pickQuote(settings, ctx, seed);
-  const teamLine = settings.libs.includes('team') ? teamNewsLine(gardenLeaves(loadLoopStore(), today), GARDEN_GOAL, computeWins(state.tasks as AssistantTask[], 1, today)) : '';
-  if (!master || !isFeatureOn('greet') || hidden || !shouldShowGreeting(settings, today)) return null;
+  const teamLine = settings.libs.includes('team') ? teamNewsLine(gardenLeaves(loadLoopStore(), today), GARDEN_GOAL, wins) : '';
   return (
     <div className={mobile ? 'rounded-2xl p-4 border border-border' : 'mx-4 md:mx-6 mt-3 mb-2 rounded-2xl p-4 md:p-5 border border-border'} style={{ background: 'linear-gradient(135deg,#fff7ed,#fdf2f8 55%,#eef2ff)' }} data-testid="greeting-card">
       <div className="flex items-start justify-between gap-3">
@@ -82,25 +86,30 @@ export function AssistantTodayPanels({ mobile = false }: { mobile?: boolean } = 
     return () => { window.removeEventListener('tbh-assistant-changed', h); window.removeEventListener('focus', h); };
   }, []);
   const today = todayISO();
-  const tasks = state.tasks as AssistantTask[];
+  const me = state.currentUser?.id;
+  // 只统计与本人有关的任务（本人负责或参与），否则管理员看到的是全团队的数字，却标成了「我的」
+  const tasks = useMemo(() => myTasks(state.tasks as AssistantTask[], me), [state.tasks, me]);
   const goals = state.goals as { id: string; title: string; category?: string; progress: number }[];
   const goalTitle = (id: string) => goals.find(g => g.id === id)?.title ?? '业务';
-  const loopStore = loadLoopStore();
-  const mainCats = getMainCategories();
 
   const priorities = useMemo(() => {
-    const loopItems = isFeatureOn('biz') ? loopPriorities(loopStore, goalTitle, today) : [];
-    const taskItems = rankPriorities(tasksToPriorities(tasks, mainCats), today).slice(0, 3).map(x => ({ ...x, when: '' }));
+    if (!master || !isFeatureOn('prio')) return [];
+    const loopItems = isFeatureOn('biz') ? loopPriorities(loadLoopStore(), goalTitle, today) : [];
+    const taskItems = rankPriorities(tasksToPriorities(tasks, getMainCategories()), today).slice(0, 3).map(x => ({ ...x, when: '' }));
     return [...loopItems, ...taskItems];
-  }, [tasks, loopVersion, mainCats, today]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tasks, loopVersion, today, master]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const alignment = computeAlignment(tasks, mainCats, today);
-  const wins = [...(isFeatureOn('succ') ? loadWins().map(w => ({ id: `w${w.ts}`, title: w.title, when: w.when, goalId: w.goalId, kind: 'inbox' as const })) : []), ...computeWins(tasks, 3, today)].slice(0, 5);
+  // 先判断开关：全部关闭时不做任何新增计算，本机数据异常也不会影响原有页面
+  if (!master || (!isFeatureOn('prio') && !isFeatureOn('align') && !isFeatureOn('succ') && !isFeatureOn('ext') && !isFeatureOn('biz'))) return null;
+  const loopStore = loadLoopStore();
+  const mainCats = getMainCategories();
+  const alignment = isFeatureOn('align') ? computeAlignment(tasks, mainCats, today) : null;
+  // 「做成的事」只算本人负责的任务，并且和已记录的条目合并去重
+  const wins = isFeatureOn('succ') ? mergeWins(loadWins(), computeWins(tasks.filter(t => t.leaderId === me), 3, today)).slice(0, 5) : [];
   const inbox = isFeatureOn('ext') ? loadInbox().filter(x => !x.done) : [];
   const leaves = gardenLeaves(loopStore, today);
   const open = isFeatureOn('biz') ? loopPriorities(loopStore, goalTitle, today) : [];
   const allDone = isFeatureOn('biz') && open.length === 0;
-  if (!master) return null;
 
   return (
     <div className={mobile ? 'space-y-3' : 'space-y-3 mb-4'} data-testid="assistant-today-panels">
@@ -133,9 +142,9 @@ export function AssistantTodayPanels({ mobile = false }: { mobile?: boolean } = 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {isFeatureOn('align') && (
           <Card title={<>我的工作与团队主业务的贴合度<New /></>}>
-            <div className="flex items-end gap-3"><div className="text-3xl font-bold" style={{ color: '#1d4ed8' }}>{alignment.pct}%</div><div className="text-xs text-muted-foreground pb-1">本周的工作落在团队主业务上</div></div>
-            <div className="flex h-3 rounded-full overflow-hidden mt-2">{Object.entries(alignment.byCategory).map(([k, n]) => <i key={k} style={{ width: `${Math.round(n / Math.max(alignment.total, 1) * 100)}%`, background: isMainCategory(k, mainCats) ? '#1d4ed8' : '#cbd5e1', display: 'block', height: '100%' }} title={`${k} ${n}`} />)}</div>
-            <div className="flex flex-wrap gap-2 mt-2 text-[11px] text-muted-foreground">{Object.entries(alignment.byCategory).map(([k, n]) => <span key={k}>{k} {n}</span>)}</div>
+            <div className="flex items-end gap-3"><div className="text-3xl font-bold" style={{ color: '#1d4ed8' }}>{alignment?.pct ?? 0}%</div><div className="text-xs text-muted-foreground pb-1">本周的工作落在团队主业务上</div></div>
+            <div className="flex h-3 rounded-full overflow-hidden mt-2">{Object.entries(alignment?.byCategory ?? {}).map(([k, n]) => <i key={k} style={{ width: `${Math.round(n / Math.max(alignment?.total ?? 0, 1) * 100)}%`, background: isMainCategory(k, mainCats) ? '#1d4ed8' : '#cbd5e1', display: 'block', height: '100%' }} title={`${k} ${n}`} />)}</div>
+            <div className="flex flex-wrap gap-2 mt-2 text-[11px] text-muted-foreground">{Object.entries(alignment?.byCategory ?? {}).map(([k, n]) => <span key={k}>{k} {n}</span>)}</div>
           </Card>
         )}
         {isFeatureOn('succ') && (
@@ -280,8 +289,10 @@ export function WeeklyProgressCard() {
   const { master } = useAssistantFeatures();
   const { state } = useStore();
   if (!master || !isFeatureOn('prog')) return null;
-  const p = computeWeeklyProgress(state.tasks as AssistantTask[]);
-  const a = computeAlignment(state.tasks as AssistantTask[]);
+  // 「和自己的上周比」：只统计与本人有关的任务
+  const tasks = myTasks(state.tasks as AssistantTask[], state.currentUser?.id);
+  const p = computeWeeklyProgress(tasks);
+  const a = computeAlignment(tasks);
   const leaves = gardenLeaves(loadLoopStore());
   const rows: [string, string, string][] = [['完成任务', String(p.completedThisWeek), `${p.completedThisWeek - p.completedLastWeek >= 0 ? '+' : ''}${p.completedThisWeek - p.completedLastWeek}`], ['主业务贴合度', `${a.pct}%`, ''], ['团队花园', `${leaves} 片`, '']];
   return (

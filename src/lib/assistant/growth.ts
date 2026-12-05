@@ -48,7 +48,11 @@ const KEY = 'tbh-growth';
 const MAX_EVENTS = 200;
 
 export function emptyGrowth(): GrowthState { return { xp: 0, events: [] }; }
-export function loadGrowth(): GrowthState { const g = loadJSON<GrowthState>(KEY, emptyGrowth()); return g && Array.isArray(g.events) ? g : emptyGrowth(); }
+export function loadGrowth(): GrowthState {
+  const g = loadJSON<GrowthState>(KEY, emptyGrowth());
+  if (!g || typeof g !== 'object' || Array.isArray(g) || typeof g.xp !== 'number' || !Array.isArray(g.events)) return emptyGrowth();
+  return { xp: g.xp, events: g.events.filter(e => !!e && typeof e.ts === 'number' && typeof e.n === 'number' && typeof e.type === 'string' && typeof e.day === 'string') };
+}
 export function saveGrowth(g: GrowthState): void { saveJSON(KEY, g); }
 
 export function levelOf(xp: number): { l: number; n: string; need: number } {

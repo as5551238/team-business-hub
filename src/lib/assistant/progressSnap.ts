@@ -20,13 +20,17 @@ export function weekKey(ts: number = Date.now()): string {
   return `${d.getFullYear()}-W${week}`;
 }
 
+function isNumMap(v: unknown): v is Record<string, number> { return !!v && typeof v === 'object' && !Array.isArray(v) && Object.values(v).every(x => typeof x === 'number'); }
+
 /**
- * 确保本周有快照。进入新的一周时，把上周的当前值变成「上周」，再记录本周的值。
+ * 确保本周有快照.进入新的一周时，把上周的当前值变成「上周」，再记录本周的值。
  * 返回值里的 prev 可能为空（刚开始记录的第一周），此时界面显示「开始记录」。
  */
 export function ensureSnapshot(goals: { id: string; progress: number }[], now: number = Date.now()): ProgressSnap {
   const key = weekKey(now);
-  const stored = loadJSON<ProgressSnap | null>(KEY, null);
+  const raw = loadJSON<ProgressSnap | null>(KEY, null);
+  // 存储内容结构不对时当作没有记录，重新开始
+  const stored = raw && typeof raw === 'object' && typeof raw.weekKey === 'string' && isNumMap(raw.prev) && isNumMap(raw.cur) ? raw : null;
   const cur: Record<string, number> = {}; for (const g of goals) cur[g.id] = Math.round(g.progress || 0);
   if (!stored || stored.weekKey !== key) {
     const next: ProgressSnap = { weekKey: key, prev: stored && stored.weekKey !== key ? stored.cur : {}, cur };
@@ -39,8 +43,8 @@ export function ensureSnapshot(goals: { id: string; progress: number }[], now: n
 
 /** 某个目标的本周变化；没有上周数据时返回 null */
 export function progressDelta(snap: ProgressSnap | null, goalId: string): number | null {
-  if (!snap || snap.prev[goalId] === undefined) return null;
-  return (snap.cur[goalId] ?? 0) - snap.prev[goalId];
+  if (!snap || typeof snap.prev !== 'object' || snap.prev[goalId] === undefined || typeof snap.prev[goalId] !== 'number') return null;
+  return (typeof snap.cur?.[goalId] === 'number' ? snap.cur[goalId] : 0) - snap.prev[goalId];
 }
 
 export interface MainBusinessRow { name: string; progress: number; goalCount: number; members: number }

@@ -53,7 +53,10 @@ export function helloByHour(hour: number = new Date().getHours()): string {
 
 export function getGreetingSettings(): GreetingSettings {
   const v = loadJSON<Partial<GreetingSettings>>(SETTINGS_KEY, {});
-  return { libs: Array.isArray(v.libs) && v.libs.length ? v.libs : DEFAULTS.libs, frequency: v.frequency || DEFAULTS.frequency };
+  const validLibs = QUOTE_LIBS.map(l => l.k);
+  const libs = Array.isArray(v.libs) ? v.libs.filter((x): x is QuoteLib => validLibs.includes(x)) : [];
+  const frequency = ['daily', 'monday', 'always', 'off'].includes(v.frequency as string) ? v.frequency as GreetingSettings['frequency'] : DEFAULTS.frequency;
+  return { libs: libs.length ? libs : DEFAULTS.libs, frequency };
 }
 export function setGreetingSettings(s: GreetingSettings): void { saveJSON(SETTINGS_KEY, s); }
 

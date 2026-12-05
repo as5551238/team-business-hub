@@ -54,7 +54,15 @@ export function makeInboxItem(source: InboxSource, title: string, text: string, 
 }
 
 const INBOX_KEY = 'tbh-inbox';
-export function loadInbox(): InboxItem[] { const v = loadJSON<InboxItem[]>(INBOX_KEY, []); return Array.isArray(v) ? v : []; }
+export function loadInbox(): InboxItem[] {
+  const v = loadJSON<InboxItem[]>(INBOX_KEY, []);
+  if (!Array.isArray(v)) return [];
+  // 逐条校验：缺少关键字段的条目忽略；没有处理建议的按内容重新生成
+  return v.filter(x => !!x && typeof x.id === 'string' && typeof x.title === 'string' && typeof x.text === 'string').map(x => {
+    const source: InboxSource = SOURCE_LABEL[x.source as InboxSource] ? x.source : 'file';
+    return { ...x, source, receivedAt: typeof x.receivedAt === 'string' ? x.receivedAt : '', done: x.done === true, suggestion: x.suggestion && typeof x.suggestion === 'object' && typeof x.suggestion.action === 'string' ? x.suggestion : suggestAction(x.text) };
+  });
+}
 export function saveInbox(list: InboxItem[]): void { saveJSON(INBOX_KEY, list.slice(0, 200)); }
 export function addInboxItem(item: InboxItem): InboxItem[] { const list = [item, ...loadInbox()]; saveInbox(list); return list; }
 export function markInboxDone(id: string): InboxItem[] { const list = loadInbox().map(x => x.id === id ? { ...x, done: true } : x); saveInbox(list); return list; }
@@ -65,14 +73,21 @@ export interface ChannelSetting { k: string; on: boolean; personal: boolean; sco
 export const DEFAULT_CHANNELS: ChannelSetting[] = [
   { k: '企业微信 / 钉钉 / 飞书', on: true, personal: false, scope: '工作账号：由本人选择要同步的群，以及群里 @我 的消息和文件', note: '自动接通需要企业管理员授权；未授权时可粘贴或转发内容导入' },
   { k: '会议录音或纪要', on: true, personal: false, scope: '只有本人上传或分享的录音和纪要文件' },
-  { k: '手机相册与拍照', on: true, personal: true, scope: '只有本人主动选择或分享的照片，不会自动读取相册' },
-  { k: '邮件', on: true, personal: true, scope: '只有本人指定的邮箱和文件夹' },
+  // 涉及个人账号的渠道默认关闭，需要本人逐项打开（逐项授权）
+  { k: '手机相册与拍照', on: false, personal: true, scope: '只有本人主动选择或分享的照片，不会自动读取相册' },
+  { k: '邮件', on: false, personal: true, scope: '只有本人指定的邮箱和文件夹' },
   { k: '个人微信', on: false, personal: true, scope: '无法自动读取，只能由本人手动转发或分享给 TBH', locked: true },
 ];
 export const NOT_READ = ['与工作无关的私人聊天', '没有被本人选择的照片', '本人已排除的群或联系人'];
 
 const CHANNEL_KEY = 'tbh-connectors';
-export function getChannels(): ChannelSetting[] { const v = loadJSON<ChannelSetting[]>(CHANNEL_KEY, DEFAULT_CHANNELS); return Array.isArray(v) && v.length ? v : DEFAULT_CHANNELS; }
+export function getChannels(): ChannelSetting[] {
+  const v = loadJSON<ChannelSetting[]>(CHANNEL_KEY, DEFAULT_CHANNELS);
+  if (!Array.isArray(v)) return DEFAULT_CHANNELS;
+  // 以默认列表为准补齐缺失的渠道，并丢弃结构不对的条目
+  const stored = v.filter(x => !!x && typeof x.k === 'string' && typeof x.on === 'boolean');
+  return DEFAULT_CHANNELS.map(d => ({ ...d, ...(stored.find(x => x.k === d.k) ?? {}) }));
+}
 export function saveChannels(list: ChannelSetting[]): void { saveJSON(CHANNEL_KEY, list); }
 /** 某个来源是否允许收集（渠道关闭时，不收集） */
 export function canCollect(source: InboxSource): boolean {

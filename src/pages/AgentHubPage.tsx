@@ -8,7 +8,7 @@
 import { useState, type ReactNode } from 'react';
 import { useStoreSelector } from '@/store/useStore';
 import { isFeatureOn } from '@/lib/assistant/core';
-import { getPrinciples, loadAgents, saveAgents, ensureDefaultAgents, ensureModuleAgents, createAgent, updateAgentTuning, validateTuning, scanCoordination, applyCoordination, appendAudit, loadAudit, ROLE_TEMPLATES, type AgentDef, type AgentTuning, type AgentTier } from '@/lib/assistant/agents';
+import { getPrinciples, loadAgents, saveAgents, ensureDefaultAgents, ensureModuleAgents, createAgent, updateAgentTuning, validateTuning, scanCoordination, applyCoordination, appendAudit, loadAudit, canTuneAgent, ROLE_TEMPLATES, type AgentDef, type AgentTuning, type AgentTier } from '@/lib/assistant/agents';
 import { loadLoopStore, saveLoopStore, type LoopStore } from '@/lib/assistant/loop';
 import { loadGrowth, levelOf } from '@/lib/assistant/growth';
 import { emitAssistant } from '@/lib/assistant/core';
@@ -132,11 +132,13 @@ export default function AgentHubPage() {
             <div className="bg-card border border-border rounded-xl p-4 space-y-3 text-xs" data-testid="agent-config">
               <div className="text-sm font-semibold">{selected.name}<div className="text-xs font-normal text-muted-foreground">{TIER[selected.tier]} Agent</div></div>
               <div className="rounded-lg p-2" style={{ background: '#fafafd' }} data-testid="agent-principles">
-                <div className="font-semibold mb-1">🔒 第一层 · 团队原则（全员继承，不可修改）</div>
+                <div className="font-semibold mb-1">🔒 第一层 · 团队原则（所有 Agent 都要遵守，个人微调不能覆盖）</div>
                 {principles.map(p => <div key={p.id} className="flex gap-2 py-0.5"><b className="shrink-0">{p.title}</b><span className="text-muted-foreground">{p.desc}</span></div>)}
               </div>
               <div className="rounded-lg border border-border/60 p-2"><div className="font-semibold mb-1">第二层 · 角色模板</div><div>角色：{selected.role}</div></div>
-              {selected.tier === 'personal' ? (
+              {selected.tier === 'personal' && !canTuneAgent(selected, user?.id) ? (
+                <div className="rounded-lg border border-border/60 p-2 text-muted-foreground" data-testid="agent-readonly">第三层 · 个人微调：这是其他成员的个人 Agent，只能查看，不能调整。</div>
+              ) : selected.tier === 'personal' ? (
                 <div className="rounded-lg border border-border/60 p-2 space-y-1" data-testid="agent-tuning">
                   <div className="font-semibold">第三层 · 个人微调（只影响「怎么做」）</div>
                   <Field label={`伙伴性格${lv >= 3 ? '' : `（Lv.3 解锁，当前 Lv.${lv}）`}`}>{lv >= 3 ? <select className={input} value={selected.tuning.persona} onChange={e => { updateAgentTuning(selected.id, { persona: e.target.value as AgentTuning['persona'] }); refresh(); }}>{PERSONAS.map(p => <option key={p}>{p}</option>)}</select> : <span className="text-muted-foreground">🔒 未解锁</span>}</Field>

@@ -62,7 +62,7 @@ export function ConnectorsSection() {
   const [saved, setSaved] = useState(false);
   return (
     <Section title="信息连接与授权" testId="connectors-section">
-      <div className="text-xs text-muted-foreground">每个渠道都可以单独开关。涉及个人账号的渠道，只收集本人主动选择或明确授权的内容。</div>
+      <div className="text-xs text-muted-foreground">每个渠道都可以单独开关。涉及个人账号的渠道默认关闭，需要你逐项打开；打开后也只收集本人主动选择或明确授权的内容。</div>
       {list.map((c, i) => (
         <div key={c.k} className="flex items-start gap-3 py-2 border-b border-border/60 last:border-0">
           <div className="flex-1 text-xs"><b>{c.k}</b> <span className="text-[10px] px-1.5 rounded" style={{ background: c.personal ? '#fce7f3' : '#ede9fe', color: c.personal ? '#be185d' : '#6d28d9' }}>{c.personal ? '含个人账号' : '工作账号'}</span>
@@ -90,7 +90,7 @@ export function PrinciplesSection({ bare = false }: { bare?: boolean } = {}) {
           <input className="flex-1 border border-border rounded-lg px-2 py-1" value={p.desc} aria-label={`原则${i + 1}内容`} onChange={e => setList(l => l.map((x, j) => j === i ? { ...x, desc: e.target.value } : x))} />
         </div>
       ))}
-      <div className="flex items-center gap-2"><button className="text-xs px-3 py-1.5 rounded-lg text-white" style={{ background: '#1e40af' }} onClick={() => { savePrinciples(list); setSaved(true); setTimeout(() => setSaved(false), 1500); }}>保存</button><span className="text-xs text-muted-foreground">修改后对所有成员的 AI 助手生效。</span>{saved && <span className="text-xs" style={{ color: '#047857' }}>已保存</span>}</div>
+      <div className="flex items-center gap-2"><button className="text-xs px-3 py-1.5 rounded-lg text-white" style={{ background: '#1e40af' }} onClick={() => { savePrinciples(list); setSaved(true); setTimeout(() => setSaved(false), 1500); }}>保存</button><span className="text-xs text-muted-foreground">目前保存在本机浏览器，只对本机的 Agent 生效；团队共享需要接入团队同步（待确认后开发）。</span>{saved && <span className="text-xs" style={{ color: '#047857' }}>已保存</span>}</div>
     </Section>
   );
 }

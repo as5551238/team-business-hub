@@ -188,7 +188,9 @@ describe('外部信息的处理建议', () => {
     const it = makeInboxItem('email', '客户审核调整', '客户审核调整到下周三', goals, NOW);
     expect(it.source).toBe('email'); expect(it.done).toBe(false); expect(it.receivedAt).toBe(NOW.toISOString());
   });
-  it('渠道关闭后不再收集该来源', () => {
+  it('渠道关闭后不再收集该来源（个人渠道默认关闭，打开后才收集）', () => {
+    expect(canCollect('photo')).toBe(false); // 相册属于个人账号渠道，默认关闭
+    saveChannels(DEFAULT_CHANNELS.map(c => ({ ...c, on: true })));
     expect(canCollect('photo')).toBe(true);
     saveChannels(DEFAULT_CHANNELS.map(c => c.k === '手机相册与拍照' ? { ...c, on: false } : c));
     expect(canCollect('photo')).toBe(false);
