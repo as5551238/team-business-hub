@@ -1,0 +1,156 @@
+/**
+ * TBH 助手层 · 登录自主（第一阶段：只在本机生效，不改数据库）
+ *
+ * - 保持登录由本人选择：不保持（关闭浏览器后即退出）、1 天、7 天（默认）、30 天。
+ *   功能关闭时沿用原来的固定 8 小时。
+ * - 可选的本机密码：在这台设备的浏览器上设置后，登录时需要输入密码。
+ *   密码用浏览器自带的 Web Crypto（PBKDF2-SHA-256，随机盐，10 万次迭代）处理后再保存，不保存明文。
+ *   连续输错 5 次暂停 1 分钟。
+ *
+ * 保护范围（界面和文档中都必须如实说明）：本机密码只对这台设备的浏览器有效；
+ * 换设备或清除浏览器数据后需要重新设置；也无法阻止别人用别的设备输入你的姓名进入。
+ * 要实现所有设备一致的保护，需要接入扫码或验证码登录（第二阶段）。
+ */
+import { loadJSON, saveJSON } from './core';
+
+export type KeepChoice = 'none' | '1' | '7' | '30';
+export const KEEP_OPTIONS: { k: KeepChoice; n: string; hours: number }[] = [
+  { k: 'none', n: '不保持（关闭浏览器后即退出）', hours: 0 },
+  { k: '1', n: '保持 1 天', hours: 24 },
+  { k: '7', n: '保持 7 天', hours: 168 },
+  { k: '30', n: '保持 30 天', hours: 720 },
+];
+export const DEFAULT_KEEP: KeepChoice = '7';
+export const LEGACY_TTL_MS = 8 * 60 * 60 * 1000;
+
+export const MIN_PASSWORD_LENGTH = 4;
+export const MAX_ATTEMPTS = 5;
+export const LOCKOUT_MS = 60 * 1000;
+export const PBKDF2_ITERATIONS = 100_000;
+
+const PREFS_KEY = 'tbh-login-prefs';
+const LOCK_KEY = 'tbh-device-lock';
+const ATTEMPTS_KEY = 'tbh-device-lock-attempts';
+export const LOGIN_USER_KEY = 'tbh-current-user';
+export const LOGIN_TIME_KEY = 'tbh-login-time';
+export const LOGIN_TEAM_KEY = 'tbh-current-team';
+
+/* ================= 保持登录 ================= */
+export function getKeepChoice(): KeepChoice {
+  const v = loadJSON<{ keep?: unknown } | null>(PREFS_KEY, null);
+  return v && typeof v === 'object' && KEEP_OPTIONS.some(o => o.k === v.keep) ? (v.keep as KeepChoice) : DEFAULT_KEEP;
+}
+export function setKeepChoice(k: KeepChoice): void { saveJSON(PREFS_KEY, { keep: k }); }
+export function keepLabel(k: KeepChoice): string { return KEEP_OPTIONS.find(o => o.k === k)?.n ?? ''; }
+/** 登录状态的有效时长；「不保持」为 0 */
+export function sessionTtlMs(k: KeepChoice = getKeepChoice()): number { return (KEEP_OPTIONS.find(o => o.k === k)?.hours ?? 0) * 3600000; }
+
+export interface LoginState { userId: string; loginTime: number }
+/** 读取登录状态：先看本地存储，再看会话存储（「不保持」时登录状态只存在会话存储里） */
+export function readLoginState(): LoginState | null {
+  for (const store of [typeof localStorage !== 'undefined' ? localStorage : null, typeof sessionStorage !== 'undefined' ? sessionStorage : null]) {
+    if (!store) continue;
+    try {
+      const userId = store.getItem(LOGIN_USER_KEY); const t = store.getItem(LOGIN_TIME_KEY);
+      if (userId && t && Number.isFinite(Number(t))) return { userId, loginTime: Number(t) };
+    } catch { /* 存储不可用（如隐私模式） */ }
+  }
+  return null;
+}
+export function isLoginValid(st: LoginState | null, featureOn: boolean, now: number = Date.now()): boolean {
+  if (!st) return false;
+  const ttl = featureOn ? sessionTtlMs() : LEGACY_TTL_MS;
+  return ttl > 0 && now - st.loginTime < ttl;
+}
+/**
+ * 保存登录状态。
+ * keep 为 null 表示功能关闭（保持原来的做法：本地存储，固定 8 小时）。
+ */
+export function persistLogin(userId: string, teamId: string, keep: KeepChoice | null, now: number = Date.now()): void {
+  try { clearLoginState(); } catch { /* ignore */ }
+  const store = keep === 'none' ? sessionStorage : localStorage;
+  if (!store) return;
+  store.setItem(LOGIN_USER_KEY, userId);
+  store.setItem(LOGIN_TIME_KEY, String(now));
+  store.setItem(LOGIN_TEAM_KEY, teamId);
+  if (keep) setKeepChoice(keep);
+}
+export function clearLoginState(): void {
+  for (const store of [typeof localStorage !== 'undefined' ? localStorage : null, typeof sessionStorage !== 'undefined' ? sessionStorage : null]) {
+    if (!store) continue;
+    try { store.removeItem(LOGIN_USER_KEY); store.removeItem(LOGIN_TIME_KEY); store.removeItem(LOGIN_TEAM_KEY); } catch { /* ignore */ }
+  }
+}
+
+/* ================= 本机密码 ================= */
+interface LockRecord { salt: string; hash: string; iterations: number; setAt: string }
+type LockStore = Record<string, LockRecord>;
+interface Attempts { count: number; firstAt?: number; lockedUntil?: number }
+
+function loadLocks(): LockStore {
+  const v = loadJSON<LockStore | null>(LOCK_KEY, null);
+  return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+}
+function loadAttempts(): Record<string, Attempts> {
+  const v = loadJSON<Record<string, Attempts> | null>(ATTEMPTS_KEY, null);
+  return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
+}
+export function hasDevicePassword(userId: string): boolean {
+  const r = loadLocks()[userId];
+  return !!r && typeof r.salt === 'string' && typeof r.hash === 'string' && typeof r.iterations === 'number';
+}
+export function clearDevicePassword(userId: string): void {
+  const locks = loadLocks(); delete locks[userId]; saveJSON(LOCK_KEY, locks);
+  const attempts = loadAttempts(); delete attempts[userId]; saveJSON(ATTEMPTS_KEY, attempts);
+}
+const toHex = (buf: ArrayBuffer | Uint8Array) => Array.from(buf instanceof Uint8Array ? buf : new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+function subtle(): SubtleCrypto | null { return typeof crypto !== 'undefined' && crypto.subtle ? crypto.subtle : null; }
+
+async function derive(password: string, saltHex: string, iterations: number): Promise<string> {
+  const s = subtle();
+  if (!s) throw new Error('当前浏览器不支持安全加密');
+  const key = await s.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await s.deriveBits({ name: 'PBKDF2', salt: Uint8Array.from(saltHex.match(/.{2}/g) || [], h => parseInt(h, 16)), iterations, hash: 'SHA-256' }, key, 256);
+  return toHex(bits);
+}
+export function passwordProblem(password: string): string {
+  if (!password || password.length < MIN_PASSWORD_LENGTH) return `密码至少 ${MIN_PASSWORD_LENGTH} 位`;
+  if (password.length > 64) return '密码最多 64 位';
+  return '';
+}
+/** 设置或修改本机密码 */
+export async function setDevicePassword(userId: string, password: string): Promise<void> {
+  const problem = passwordProblem(password);
+  if (problem) throw new Error(problem);
+  const salt = toHex(crypto.getRandomValues(new Uint8Array(16)));
+  const hash = await derive(password, salt, PBKDF2_ITERATIONS);
+  const locks = loadLocks();
+  locks[userId] = { salt, hash, iterations: PBKDF2_ITERATIONS, setAt: new Date().toISOString() };
+  saveJSON(LOCK_KEY, locks);
+  const attempts = loadAttempts(); delete attempts[userId]; saveJSON(ATTEMPTS_KEY, attempts);
+}
+/** 当前是否因输错次数过多而暂停 */
+export function lockState(userId: string, now: number = Date.now()): { locked: boolean; remainingMs: number } {
+  const a = loadAttempts()[userId];
+  const until = a && typeof a.lockedUntil === 'number' ? a.lockedUntil : 0;
+  return until > now ? { locked: true, remainingMs: until - now } : { locked: false, remainingMs: 0 };
+}
+export type VerifyResult = 'ok' | 'wrong' | 'locked' | 'none';
+/** 验证本机密码。逐字节比较，不因比较顺序泄露信息 */
+export async function verifyDevicePassword(userId: string, password: string, now: number = Date.now()): Promise<VerifyResult> {
+  const rec = loadLocks()[userId];
+  if (!rec || typeof rec.salt !== 'string' || typeof rec.hash !== 'string') return 'none';
+  const attempts = loadAttempts();
+  const a = attempts[userId] ?? { count: 0 };
+  if (typeof a.lockedUntil === 'number' && a.lockedUntil > now) return 'locked';
+  let ok = false;
+  try {
+    const got = await derive(password, rec.salt, rec.iterations);
+    if (got.length === rec.hash.length) { let diff = 0; for (let i = 0; i < got.length; i++) diff |= got.charCodeAt(i) ^ rec.hash.charCodeAt(i); ok = diff === 0; }
+  } catch { ok = false; }
+  if (ok) { delete attempts[userId]; saveJSON(ATTEMPTS_KEY, attempts); return 'ok'; }
+  a.count = (typeof a.count === 'number' ? a.count : 0) + 1;
+  if (a.count >= MAX_ATTEMPTS) { a.lockedUntil = now + LOCKOUT_MS; a.count = 0; }
+  attempts[userId] = a; saveJSON(ATTEMPTS_KEY, attempts);
+  return 'wrong';
+}

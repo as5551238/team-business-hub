@@ -1,5 +1,7 @@
 import React, { useState, useMemo, useRef, useCallback, useEffect, Suspense, useTransition, useSyncExternalStore } from 'react';
 import { ExternalBar } from '@/components/assistant/AssistantPanels';
+import { isFeatureOn } from '@/lib/assistant/core';
+import { visibleTasks, rangeFromViewing, type VisibilityTask } from '@/lib/assistant/visibility';
 import { useStore } from '@/store/useStore';
 import { useTags, useViewingMember, useMemberLookup, useItemLookupMaps, usePermissions } from '@/store/hooks';
 import { ItemDetailPanel } from '@/components/ItemDetailPanel';
@@ -88,7 +90,11 @@ export default function Tasks() {
   // filteredTasks MUST be declared before useEffect that references it (TDZ fix)
   const baseFilteredTasks = useMemo(() => {
     let list = state.tasks.filter(t => !t.deletedAt);
-    if (!isTeamView && viewingMember) list = list.filter(t => t.leaderId === viewingMember.id || (t.supporterIds || []).includes(viewingMember.id));
+    // 界面分层开启时，所有任务列表按统一的可见范围规则过滤；关闭时保持原来的做法
+    if (isFeatureOn('layers')) {
+      const viewer = state.currentUser;
+      list = visibleTasks(state.tasks as VisibilityTask[], { id: viewer?.id, role: viewer?.role }, rangeFromViewing(viewingMemberId, viewer?.id), viewingMemberId) as typeof list;
+    } else if (!isTeamView && viewingMember) list = list.filter(t => t.leaderId === viewingMember.id || (t.supporterIds || []).includes(viewingMember.id));
     if (selectedStatuses.size > 0) list = list.filter(t => selectedStatuses.has(t.status));
     if (selectedPriorities.size > 0) list = list.filter(t => selectedPriorities.has(t.priority));
     if (selectedLevels.size > 0) list = list.filter(t => selectedLevels.has(priorityToBP(t.priority)));

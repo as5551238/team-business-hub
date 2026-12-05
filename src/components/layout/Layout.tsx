@@ -22,6 +22,8 @@ import { MobileMoreSheet } from '@/components/layout/MobileMoreSheet';
 // 「我的成长」抽屉只在打开时才加载，新增面板的代码不进入首屏脚本
 const GrowthDrawer = lazy(() => import('@/components/assistant/AssistantPanels').then(m => ({ default: m.GrowthDrawer })));
 import { useAssistantFeatures } from '@/lib/assistant/core';
+import { DataRangeSwitch } from '@/components/assistant/DataRangeSwitch';
+import { clearLoginState } from '@/lib/assistant/loginPrefs';
 import { OperationToast } from '@/components/OperationToast';
 import { requestNotificationPermission, sendBrowserNotification, isNotificationSupported } from '@/lib/browserNotify';
 import { isWeChatEnabled, sendWeChatMessage } from '@/supabase/wechat';
@@ -649,7 +651,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
   }, [onPageChange]);
   const handleSwitchUser = useCallback((id: string) => { dispatch({ type: 'SET_CURRENT_USER', payload: id }); setShowUserMenu(false); }, [dispatch]);
   const handleLogout = useCallback(() => {
-    try { localStorage.removeItem(CURRENT_USER_KEY); } catch {}
+    try { clearLoginState(); } catch {}
     dispatch({ type: 'SET_CURRENT_USER', payload: null });
     setShowUserMenu(false);
     // Clear Sentry user context on logout
@@ -828,12 +830,14 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
             </div>
           )}
 
+          {assistantFeatures.master && assistantFeatures.on.layers ? <DataRangeSwitch /> : (
           <div className="relative">
             <button onClick={() => { setShowMemberFilter(!showMemberFilter); setShowUserMenu(false); setShowNotifications(false); }} className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium border transition-colors ${!isTeamView ? 'border-primary bg-primary/5 text-primary' : 'border-border text-muted-foreground hover:bg-muted'}`}>{isTeamView ? <><Eye size={14} /> <span className="hidden sm:inline">团队视图</span></> : <><Users2 size={14} /> <span className="hidden sm:inline">{viewingMember?.name || '个人'}</span></>}<ChevronDown size={12} className="text-muted-foreground" /></button>
             {showMemberFilter && (
               <MemberFilterDropdown isTeamView={isTeamView} viewingMemberId={viewingMemberId} viewingMember={viewingMember} visibleMembers={visibleMembersMemo} setViewingMember={setViewingMember} onClose={closeAllDropdowns} />
             )}
           </div>
+          )}
 
           <div className="flex-1" />
           {/* 移动端搜索/AI 入口 — 与桌面端同名功能对齐（CommandPalette） */}

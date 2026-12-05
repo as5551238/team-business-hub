@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense, Component, useMemo, type ReactNode, type ErrorInfo } from 'react';
 // 新增层的全局监听：按需加载，首屏只多加载功能开关
 const AssistantBridge = lazy(() => import('@/components/assistant/AssistantBridge').then(m => ({ default: m.AssistantBridge })));
+import { isFeatureOn } from '@/lib/assistant/core';
+import { KEEP_OPTIONS, readLoginState, isLoginValid, persistLogin, clearLoginState, hasDevicePassword, verifyDevicePassword, type KeepChoice } from '@/lib/assistant/loginPrefs';
 const BusinessLoopPage = lazy(() => import('@/pages/BusinessLoopPage'));
 const AgentHubPage = lazy(() => import('@/pages/AgentHubPage'));
 import Layout from '@/components/layout/Layout';
@@ -74,18 +76,24 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string) => void }) {
   const [inviteCode, setInviteCode] = useState('');
   const [newTeamName, setNewTeamName] = useState('');
   const [teamError, setTeamError] = useState('');
+  // 登录自主：本机密码验证，以及「在这台设备上保持登录」的选择
+  const [pwGate, setPwGate] = useState<{ userId: string } | null>(null);
+  const afterPw = useRef<() => void>(() => {});
+  const [pwInput, setPwInput] = useState('');
+  const [pwError, setPwError] = useState('');
+  const [keepOn, setKeepOn] = useState(true);
+  const [keepChoice, setKeepChoice] = useState<KeepChoice>('7');
 
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(LOGIN_KEY);
-      const SESSION_TTL = 8 * 60 * 60 * 1000;
-      const loginTime = localStorage.getItem('tbh-login-time');
-      if (loginTime && (Date.now() - parseInt(loginTime)) > SESSION_TTL) {
-        localStorage.removeItem(LOGIN_KEY);
-        localStorage.removeItem('tbh-login-time');
-        localStorage.removeItem('tbh-login-attempts');
+      // 登录自主开启时按本人选择的时长判断（选「不保持」时登录状态只存在会话存储里）；关闭时保持原来的 8 小时
+      const st = readLoginState();
+      if (st && !isLoginValid(st, isFeatureOn('login'))) {
+        clearLoginState();
+        try { localStorage.removeItem('tbh-login-attempts'); } catch {}
         return;
       }
+      const saved = st ? st.userId : null;
       if (saved && state.members.find(m => m.id === saved)) {
         const member = state.members.find(m => m.id === saved);
         if (member && member.role === 'member') { dispatch({ type: 'SET_VIEWING_MEMBER', payload: saved }); }
@@ -98,14 +106,12 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string) => void }) {
   }, []);
 
   useEffect(() => {
-    const SESSION_TTL = 8 * 60 * 60 * 1000;
     const interval = setInterval(() => {
       try {
-        const loginTime = localStorage.getItem('tbh-login-time');
-        if (loginTime && (Date.now() - parseInt(loginTime)) > SESSION_TTL) {
-          localStorage.removeItem(LOGIN_KEY);
-          localStorage.removeItem('tbh-login-time');
-          localStorage.removeItem('tbh-login-attempts');
+        const st = readLoginState();
+        if (st && !isLoginValid(st, isFeatureOn('login'))) {
+          clearLoginState();
+          try { localStorage.removeItem('tbh-login-attempts'); } catch {}
           window.location.reload();
         }
       } catch {}
@@ -159,21 +165,25 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string) => void }) {
     const userTeams = state.teamMembers.filter(tm => tm.memberId === found.id);
     if (userTeams.length === 0) {
       // No team — go to team selection
-      setVerifiedUserId(found.id);
-      dispatch({ type: 'SET_CURRENT_USER', payload: found.id });
-      setStep('team');
-      setLoginPending(false);
+      gateThen(found.id, () => {
+        setVerifiedUserId(found.id);
+        dispatch({ type: 'SET_CURRENT_USER', payload: found.id });
+        setStep('team');
+        setLoginPending(false);
+      });
       return;
     }
     if (userTeams.length === 1) {
       // Single team — auto-join
-      finalizeLogin(found.id, userTeams[0].teamId);
+      gateThen(found.id, () => finalizeLogin(found.id, userTeams[0].teamId));
       return;
     }
     // Multiple teams — let user choose
-    setVerifiedUserId(found.id);
-    dispatch({ type: 'SET_CURRENT_USER', payload: found.id });
-    setStep('team');
+    gateThen(found.id, () => {
+      setVerifiedUserId(found.id);
+      dispatch({ type: 'SET_CURRENT_USER', payload: found.id });
+      setStep('team');
+    });
     setLoginPending(false);
   }
 
@@ -185,10 +195,12 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string) => void }) {
     const memberId = await wechatOAuthLogin(wechatInput.trim(), state.members);
     if (memberId) {
       const userTeams = state.teamMembers.filter(tm => tm.memberId === memberId);
-      if (userTeams.length === 1) { finalizeLogin(memberId, userTeams[0].teamId); return; }
-      setVerifiedUserId(memberId);
-      dispatch({ type: 'SET_CURRENT_USER', payload: memberId });
-      setStep('team');
+      gateThen(memberId, () => {
+        if (userTeams.length === 1) { finalizeLogin(memberId, userTeams[0].teamId); return; }
+        setVerifiedUserId(memberId);
+        dispatch({ type: 'SET_CURRENT_USER', payload: memberId });
+        setStep('team');
+      });
     } else {
       setError('未找到匹配的成员，请检查企业微信号或先注册');
     }
@@ -205,10 +217,12 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string) => void }) {
     const memberId = await phoneOtpLogin(phoneInput.trim(), otp.trim(), state.members);
     if (memberId) {
       const userTeams = state.teamMembers.filter(tm => tm.memberId === memberId);
-      if (userTeams.length === 1) { finalizeLogin(memberId, userTeams[0].teamId); return; }
-      setVerifiedUserId(memberId);
-      dispatch({ type: 'SET_CURRENT_USER', payload: memberId });
-      setStep('team');
+      gateThen(memberId, () => {
+        if (userTeams.length === 1) { finalizeLogin(memberId, userTeams[0].teamId); return; }
+        setVerifiedUserId(memberId);
+        dispatch({ type: 'SET_CURRENT_USER', payload: memberId });
+        setStep('team');
+      });
     } else {
       setError('验证码错误或手机号未注册');
     }
@@ -223,10 +237,12 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string) => void }) {
     const memberId = await emailMagicLink(magicEmail.trim(), state.members);
     if (memberId) {
       const userTeams = state.teamMembers.filter(tm => tm.memberId === memberId);
-      if (userTeams.length === 1) { finalizeLogin(memberId, userTeams[0].teamId); return; }
-      setVerifiedUserId(memberId);
-      dispatch({ type: 'SET_CURRENT_USER', payload: memberId });
-      setStep('team');
+      gateThen(memberId, () => {
+        if (userTeams.length === 1) { finalizeLogin(memberId, userTeams[0].teamId); return; }
+        setVerifiedUserId(memberId);
+        dispatch({ type: 'SET_CURRENT_USER', payload: memberId });
+        setStep('team');
+      });
     } else {
       setError('邮箱未注册，请先注册或使用其他方式登录');
     }
@@ -242,28 +258,52 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string) => void }) {
       (wechatId.trim() && m.wechatId === wechatId.trim())
     );
     if (exists) {
-      setVerifiedUserId(exists.id);
-      dispatch({ type: 'SET_CURRENT_USER', payload: exists.id });
-      const userTeams = state.teamMembers.filter(tm => tm.memberId === exists.id);
-      if (userTeams.length === 1) {
-        finalizeLogin(exists.id, userTeams[0].teamId);
-        return;
-      }
-      setStep('team');
+      gateThen(exists.id, () => {
+        setVerifiedUserId(exists.id);
+        dispatch({ type: 'SET_CURRENT_USER', payload: exists.id });
+        const userTeams = state.teamMembers.filter(tm => tm.memberId === exists.id);
+        if (userTeams.length === 1) {
+          finalizeLogin(exists.id, userTeams[0].teamId);
+          return;
+        }
+        setStep('team');
+      });
       return;
     }
     const newId = genId('m');
     dispatch({ type: 'ADD_MEMBER', payload: { id: newId, name: name.trim(), nickname: name.trim(), phone: phone.trim(), wechatId: wechatId.trim(), email: email.trim(), role: 'member' as const, department: '', avatar: name.trim().charAt(0).toUpperCase(), status: 'active' as const, permissions: [], teamId: '__default__' } });
-    try { localStorage.setItem(LOGIN_KEY, newId); localStorage.setItem('tbh-login-time', String(Date.now())); } catch {}
+    try { if (isFeatureOn('login')) persistLogin(newId, '', keepOn ? keepChoice : 'none'); else { localStorage.setItem(LOGIN_KEY, newId); localStorage.setItem('tbh-login-time', String(Date.now())); } } catch {}
     setVerifiedUserId(newId);
     dispatch({ type: 'SET_CURRENT_USER', payload: newId });
     dispatch({ type: 'SET_VIEWING_MEMBER', payload: newId });
     setStep('team');
   }
 
+  /**
+   * 登录自主：确认是哪位成员之后，如果这台设备上为他设过密码，必须先验证密码，验证通过才继续后面的步骤。
+   * 所有登录方式（姓名搜索、手机验证码、邮箱、注册时匹配到已有成员）都要经过这里，
+   * 否则没有所属团队的成员会在「选择团队」这一步被直接当作已登录，密码验证就被绕过了。
+   */
+  function gateThen(userId: string, next: () => void) {
+    if (isFeatureOn('login') && hasDevicePassword(userId)) { afterPw.current = next; setPwInput(''); setPwError(''); setPwGate({ userId }); return; }
+    next();
+  }
+  async function submitPassword() {
+    if (!pwGate) return;
+    const r = await verifyDevicePassword(pwGate.userId, pwInput);
+    if (r === 'locked') setPwError('尝试次数过多，请 1 分钟后再试');
+    else if (r === 'wrong') setPwError('密码不正确');
+    else { const go = afterPw.current; setPwGate(null); go(); } // 密码正确，或密码已被取消
+  }
   function finalizeLogin(userId: string, teamId: string) {
+    completeLogin(userId, teamId);
+  }
+  function completeLogin(userId: string, teamId: string) {
     dispatch({ type: 'SET_CURRENT_USER', payload: userId });
-    try { localStorage.setItem(LOGIN_KEY, userId); localStorage.setItem('tbh-login-time', String(Date.now())); localStorage.setItem(TEAM_KEY, teamId); } catch {}
+    try {
+      if (isFeatureOn('login')) persistLogin(userId, teamId, keepOn ? keepChoice : 'none');
+      else { localStorage.setItem(LOGIN_KEY, userId); localStorage.setItem('tbh-login-time', String(Date.now())); localStorage.setItem(TEAM_KEY, teamId); }
+    } catch {}
     const member = state.members.find(m => m.id === userId);
     dispatch({ type: 'SET_CURRENT_TEAM', payload: teamId });
     setCurrentTeamId(teamId);
@@ -499,6 +539,24 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string) => void }) {
           <button onClick={mode === 'login' ? (authMethod === 'wechat' ? handleWechatLogin : authMethod === 'phone' ? handlePhoneLogin : authMethod === 'email' ? handleEmailLogin : handleLogin) : handleRegister} disabled={loginPending} className="w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors disabled:opacity-50 disabled:cursor-not-allowed">
             {mode === 'login' ? (loginPending ? '登录中...' : '登录') : '注册'} <ArrowRight size={16} />
           </button>
+          {isFeatureOn('login') && pwGate && (
+            <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 space-y-2" data-testid="pw-gate">
+              <div className="text-sm font-medium text-left">请输入本机密码</div>
+              <div className="text-xs text-muted-foreground text-left">你曾在这台设备上为这个账号设置过密码。</div>
+              <input type="password" data-testid="pw-input" value={pwInput} onChange={e => setPwInput(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') submitPassword(); }} placeholder="本机密码" className="w-full border border-border rounded-lg px-3 py-2 text-sm" />
+              {pwError && <div className="text-xs text-red-600 text-left" data-testid="pw-error">{pwError}</div>}
+              <div className="flex gap-2">
+                <button type="button" onClick={submitPassword} data-testid="pw-submit" className="flex-1 bg-blue-600 text-white rounded-lg py-2 text-sm">验证并进入</button>
+                <button type="button" onClick={() => setPwGate(null)} className="px-3 rounded-lg border border-border text-sm">返回</button>
+              </div>
+            </div>
+          )}
+          {isFeatureOn('login') && !pwGate && mode === 'login' && (
+            <div className="space-y-1.5 text-left" data-testid="keep-login">
+              <label className="flex items-center gap-2 text-xs"><input type="checkbox" data-testid="keep-check" checked={keepOn} onChange={e => setKeepOn(e.target.checked)} />在这台设备上保持登录</label>
+              {keepOn && <select data-testid="keep-select" value={keepChoice} onChange={e => setKeepChoice(e.target.value as KeepChoice)} className="w-full border border-border rounded-lg px-2 py-1.5 text-xs bg-card">{KEEP_OPTIONS.filter(o => o.k !== 'none').map(o => <option key={o.k} value={o.k}>{o.n}</option>)}</select>}
+            </div>
+          )}
           {mode === 'login' && (
             <p className="text-xs text-center text-muted-foreground">输入姓名、手机号、微信号或邮箱登录，首次使用请先注册</p>
           )}

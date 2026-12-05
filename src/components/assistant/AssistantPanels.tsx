@@ -18,7 +18,7 @@ import {
   isFeatureOn, useAssistantFeatures, emitAssistant, saveJSON, todayISO,
 } from '@/lib/assistant/core';
 import { getMainCategories, isMainCategory, rankPriorities, tasksToPriorities, computeAlignment, computeWins, computeWeeklyProgress, myTasks, type AssistantTask } from '@/lib/assistant/priorities';
-import { getGreetingSettings, inferContext, pickQuote, markGreetingSeen, shouldShowGreeting, teamNewsLine, helloByHour } from '@/lib/assistant/greeting';
+import { getGreetingSettings, setGreetingSettings, QUOTE_LIBS, mottoShownToday, markMottoShown, inferContext, pickQuote, markGreetingSeen, shouldShowGreeting, teamNewsLine, helloByHour, type GreetingSettings } from '@/lib/assistant/greeting';
 import { loadLoopStore, loopPriorities, gardenLeaves, GARDEN_GOAL } from '@/lib/assistant/loop';
 import { loadGrowth, levelOf, nextLevel, unlockedRewards, XP_RULES } from '@/lib/assistant/growth';
 import { loadInbox, markInboxDone, makeInboxItem, SOURCE_LABEL, OUTBOUND_LABEL, canCollect, type InboxItem } from '@/lib/assistant/inbox';
@@ -43,9 +43,14 @@ export function GreetingCard({ mobile = false }: { mobile?: boolean } = {}) {
   const { state } = useStore();
   const [seed, setSeed] = useState(0);
   const [hidden, setHidden] = useState(false);
+  // 问候自选：设置面板（只在开关打开时使用）
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState<GreetingSettings | null>(null);
   // 先判断开关：关闭时不做任何新增计算，本机数据异常也不会影响原有页面
   if (!master || !isFeatureOn('greet') || hidden) return null;
-  const settings = getGreetingSettings();
+  const plus = isFeatureOn('greetPlus');
+  const uid = state.currentUser?.id;
+  const settings = getGreetingSettings(plus ? uid : undefined);
   const today = todayISO();
   if (!shouldShowGreeting(settings, today)) return null;
   // 只统计与本人有关的任务，否则管理员看到的会是全团队的逾期数量
@@ -53,7 +58,9 @@ export function GreetingCard({ mobile = false }: { mobile?: boolean } = {}) {
   const overdue = mine.filter(t => t.status !== 'done' && t.dueDate && t.dueDate < today).length;
   const wins = computeWins(mine.filter(t => t.leaderId === state.currentUser?.id), 1, today);
   const ctx = inferContext({ overdue, winsToday: wins.length });
-  const q = pickQuote(settings, ctx, seed);
+  // 自己的座右铭每天最多出现一次
+  const q = pickQuote(settings, ctx, seed, !plus || !mottoShownToday(uid));
+  if (plus && q && q.lib === 'motto' && !mottoShownToday(uid)) markMottoShown(uid);
   const teamLine = settings.libs.includes('team') ? teamNewsLine(gardenLeaves(loadLoopStore(), today), GARDEN_GOAL, wins) : '';
   return (
     <div className={mobile ? 'rounded-2xl p-4 border border-border' : 'mx-4 md:mx-6 mt-3 mb-2 rounded-2xl p-4 md:p-5 border border-border'} style={{ background: 'linear-gradient(135deg,#fff7ed,#fdf2f8 55%,#eef2ff)' }} data-testid="greeting-card">
@@ -65,10 +72,37 @@ export function GreetingCard({ mobile = false }: { mobile?: boolean } = {}) {
           <div className="text-xs text-muted-foreground mt-2">{overdue > 0 ? `今天有 ${overdue} 项任务已逾期，先做最要紧的一件就好。` : '今天没有逾期的事。'}</div>
         </div>
         <div className="flex items-center gap-1 shrink-0">
+          {plus && <button className="text-xs px-2 py-1 rounded-md border border-border hover:bg-muted" data-testid="greet-settings" onClick={() => { setDraft(getGreetingSettings(uid)); setEditing(e => !e); }}>设置问候内容</button>}
           <button className="text-xs px-2 py-1 rounded-md border border-border hover:bg-muted" onClick={() => { setSeed(s => s + 1); notify('已换一条'); }}>换一条</button>
           <button className="text-xs px-2 py-1 rounded-md border border-border hover:bg-muted" onClick={() => { markGreetingSeen(today); setHidden(true); }} aria-label="关闭开场问候"><X size={14} /></button>
         </div>
       </div>
+      {plus && editing && draft && (
+        <div className="mt-3 pt-3 border-t border-border/60 space-y-2" data-testid="greet-settings-panel">
+          <div className="text-xs font-medium">选择你喜欢的内容（可多选）</div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+            {QUOTE_LIBS.map(l => (
+              <label key={l.k} className="flex items-start gap-2 text-xs">
+                <input type="checkbox" data-testid={`greet-lib-${l.k}`} className="mt-0.5" checked={draft.libs.includes(l.k)} onChange={e => setDraft({ ...draft, libs: e.target.checked ? [...draft.libs, l.k] : draft.libs.filter(x => x !== l.k) })} />
+                <span><b>{l.n}</b><span className="block text-muted-foreground">{l.d}</span></span>
+              </label>
+            ))}
+          </div>
+          <div className="text-xs">
+            <div className="text-muted-foreground mb-1">我的座右铭（每行一条，每天最多出现一次）</div>
+            <textarea data-testid="greet-mottos" className="w-full border border-border rounded-md p-2 text-xs bg-card" rows={3} value={(draft.mottos ?? []).join('\n')} onChange={e => setDraft({ ...draft, mottos: e.target.value.split('\n') })} />
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-muted-foreground">显示频率</span>
+            <select data-testid="greet-frequency" className="border border-border rounded-md px-2 py-1 text-xs bg-card" value={draft.frequency} onChange={e => setDraft({ ...draft, frequency: e.target.value as GreetingSettings['frequency'] })}>
+              <option value="daily">每天一次</option><option value="monday">每周一</option><option value="always">每次打开</option><option value="off">关闭问候</option>
+            </select>
+            <button className="px-2.5 py-1 rounded-md text-white" style={{ background: '#1e40af' }} data-testid="greet-save" onClick={() => { const none = draft.libs.length === 0; setGreetingSettings(none ? { ...draft, libs: [], frequency: 'off' } : draft, uid); setEditing(false); setSeed(0); notify(none ? '没有选择任何内容，已关闭问候' : '已保存，问候会按你的选择显示'); }}>保存</button>
+            <button className="px-2.5 py-1 rounded-md border border-border" onClick={() => setEditing(false)}>取消</button>
+          </div>
+          <div className="text-[11px] text-muted-foreground">有真实的团队进展时会优先显示。设置只保存在本机，换设备需要重新设置。</div>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,0 +1,68 @@
+/**
+ * 「账号与登录」设置（登录自主）
+ *
+ * - 登录方式：免密（原来的做法），或为本机设置密码（可修改、可取消）。
+ * - 自动登录：不保持（关闭浏览器后即退出）、1 天、7 天、30 天。
+ * - 退出登录。
+ * 只在「登录自主」开关打开时显示；放在每位成员都能打开的「隐私与设置」里。
+ */
+import { useState } from 'react';
+import { useStore } from '@/store/useStore';
+import { isFeatureOn, useAssistantFeatures } from '@/lib/assistant/core';
+import { KEEP_OPTIONS, getKeepChoice, setKeepChoice, hasDevicePassword, setDevicePassword, clearDevicePassword, clearLoginState, passwordProblem, type KeepChoice } from '@/lib/assistant/loginPrefs';
+
+export function AccountSettings({ onLogout }: { onLogout?: () => void }) {
+  const { state, dispatch } = useStore();
+  const [, bump] = useState(0);
+  const [pw, setPw] = useState('');
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const user = state.currentUser;
+  if (!isFeatureOn('login') || !user) return null;
+  const uid = user.id;
+  const hasPw = hasDevicePassword(uid);
+  const keep = getKeepChoice();
+
+  async function save() {
+    const problem = passwordProblem(pw);
+    if (problem) { setMsg(problem); return; }
+    setBusy(true); setMsg('');
+    try { await setDevicePassword(uid, pw); setPw(''); setMsg(hasPw ? '本机密码已修改' : '已设置本机密码，下次登录需要输入'); }
+    catch (e) { setMsg(e instanceof Error ? e.message : '设置失败，请重试'); }
+    setBusy(false); bump(v => v + 1);
+  }
+  function remove() { clearDevicePassword(uid); setMsg('已取消本机密码，恢复免密登录'); bump(v => v + 1); }
+  function logout() { clearLoginState(); dispatch({ type: 'SET_CURRENT_USER', payload: null }); onLogout?.(); }
+
+  return (
+    <div className="space-y-3" data-testid="account-settings">
+      <div className="text-sm font-semibold">账号与登录</div>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span>登录方式：</span>
+        <span className="px-1.5 rounded" style={{ background: hasPw ? '#ede9fe' : '#f1f5f9', color: hasPw ? '#6d28d9' : '#475569' }}>{hasPw ? '本机密码' : '免密'}</span>
+        <input type="password" data-testid="account-pw-input" value={pw} onChange={e => setPw(e.target.value)} placeholder={hasPw ? '输入新密码' : '设置密码（至少 4 位）'} className="border border-border rounded-lg px-2 py-1 text-xs w-44" autoComplete="new-password" />
+        <button className="text-xs px-3 py-1 rounded-lg text-white disabled:opacity-50" style={{ background: '#1e40af' }} data-testid="account-pw-save" disabled={busy || !pw} onClick={save}>{hasPw ? '修改密码' : '设置密码'}</button>
+        {hasPw && <button className="text-xs px-3 py-1 rounded-lg border border-border" data-testid="account-pw-clear" onClick={remove}>取消本机密码</button>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        <span>在这台设备上自动登录：</span>
+        <select data-testid="account-keep" value={keep} onChange={e => { setKeepChoice(e.target.value as KeepChoice); bump(v => v + 1); }} className="border border-border rounded-lg px-2 py-1 text-xs bg-card">
+          {KEEP_OPTIONS.map(o => <option key={o.k} value={o.k}>{o.n}</option>)}
+        </select>
+      </div>
+      <div className="text-xs rounded-lg p-2" style={{ background: '#fffbeb', color: '#92400e' }}>
+        本机密码只对这台设备的浏览器有效：换一台设备，或者清除浏览器数据后，需要重新设置；它也不能阻止别人用别的设备输入你的姓名进入。
+        共用电脑建议设置密码，并选择「不保持」。要让所有设备一致，需要接入扫码或验证码登录（后续阶段）。
+      </div>
+      {msg && <div className="text-xs" style={{ color: '#047857' }} data-testid="account-msg">{msg}</div>}
+      <div><button className="text-xs px-3 py-1 rounded-lg border border-border" data-testid="account-logout" onClick={logout}>退出登录</button></div>
+    </div>
+  );
+}
+
+/** 放在「隐私与设置」里的区块；新增功能关闭时不显示 */
+export function AccountSettingsSection() {
+  const { master } = useAssistantFeatures();
+  if (!master || !isFeatureOn('login')) return null;
+  return <div className="mb-6" data-testid="account-settings-section"><AccountSettings /></div>;
+}

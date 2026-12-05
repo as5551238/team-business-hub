@@ -16,6 +16,7 @@ import { buildInboxItems, snoozeItem, dismissItem, getSnoozeMap, getDismissMap, 
 import { takeDigestIfDue } from '@/lib/browserNotify';
 import { SwipeRow } from '@/components/mobile/SwipeRow';
 import { GreetingCard, AssistantTodayPanels } from '@/components/assistant/AssistantPanels';
+import { MyPrivacyCard } from '@/components/assistant/TeamRhythm';
 import { CheckCircle2, Circle, AlertTriangle, Clock, PlayCircle, AtSign, Lock, ShieldQuestion, X, Target } from 'lucide-react';
 import type { Task } from '@/types';
 
@@ -174,6 +175,8 @@ export function MobileToday({ onOpenDetail }: Props) {
       {/* 新增层：与桌面工作台同一套组件；总开关关闭时不渲染任何内容 */}
       <GreetingCard mobile />
       <AssistantTodayPanels mobile />
+      {/* 新增：我的隐私（谁看过我的界面、收到的沟通）；受开关控制 */}
+      <MyPrivacyCard />
 
       {/* 逾期 */}
       <section aria-label="逾期">

@@ -7,9 +7,9 @@
  */
 import { useSyncExternalStore } from 'react';
 
-export type FeatureKey = 'greet' | 'prio' | 'align' | 'prog' | 'succ' | 'grow' | 'ext' | 'biz' | 'agents';
+export type FeatureKey = 'greet' | 'prio' | 'align' | 'prog' | 'succ' | 'grow' | 'ext' | 'biz' | 'agents' | 'login' | 'greetPlus' | 'layers' | 'rhythm';
 
-export const FEATURE_KEYS: readonly FeatureKey[] = ['greet', 'prio', 'align', 'prog', 'succ', 'grow', 'ext', 'biz', 'agents'];
+export const FEATURE_KEYS: readonly FeatureKey[] = ['greet', 'prio', 'align', 'prog', 'succ', 'grow', 'ext', 'biz', 'agents', 'login', 'greetPlus', 'layers', 'rhythm'];
 
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
   greet: '开场问候',
@@ -21,6 +21,10 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   ext: '外部信息连接',
   biz: '整体业务',
   agents: 'Agent 协作',
+  login: '登录自主',
+  greetPlus: '问候自选',
+  layers: '界面分层',
+  rhythm: '团队节奏与沟通',
 };
 
 const FLAGS_KEY = 'tbh-assistant-features';
