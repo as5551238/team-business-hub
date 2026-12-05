@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef, useSyncExternalStore, lazy, Suspense } from 'react';
 import { useStore } from '@/store/useStore';
 import { useViewingMember, useMemberLookup, useActiveMembers, usePermissions } from '@/store/hooks';
 import { hasPermission } from '@/store/reducer';
@@ -19,7 +19,8 @@ import { MobileShell, useIsMobileViewport } from '@/components/mobile/MobileShel
 import { isH5Mode } from '@/lib/h5Mode';
 import { PWAInstallPrompt } from '@/components/PWAInstallPrompt';
 import { MobileMoreSheet } from '@/components/layout/MobileMoreSheet';
-import { GrowthDrawer } from '@/components/assistant/AssistantPanels';
+// 「我的成长」抽屉只在打开时才加载，新增面板的代码不进入首屏脚本
+const GrowthDrawer = lazy(() => import('@/components/assistant/AssistantPanels').then(m => ({ default: m.GrowthDrawer })));
 import { useAssistantFeatures } from '@/lib/assistant/core';
 import { OperationToast } from '@/components/OperationToast';
 import { requestNotificationPermission, sendBrowserNotification, isNotificationSupported } from '@/lib/browserNotify';
@@ -973,7 +974,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
       <QuickCreateModal open={quickCreateOpen} onClose={() => setQuickCreateOpen(false)} initialType={quickCreateType} />
       {/* Mobile long-press context menu */}
       {contextMenu && <MobileContextMenu x={contextMenu.x} y={contextMenu.y} items={contextMenuItems} onClose={() => setContextMenu(null)} onAction={handleContextAction} />}
-      {showGrowth && <GrowthDrawer onClose={() => setShowGrowth(false)} />}
+      {showGrowth && <Suspense fallback={null}><GrowthDrawer onClose={() => setShowGrowth(false)} /></Suspense>}
       {showOnboarding && <OnboardingWizard onComplete={() => setShowOnboarding(false)} />}
       <MobileMoreSheet
         open={moreSheetOpen}

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense, Component, useMemo, type ReactNode, type ErrorInfo } from 'react';
-import { AssistantBridge } from '@/components/assistant/AssistantPanels';
+// 新增层的全局监听：按需加载，首屏只多加载功能开关
+const AssistantBridge = lazy(() => import('@/components/assistant/AssistantBridge').then(m => ({ default: m.AssistantBridge })));
 const BusinessLoopPage = lazy(() => import('@/pages/BusinessLoopPage'));
 const AgentHubPage = lazy(() => import('@/pages/AgentHubPage'));
 import Layout from '@/components/layout/Layout';
@@ -596,7 +597,7 @@ function AppInner({ loggedIn }: { loggedIn: string }) {
           />
         </Suspense>
       )}
-      <AssistantBridge />
+      <Suspense fallback={null}><AssistantBridge /></Suspense>
       <Layout currentPage={currentPage} onPageChange={navigateTo} currentUser={currentUser}>
         <Suspense fallback={<div className="flex items-center justify-center h-64 text-muted-foreground text-sm">加载中...</div>}>
           <PageErrorBoundary key={currentPage} name={navLabel(currentPage)}>
