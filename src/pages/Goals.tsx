@@ -3,7 +3,7 @@ import { useStore } from '@/store/useStore';
 import { useTags, useViewingMember, useMemberLookup, usePermissions } from '@/store/hooks';
 import { ItemDetailPanel } from '@/components/ItemDetailPanel';
 import type { Goal, GoalStatus, GoalType, TaskPriority, RepeatCycle } from '@/types';
-import { Trash2, Edit2, Plus, Target, Filter, ChevronDown, X, FileText, Search, Sparkles, Check, Users } from 'lucide-react';
+import { Trash2, Edit2, Plus, Target, Filter, ChevronDown, X, FileText, Search, Sparkles, Check, Users, BarChart3 } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useCollabPresence, useCollabBroadcast } from '@/lib/collab';
 import { MultiSelectFilter } from '@/components/MultiSelectFilter';
@@ -18,6 +18,11 @@ import { viewTabs, statusLabels, statusColors, bizLabels, bizColors, type ViewMo
 import { useDraftSave } from '@/hooks/useDraftSave';
 import { OKRAlignmentView } from './admin/OKRAlignmentTab';
 import { AIItemFlow } from '@/components/AIItemFlow';
+import { useNavLayout } from '@/lib/navLayout';
+import { TabErrorBoundary } from '@/components/TabErrorBoundary';
+import { KpiTab } from './admin/KpiTab';
+import { DirectionBar } from '@/components/goals/DirectionBar';
+import { PersonalGoalsCard } from '@/components/goals/PersonalGoalsCard';
 
 export default function Goals() {
   const { state, dispatch } = useStore();
@@ -27,6 +32,13 @@ export default function Goals() {
   const { isTeamView, viewingMember, viewingMemberId, setViewingMember } = useViewingMember();
   const { onlineUsers } = useCollabPresence(state.currentUser?.id || '', state.currentUser?.name || '');
   const { broadcastOp } = useCollabBroadcast(state.currentUser?.id || '');
+  // 优化布局专属：「目标 | 指标」切换、方向一栏、我的目标。现有布局（current）下这些都不渲染，页面与原来完全一致
+  const [layout] = useNavLayout();
+  const [mainTab, setMainTab] = useState<'goals' | 'kpi'>('goals');
+  // 「指标」选项只在优化布局下存在，所以现有布局下 showKpi 恒为 false，原有内容原样显示
+  const showKpi = layout === 'optimized' && mainTab === 'kpi';
+  // 「我的目标」只在查看本人数据时显示
+  const isOwnView = !viewingMemberId || viewingMemberId === state.currentUser?.id;
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [showAIFlow, setShowAIFlow] = useState(false);
   const [expandedGoals, setExpandedGoals] = useState<Set<string>>(new Set());
@@ -295,10 +307,12 @@ export default function Goals() {
               <button className="text-xs px-2 py-1 text-muted-foreground hover:text-foreground" onClick={() => setSelectedIds(new Set())}>清空</button>
             </div>
           )}
+          {!showKpi && (
           <button onClick={() => { setBatchMode(!batchMode); setSelectedIds(new Set()); setBatchStatus(''); setBatchAssignee(''); }} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium border transition-colors ${batchMode ? 'bg-primary/10 border-primary text-primary' : 'border-border hover:bg-muted'}`}>
             <Check size={14} />
             <span className="hidden sm:inline">{batchMode ? '退出批量' : '批量操作'}</span>
           </button>
+          )}
           <button onClick={() => setShowCreateDialog(true)} className="inline-flex items-center gap-2 bg-primary text-primary-foreground px-4 py-2 rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors">
             <Plus size={16} /> 新建目标
           </button>
@@ -308,6 +322,19 @@ export default function Goals() {
         </div>
       </div>
 
+      {/* 优化布局专属：标题区下方的「目标 | 指标」切换。现有布局下不渲染 */}
+      {layout === 'optimized' && (
+        <div className="flex items-center gap-2 flex-wrap">
+          <ViewModeSwitch items={[{ value: 'goals', label: '目标', icon: Target }, { value: 'kpi', label: '指标', icon: BarChart3 }]} value={mainTab} onChange={v => setMainTab(v === 'kpi' ? 'kpi' : 'goals')} />
+        </div>
+      )}
+
+      {/* 优化布局专属：选「指标」时只显示 KPI；选「目标」时显示原有内容（默认）。
+          新建目标弹窗夹在原有内容中间，留在两种模式之外，保证标题栏的「新建目标」始终可用 */}
+      {showKpi ? (
+        <TabErrorBoundary name="指标"><KpiTab /></TabErrorBoundary>
+      ) : (
+        <>
       <div className="flex items-center gap-2 flex-wrap">
         <ViewModeSwitch items={viewTabs.filter(t => filterViewModes('goals', VALID_VIEW_MODES).includes(t.value)).map(t => ({ value: t.value, label: t.label, icon: t.icon }))} value={viewMode} onChange={v => setViewMode(v as ViewMode)} />
       </div>
@@ -327,6 +354,9 @@ export default function Goals() {
         )}
         <span className="text-xs text-muted-foreground ml-auto">{filteredGoals.length} 条</span>
       </div>
+
+      {/* 优化布局专属：目标列表上方的方向一栏 */}
+      {layout === 'optimized' && <DirectionBar />}
 
       {effectiveViewMode === 'detail' && (
         <div className="space-y-4">
@@ -359,6 +389,8 @@ export default function Goals() {
             <div className="bg-card rounded-xl border"><EmptyState icon={Target} title={emptyMessage} description={emptyDesc} actionLabel={emptyAction} onAction={emptyAction ? () => setShowCreateDialog(true) : undefined} /></div>
           )}
         </div>
+      )}
+        </>
       )}
 
       {showCreateDialog && (
@@ -475,10 +507,17 @@ export default function Goals() {
               <button className="px-4 py-2 rounded-lg text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors" onClick={handleCreateGoal}>创建目标</button>
             </div>
            </div>
-         </div>
-       )}
+          </div>
+        )}
 
+      {!showKpi && (
+        <>
       {effectiveViewMode === 'okr' && <OKRAlignmentView />}
+
+      {/* 优化布局专属：目标列表下方的「我的目标」，只在查看本人数据时显示 */}
+      {layout === 'optimized' && isOwnView && <PersonalGoalsCard />}
+        </>
+      )}
       </div>
       {detailItem && <div className="flex-shrink-0 border-l border-border bg-card" style={{ width: 480 }}><ItemDetailPanel key={detailItem.id} inline isOpen={true} onClose={() => setDetailItem(null)} itemType={detailItem.type} itemId={detailItem.id} /></div>}
 

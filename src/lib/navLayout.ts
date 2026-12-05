@@ -31,12 +31,15 @@ export function getNavLayout(): NavLayout {
   return 'current';
 }
 
+const listeners = new Set<(layout: NavLayout) => void>();
+
 export function setNavLayout(layout: NavLayout): void {
   try {
     if (typeof localStorage !== 'undefined') localStorage.setItem(NAV_LAYOUT_KEY, layout);
   } catch {
     /* 写入失败不影响使用：本次会话内仍然生效 */
   }
+  listeners.forEach(fn => fn(layout));
 }
 
 export function toggleNavLayout(): NavLayout {
@@ -62,12 +65,17 @@ export function navLabel(page: string, layout: NavLayout, fallback: string): str
 export function useNavLayout(): [NavLayout, () => void] {
   const [layout, setLayout] = useState<NavLayout>(getNavLayout);
   useEffect(() => {
+    const onChange = (next: NavLayout) => setLayout(next);
+    listeners.add(onChange);
     const onStorage = (e: StorageEvent) => {
       if (e.key === NAV_LAYOUT_KEY) setLayout(getNavLayout());
     };
     window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
+    return () => {
+      listeners.delete(onChange);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
-  const toggle = useCallback(() => setLayout(toggleNavLayout()), []);
+  const toggle = useCallback(() => toggleNavLayout(), []);
   return [layout, toggle];
 }

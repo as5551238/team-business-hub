@@ -2,17 +2,19 @@
  * 工作台 — 6 Tab 布局
  * Tab: 我的今日 / 业务现况 / 风险智能 / 后续计划 / 甘特图 / 其他
  * 非管理员默认"我的今日"，管理员/经理默认"业务现况"
+ * 侧栏布局开关：优化布局默认打开「我的今日」，并多一个「团队」标签；现有布局的界面与行为保持不变
  */
 import { GreetingCard, AssistantTodayPanels, WeeklyProgressCard } from '@/components/assistant/AssistantPanels';
 import { TeamRhythmCard, MyPrivacyCard } from '@/components/assistant/TeamRhythm';
-import { useState, useCallback, useEffect, useSyncExternalStore, lazy, Suspense } from 'react';
+import { useState, useCallback, useEffect, useSyncExternalStore, lazy, Suspense, type ComponentType } from 'react';
 import { useStore } from '@/store/useStore';
 import { useViewingMember } from '@/store/hooks';
 import { ItemDetailPanel } from '@/components/ItemDetailPanel';
 import { GanttModal } from '@/components/GanttModal';
 import { TabErrorBoundary, TabLoader } from '@/components/TabErrorBoundary';
 import ViewModeSwitch from '@/components/ViewModeSwitch';
-import { TrendingUp, AlertTriangle, Calendar, BarChart3, Settings, CheckCircle2, X, Rocket, UserPlus, Sparkles, Target, Zap, ListTodo, Sun, MessageSquare, MoreHorizontal, ChevronDown } from 'lucide-react';
+import { TrendingUp, AlertTriangle, Calendar, BarChart3, Settings, CheckCircle2, X, Rocket, UserPlus, Sparkles, Target, Zap, ListTodo, Sun, MessageSquare, MoreHorizontal, ChevronDown, Users, Shield, Radio } from 'lucide-react';
+import { useNavLayout, getNavLayout, type NavLayout } from '@/lib/navLayout';
 
 // ── 懒加载 Tab 组件 ──
 const MyTodayTab = lazy(() => import('./dashboard/MyTodayTab'));
@@ -23,8 +25,21 @@ const GanttTab = lazy(() => import('./dashboard/GanttTab'));
 const OtherTab = lazy(() => import('./dashboard/OtherTab'));
 const ConversationalDashboard = lazy(() => import('@/components/ConversationalDashboard').then(m => ({ default: m.ConversationalDashboard })));
 
+// ── 「团队」标签（仅优化布局）：复用管理中心已有的四个面板，都不需要传参 ──
+const TeamLoadPanel = lazy(() => import('@/pages/admin/TeamLoadTab').then(m => ({ default: m.TeamLoadTab })));
+const RiskRadarPanel = lazy(() => import('@/pages/admin/RiskRadarTab').then(m => ({ default: m.RiskRadarTab })));
+const SchedulePanel = lazy(() => import('@/pages/admin/ScheduleTab').then(m => ({ default: m.ScheduleTab })));
+const CollabPanel = lazy(() => import('@/pages/admin/CollabTab').then(m => ({ default: m.CollabTab })));
+
+const TEAM_SECTIONS: { key: string; title: string; icon: typeof TrendingUp; Panel: ComponentType }[] = [
+  { key: 'teamload', title: '团队负载', icon: BarChart3, Panel: TeamLoadPanel },
+  { key: 'riskradar', title: '风险雷达', icon: Shield, Panel: RiskRadarPanel },
+  { key: 'schedule', title: '日程', icon: Calendar, Panel: SchedulePanel },
+  { key: 'collab', title: '实时协作', icon: Radio, Panel: CollabPanel },
+];
+
 // ── Tab 类型 & 配置 ──
-type DashboardTab = 'conversational' | 'myToday' | 'business' | 'riskAI' | 'plans' | 'gantt' | 'other';
+type DashboardTab = 'conversational' | 'myToday' | 'business' | 'riskAI' | 'plans' | 'gantt' | 'other' | 'team';
 
 const tabItems: { key: DashboardTab; label: string; icon: typeof TrendingUp }[] = [
   { key: 'conversational', label: 'AI对话', icon: MessageSquare },
@@ -34,10 +49,14 @@ const tabItems: { key: DashboardTab; label: string; icon: typeof TrendingUp }[] 
   { key: 'plans', label: '后续计划', icon: Calendar },
   { key: 'gantt', label: '甘特图', icon: BarChart3 },
   { key: 'other', label: '其他', icon: Settings },
+  { key: 'team', label: '团队', icon: Users },
 ];
 
+// 「团队」只在优化布局出现：现有布局的标签栏仍是原来的 7 个
+const CURRENT_TAB_ITEMS = tabItems.filter(t => t.key !== 'team');
+
 const TAB_LABELS: Record<DashboardTab, string> = {
-  conversational: 'AI对话', myToday: '我的今日', business: '业务现况', riskAI: '风险智能', plans: '后续计划', gantt: '甘特图', other: '其他',
+  conversational: 'AI对话', myToday: '我的今日', business: '业务现况', riskAI: '风险智能', plans: '后续计划', gantt: '甘特图', other: '其他', team: '团队',
 };
 
 // ── 新手引导模板 ──
@@ -56,9 +75,17 @@ export default function Dashboard({ onPageChange }: DashboardProps) {
   const { state, dispatch } = useStore();
   const { isTeamView, viewingMember } = useViewingMember();
 
-  // 对话式首页作为默认 Tab（所有角色）
-  const defaultTab: DashboardTab = 'conversational';
-  const [tab, setTab] = useState<DashboardTab>(defaultTab);
+  // 侧栏布局开关。useNavLayout 用来订阅布局变化（在其他窗口切换时触发重新渲染）；
+  // 本窗口在侧栏里切换不会触发 storage 事件，所以每次渲染都用 getNavLayout() 读最新值，
+  // 避免工作台停留在旧布局（例如切回现有布局后仍显示「团队」）。
+  useNavLayout();
+  const layout: NavLayout = getNavLayout();
+
+  // 默认标签：优化布局打开「我的今日」；现有布局仍是「AI对话」（与原来一致）
+  const defaultTab: DashboardTab = layout === 'optimized' ? 'myToday' : 'conversational';
+  const [selectedTab, setTab] = useState<DashboardTab>(defaultTab);
+  // 「团队」只在优化布局存在。如果切回现有布局时正停在「团队」，按现有布局的默认标签显示
+  const tab: DashboardTab = selectedTab === 'team' && layout !== 'optimized' ? 'conversational' : selectedTab;
   // P1 精选化：移动端 3 高频 Tab + 「更多」下拉（对标飞书顶部 Tab 收纳范式）
   const isMobile = useSyncExternalStore(
     useCallback(cb => { const mql = window.matchMedia('(max-width: 767px)'); mql.addEventListener('change', cb); return () => mql.removeEventListener('change', cb); }, []),
@@ -66,7 +93,10 @@ export default function Dashboard({ onPageChange }: DashboardProps) {
     () => false,
   );
   const MOBILE_QUICK_TABS: DashboardTab[] = ['conversational', 'myToday', 'business'];
-  const MOBILE_MORE_TABS: DashboardTab[] = ['riskAI', 'plans', 'gantt', 'other'];
+  // 「团队」在优化布局下从「更多」里打开；现有布局的「更多」仍是原来的 4 个
+  const MOBILE_MORE_TABS: DashboardTab[] = layout === 'optimized' ? ['riskAI', 'plans', 'gantt', 'other', 'team'] : ['riskAI', 'plans', 'gantt', 'other'];
+  // 标签栏：「团队」只在优化布局显示
+  const visibleTabItems = layout === 'optimized' ? tabItems : CURRENT_TAB_ITEMS;
   const activeInMore = MOBILE_MORE_TABS.includes(tab);
   const [showMoreTabs, setShowMoreTabs] = useState(false);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
@@ -169,7 +199,7 @@ export default function Dashboard({ onPageChange }: DashboardProps) {
             )}
           </div>
         ) : (
-          <ViewModeSwitch items={tabItems.map(t => ({ value: t.key, label: t.label, icon: t.icon }))} value={tab} onChange={v => setTab(v as DashboardTab)} size="sm" />
+          <ViewModeSwitch items={visibleTabItems.map(t => ({ value: t.key, label: t.label, icon: t.icon }))} value={tab} onChange={v => setTab(v as DashboardTab)} size="sm" />
         )}
       </div>
 
@@ -252,6 +282,18 @@ export default function Dashboard({ onPageChange }: DashboardProps) {
           {tab === 'plans' && <TabErrorBoundary key="plans" name={TAB_LABELS.plans}><Suspense fallback={<TabLoader />}><PlansTab {...tabCallbacks} /></Suspense></TabErrorBoundary>}
           {tab === 'gantt' && <TabErrorBoundary key="gantt" name={TAB_LABELS.gantt}><Suspense fallback={<TabLoader />}><GanttTab {...tabCallbacks} /></Suspense></TabErrorBoundary>}
           {tab === 'other' && <TabErrorBoundary key="other" name={TAB_LABELS.other}><Suspense fallback={<TabLoader />}><OtherTab {...tabCallbacks} /></Suspense></TabErrorBoundary>}
+          {tab === 'team' && layout === 'optimized' && (
+            <TabErrorBoundary key="team" name={TAB_LABELS.team}>
+              <div className="space-y-4">
+                {TEAM_SECTIONS.map(({ key: sectionKey, title, icon: Icon, Panel }) => (
+                  <section key={sectionKey} className="bg-card border border-border rounded-xl p-4 md:p-5 space-y-4">
+                    <h2 className="text-sm font-semibold flex items-center gap-2"><Icon size={16} className="text-primary" />{title}</h2>
+                    <TabErrorBoundary key={sectionKey} name={title}><Suspense fallback={<TabLoader />}><Panel /></Suspense></TabErrorBoundary>
+                  </section>
+                ))}
+              </div>
+            </TabErrorBoundary>
+          )}
         </div>
       )}
 
