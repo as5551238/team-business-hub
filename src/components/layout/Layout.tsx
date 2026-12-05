@@ -21,9 +21,10 @@ import { PWAInstallPrompt } from '@/components/PWAInstallPrompt';
 import { MobileMoreSheet } from '@/components/layout/MobileMoreSheet';
 // 「我的成长」抽屉只在打开时才加载，新增面板的代码不进入首屏脚本
 const GrowthDrawer = lazy(() => import('@/components/assistant/AssistantPanels').then(m => ({ default: m.GrowthDrawer })));
-import { useAssistantFeatures } from '@/lib/assistant/core';
+import { useAssistantFeatures, isFeatureOn } from '@/lib/assistant/core';
 import { DataRangeSwitch } from '@/components/assistant/DataRangeSwitch';
-import { clearLoginState } from '@/lib/assistant/loginPrefs';
+import { clearLoginState, hasDevicePassword } from '@/lib/assistant/loginPrefs';
+import { notify } from '@/lib/assistant/feedback';
 import { OperationToast } from '@/components/OperationToast';
 import { requestNotificationPermission, sendBrowserNotification, isNotificationSupported } from '@/lib/browserNotify';
 import { isWeChatEnabled, sendWeChatMessage } from '@/supabase/wechat';
@@ -649,7 +650,12 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
     setShowNotifications(false);
     setTimeout(() => { window.dispatchEvent(new CustomEvent('tbh-open-detail', { detail: { itemId, itemType } })); }, 600);
   }, [onPageChange]);
-  const handleSwitchUser = useCallback((id: string) => { dispatch({ type: 'SET_CURRENT_USER', payload: id }); setShowUserMenu(false); }, [dispatch]);
+  const handleSwitchUser = useCallback((id: string) => {
+    // 登录自主：对方在这台设备上设过密码时，不能直接切换到对方（否则密码就被绕过了）；
+    // 需要查看对方的情况，请使用头部的「成员」入口（会留痕）。
+    if (isFeatureOn('login') && hasDevicePassword(id)) { setShowUserMenu(false); notify('这位成员在本机设置了密码，请由本人登录；查看他的情况请使用「成员」入口'); return; }
+    dispatch({ type: 'SET_CURRENT_USER', payload: id }); setShowUserMenu(false);
+  }, [dispatch]);
   const handleLogout = useCallback(() => {
     try { clearLoginState(); } catch {}
     dispatch({ type: 'SET_CURRENT_USER', payload: null });

@@ -109,7 +109,7 @@ export default function Tasks() {
       else list = list.filter(t => isInTimeRange(t.dueDate, timeFilter, now));
     }
     return list;
-  }, [state.tasks, isTeamView, viewingMember, selectedStatuses, selectedPriorities, selectedLevels, selectedCategories, selectedTags, selectedPersons, timeFilter, customDateFrom, customDateTo]);
+  }, [state.tasks, state.currentUser?.id, viewingMemberId, isTeamView, viewingMember, selectedStatuses, selectedPriorities, selectedLevels, selectedCategories, selectedTags, selectedPersons, timeFilter, customDateFrom, customDateTo]);
 
   // Deferred search: input responds immediately, search results render deferred
   const searchFilterFn = useCallback(

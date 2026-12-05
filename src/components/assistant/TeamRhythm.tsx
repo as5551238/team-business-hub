@@ -6,10 +6,10 @@
  * - MyPrivacyCard：成员查看「谁看过我的界面」和收到的沟通。查看记录通过应用通知送达，
  *   所以在成员自己的设备上也能看到；本机记录作为补充。
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useStore } from '@/store/useStore';
 import { useViewingMember } from '@/store/hooks';
-import { isFeatureOn, useAssistantFeatures, uid } from '@/lib/assistant/core';
+import { isFeatureOn, useAssistantFeatures, uid, todayISO } from '@/lib/assistant/core';
 import { canViewMember, rangeFromViewing, recordMemberView, visibleTasks, teamRhythm, rhythmMessage, viewsOf, type RhythmRow, type VisibilityTask } from '@/lib/assistant/visibility';
 import { rankPriorities, tasksToPriorities, type AssistantTask } from '@/lib/assistant/priorities';
 
@@ -34,11 +34,13 @@ export function TeamRhythmCard() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [sent, setSent] = useState('');
+  const [cooling, setCooling] = useState(false);
+  const lastSent = useRef({ text: '', at: 0 });
   if (!master || !isFeatureOn('rhythm')) return null;
   const me = state.currentUser;
   if (!me || me.role !== 'admin') return null;
   const tasks = state.tasks as VisibilityTask[];
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO(); // 按本地日期计算，避免北京时间早上 8 点前差一天
   const rows = teamRhythm(state.members, tasks, today);
 
   function open(row: RhythmRow) {
@@ -49,7 +51,10 @@ export function TeamRhythmCard() {
   }
   function send(row: RhythmRow) {
     const msg = text.trim();
-    if (!msg) return;
+    // 防止连点或短时间内重复发送同一段话
+    if (!msg || cooling || (lastSent.current.text === msg && Date.now() - lastSent.current.at < 10000)) return;
+    lastSent.current = { text: msg, at: Date.now() };
+    setCooling(true); setTimeout(() => setCooling(false), 3000);
     dispatch({ type: 'ADD_NOTIFICATION', payload: { id: uid('talk'), type: 'mentioned', title: `来自 ${me!.name} 的沟通`, message: msg.slice(0, 500), relatedId: '', relatedType: 'note', memberId: row.id, read: false, createdAt: new Date().toISOString() } });
     setSent('已发送，对方会在应用通知和「我的 › 我的隐私」里看到');
   }
@@ -64,7 +69,7 @@ export function TeamRhythmCard() {
             <tr key={r.id} data-testid="rhythm-row" data-member={r.id} className="border-t border-border/60">
               <td className="py-1.5 pr-3"><div className="font-medium">{r.name}</div><div className="text-muted-foreground">{r.department}</div></td>
               <td className="py-1.5 pr-3">{r.overdue}</td><td className="py-1.5 pr-3">{r.dueToday}</td><td className="py-1.5 pr-3">{r.doneThisWeek}</td>
-              <td className="py-1.5 pr-3 max-w-[180px] truncate" title={r.top}>{r.top}</td>
+              <td className="py-1.5 pr-3 max-w-[180px] truncate text-muted-foreground">{openId === r.id ? r.top : '点开后查看'}</td>
               <td className="py-1.5 pr-3"><span style={{ background: LEVEL[r.level].bg, color: LEVEL[r.level].c }} className="px-1.5 rounded">{LEVEL[r.level].t}</span></td>
               <td className="py-1.5"><button className={BTN} data-testid={`rhythm-open-${r.id}`} onClick={() => (openId === r.id ? setOpenId(null) : open(r))}>{openId === r.id ? '收起' : '查看并沟通'}</button></td>
             </tr>
@@ -74,10 +79,10 @@ export function TeamRhythmCard() {
       {openId && rows.filter(r => r.id === openId).map(r => (
         <div key={openId} className="mt-3 rounded-lg border border-border/60 p-3 space-y-2" data-testid="rhythm-detail">
           <div className="text-xs font-medium">与 {r.name} 沟通 <span className="text-muted-foreground font-normal">（已记录你的查看；对方可见）</span></div>
-          <div className="text-xs text-muted-foreground">他的优先事项：{memberPriorities(tasks, r.id).map(p => p.title).join('、') || '暂无'}</div>
+          <div className="text-xs text-muted-foreground">最重要的一件事：{r.top}。优先事项：{memberPriorities(tasks, r.id).map(p => p.title).join('、') || '暂无'}</div>
           <textarea data-testid="rhythm-text" className="w-full border border-border rounded-md p-2 text-xs" rows={4} value={text} onChange={e => setText(e.target.value)} />
           <div className="flex flex-wrap items-center gap-2">
-            <button className={BTN_P} style={{ background: '#1e40af' }} data-testid="rhythm-send" disabled={!text.trim()} onClick={() => send(r)}>发送给{r.name}</button>
+            <button className={BTN_P} style={{ background: '#1e40af' }} data-testid="rhythm-send" disabled={!text.trim() || cooling} onClick={() => send(r)}>发送给{r.name}</button>
             <button className={BTN} data-testid="rhythm-view-profile" onClick={() => { recordMemberView({ id: me.id, role: me.role, name: me.name }, r.id); setViewingMember(r.id); }}>打开他的「我的」界面</button>
             {sent && <span className="text-xs" style={{ color: '#047857' }}>{sent}</span>}
           </div>

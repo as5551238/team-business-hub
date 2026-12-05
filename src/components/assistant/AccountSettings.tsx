@@ -52,7 +52,7 @@ export function AccountSettings({ onLogout }: { onLogout?: () => void }) {
       </div>
       <div className="text-xs rounded-lg p-2" style={{ background: '#fffbeb', color: '#92400e' }}>
         本机密码只对这台设备的浏览器有效：换一台设备，或者清除浏览器数据后，需要重新设置；它也不能阻止别人用别的设备输入你的姓名进入。
-        共用电脑建议设置密码，并选择「不保持」。要让所有设备一致，需要接入扫码或验证码登录（后续阶段）。
+        它能防止同一台电脑上的误入，但挡不住懂技术的人。共用电脑建议设置密码，并选择「不保持」。要让所有设备一致，需要接入扫码或验证码登录（后续阶段）。
       </div>
       {msg && <div className="text-xs" style={{ color: '#047857' }} data-testid="account-msg">{msg}</div>}
       <div><button className="text-xs px-3 py-1 rounded-lg border border-border" data-testid="account-logout" onClick={logout}>退出登录</button></div>

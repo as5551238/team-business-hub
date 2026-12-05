@@ -67,7 +67,7 @@ function TabLoader() {
 
 export function MobileShell({ currentPage, onPageChange, children }: MobileShellProps) {
   const { state, dispatch } = useStore();
-  // 界面分层开启时，头部显示「团队整体 / 我的」切换
+  // 界面分层开启时，任务页头部显示「团队整体 / 我的」切换（「今日」页本身就是「我的」）
   const assistantFeatures = useAssistantFeatures();
   const layersOn = assistantFeatures.master && assistantFeatures.on.layers;
   // 壳层内部 Tab（今日 / 助手 / 我的），对应 currentPage === 'dashboard'
@@ -134,7 +134,7 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
         ) : (
           <h1 className="text-base font-semibold">{headerTitle}</h1>
         )}
-        {!subPage && layersOn && (currentPage === 'dashboard' || currentPage === 'tasks') && <DataRangeSwitch />}
+        {!subPage && layersOn && currentPage === 'tasks' && <DataRangeSwitch />}
         {subPage && <span className="text-sm font-medium absolute left-1/2 -translate-x-1/2 pointer-events-none">{headerTitle}</span>}
         <button onClick={() => setNotifOpen(true)} className="relative p-1.5 -mr-1.5 rounded-md hover:bg-muted" aria-label={`通知${unread ? `，${unread} 条未读` : ''}`}>
           <Bell size={18} />

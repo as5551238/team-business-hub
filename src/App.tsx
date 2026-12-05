@@ -2,7 +2,7 @@ import { useState, useEffect, useRef, useCallback, lazy, Suspense, Component, us
 // 新增层的全局监听：按需加载，首屏只多加载功能开关
 const AssistantBridge = lazy(() => import('@/components/assistant/AssistantBridge').then(m => ({ default: m.AssistantBridge })));
 import { isFeatureOn } from '@/lib/assistant/core';
-import { KEEP_OPTIONS, readLoginState, isLoginValid, persistLogin, clearLoginState, hasDevicePassword, verifyDevicePassword, type KeepChoice } from '@/lib/assistant/loginPrefs';
+import { KEEP_OPTIONS, readLoginState, isLoginValid, persistLogin, clearLoginState, hasDevicePassword, verifyDevicePassword, getKeepChoice, type KeepChoice } from '@/lib/assistant/loginPrefs';
 const BusinessLoopPage = lazy(() => import('@/pages/BusinessLoopPage'));
 const AgentHubPage = lazy(() => import('@/pages/AgentHubPage'));
 import Layout from '@/components/layout/Layout';
@@ -285,8 +285,14 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string) => void }) {
    * 否则没有所属团队的成员会在「选择团队」这一步被直接当作已登录，密码验证就被绕过了。
    */
   function gateThen(userId: string, next: () => void) {
-    if (isFeatureOn('login') && hasDevicePassword(userId)) { afterPw.current = next; setPwInput(''); setPwError(''); setPwGate({ userId }); return; }
-    next();
+    // 身份确认后（密码验证通过，或没有设密码）记录本人的「保持登录」选择。
+    // 所有登录方式都会经过这里，包括没有所属团队、需要先选择或创建团队的成员。
+    const proceed = () => {
+      try { if (isFeatureOn('login')) persistLogin(userId, '', keepOn ? keepChoice : 'none'); } catch {}
+      next();
+    };
+    if (isFeatureOn('login') && hasDevicePassword(userId)) { afterPw.current = proceed; setPwInput(''); setPwError(''); setPwGate({ userId }); setLoginPending(false); return; }
+    proceed();
   }
   async function submitPassword() {
     if (!pwGate) return;
@@ -547,7 +553,7 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string) => void }) {
               {pwError && <div className="text-xs text-red-600 text-left" data-testid="pw-error">{pwError}</div>}
               <div className="flex gap-2">
                 <button type="button" onClick={submitPassword} data-testid="pw-submit" className="flex-1 bg-blue-600 text-white rounded-lg py-2 text-sm">验证并进入</button>
-                <button type="button" onClick={() => setPwGate(null)} className="px-3 rounded-lg border border-border text-sm">返回</button>
+                <button type="button" onClick={() => { setPwGate(null); setLoginPending(false); }} className="px-3 rounded-lg border border-border text-sm">返回</button>
               </div>
             </div>
           )}
@@ -741,16 +747,37 @@ function AppShell() {
     } catch {}
   }, []);
 
-  const { state: appState } = useStore();
+  const { state: appState, dispatch } = useStore();
   const currentUserId = appState.currentUser?.id || null;
-  const [loggedIn, setLoggedIn] = useState<string | null>(() => { try { return localStorage.getItem(LOGIN_KEY); } catch { return null; } });
+  // 登录自主：登录状态有本人选择的有效期（不保持 / 1 天 / 7 天 / 30 天）。
+  // 应用会从本地数据直接恢复当前用户，所以必须在这里检查是否已过期，到期即退出；功能关闭时保持原来的做法。
+  useEffect(() => {
+    if (!isFeatureOn('login') || !currentUserId) return;
+    const check = () => {
+      if (!isLoginValid(readLoginState(), true)) {
+        clearLoginState();
+        dispatch({ type: 'SET_CURRENT_USER', payload: null });
+      }
+    };
+    check();
+    const timer = setInterval(check, 60000);
+    window.addEventListener('focus', check);
+    return () => { clearInterval(timer); window.removeEventListener('focus', check); };
+  }, [currentUserId, dispatch]);
+  // 登录自主开启时，登录状态可能在会话存储里（「不保持」），所以从统一的位置读取
+  const [loggedIn, setLoggedIn] = useState<string | null>(() => { try { return isFeatureOn('login') ? (readLoginState()?.userId ?? null) : localStorage.getItem(LOGIN_KEY); } catch { return null; } });
 
   // Sync loggedIn with store: when currentUser changes (e.g. logout, or switching users), update localStorage + loggedIn
   useEffect(() => {
     if (currentUserId) {
-      try { localStorage.setItem(LOGIN_KEY, currentUserId); } catch {}
+      // 选择「不保持」时，登录标识只写入会话存储，并清掉本地存储里的旧标识，保证关闭浏览器后即退出
+      const sessionOnly = isFeatureOn('login') && getKeepChoice() === 'none';
+      try {
+        (sessionOnly ? sessionStorage : localStorage).setItem(LOGIN_KEY, currentUserId);
+        (sessionOnly ? localStorage : sessionStorage).removeItem(LOGIN_KEY);
+      } catch {}
     } else {
-      try { localStorage.removeItem(LOGIN_KEY); } catch {}
+      try { localStorage.removeItem(LOGIN_KEY); sessionStorage.removeItem(LOGIN_KEY); } catch {}
     }
     setLoggedIn(currentUserId);
   }, [currentUserId]);

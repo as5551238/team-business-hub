@@ -59,6 +59,8 @@ export function readLoginState(): LoginState | null {
 }
 export function isLoginValid(st: LoginState | null, featureOn: boolean, now: number = Date.now()): boolean {
   if (!st) return false;
+  // 「不保持」：登录状态只存在会话存储里，浏览器会话结束（关闭浏览器）后随之消失
+  if (featureOn && getKeepChoice() === 'none') return true;
   const ttl = featureOn ? sessionTtlMs() : LEGACY_TTL_MS;
   return ttl > 0 && now - st.loginTime < ttl;
 }
@@ -67,18 +69,19 @@ export function isLoginValid(st: LoginState | null, featureOn: boolean, now: num
  * keep 为 null 表示功能关闭（保持原来的做法：本地存储，固定 8 小时）。
  */
 export function persistLogin(userId: string, teamId: string, keep: KeepChoice | null, now: number = Date.now()): void {
-  try { clearLoginState(); } catch { /* ignore */ }
+  try { clearLoginState({ team: true }); } catch { /* ignore */ }
   const store = keep === 'none' ? sessionStorage : localStorage;
   if (!store) return;
   store.setItem(LOGIN_USER_KEY, userId);
   store.setItem(LOGIN_TIME_KEY, String(now));
-  store.setItem(LOGIN_TEAM_KEY, teamId);
+  if (teamId) store.setItem(LOGIN_TEAM_KEY, teamId);
   if (keep) setKeepChoice(keep);
 }
-export function clearLoginState(): void {
+/** 清除登录状态。默认只清除用户与登录时间（与改动前退出登录的做法一致）；team 为 true 时同时清除团队标识 */
+export function clearLoginState(opts: { team?: boolean } = {}): void {
   for (const store of [typeof localStorage !== 'undefined' ? localStorage : null, typeof sessionStorage !== 'undefined' ? sessionStorage : null]) {
     if (!store) continue;
-    try { store.removeItem(LOGIN_USER_KEY); store.removeItem(LOGIN_TIME_KEY); store.removeItem(LOGIN_TEAM_KEY); } catch { /* ignore */ }
+    try { store.removeItem(LOGIN_USER_KEY); store.removeItem(LOGIN_TIME_KEY); if (opts.team) store.removeItem(LOGIN_TEAM_KEY); } catch { /* ignore */ }
   }
 }
 
@@ -136,8 +139,17 @@ export function lockState(userId: string, now: number = Date.now()): { locked: b
   return until > now ? { locked: true, remainingMs: until - now } : { locked: false, remainingMs: 0 };
 }
 export type VerifyResult = 'ok' | 'wrong' | 'locked' | 'none';
+// 同一个人的验证按顺序进行：否则同时发起多次验证时，输错次数只会计到一次，限速就形同虚设
+const inflight: Record<string, Promise<unknown>> = {};
+export function verifyDevicePassword(userId: string, password: string, now: number = Date.now()): Promise<VerifyResult> {
+  const run = () => verifySerialized(userId, password, now);
+  const next = (inflight[userId] ?? Promise.resolve()).then(run, run);
+  inflight[userId] = next.catch(() => {});
+  next.finally(() => { if (inflight[userId] === next) delete inflight[userId]; }).catch(() => {});
+  return next as Promise<VerifyResult>;
+}
 /** 验证本机密码。逐字节比较，不因比较顺序泄露信息 */
-export async function verifyDevicePassword(userId: string, password: string, now: number = Date.now()): Promise<VerifyResult> {
+async function verifySerialized(userId: string, password: string, now: number): Promise<VerifyResult> {
   const rec = loadLocks()[userId];
   if (!rec || typeof rec.salt !== 'string' || typeof rec.hash !== 'string') return 'none';
   const attempts = loadAttempts();

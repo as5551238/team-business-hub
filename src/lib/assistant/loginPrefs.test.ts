@@ -31,8 +31,10 @@ describe('保持登录由本人选择', () => {
     expect(isLoginValid(st, false, NOW + 8 * 3600000 - 1)).toBe(true);
     expect(isLoginValid(st, false, NOW + 8 * 3600000)).toBe(false);
     expect(isLoginValid(null, true)).toBe(false);
+    // 「不保持」：只要会话存储里的登录状态还在就有效，关闭浏览器后随会话消失
     setKeepChoice('none');
-    expect(isLoginValid(st, true, NOW + 1)).toBe(false);
+    expect(isLoginValid(st, true, NOW + 1)).toBe(true);
+    expect(isLoginValid(null, true)).toBe(false);
   });
   it('选择「不保持」时登录状态只存在会话存储里，关闭浏览器后即失效', () => {
     persistLogin('u1', 't1', 'none', NOW);
@@ -82,6 +84,18 @@ describe('本机密码', () => {
     expect(await verifyDevicePassword('u1', 'abcd', NOW)).toBe('locked');
     expect(lockState('u1', NOW + LOCKOUT_MS).locked).toBe(false);
     expect(await verifyDevicePassword('u1', 'abcd', NOW + LOCKOUT_MS)).toBe('ok');
+  });
+  it.skipIf(!cryptoOk)('同时发起多次输错，次数不会被漏计，仍会触发暂停', async () => {
+    await setDevicePassword('u1', 'abcd');
+    const results = await Promise.all(Array.from({ length: 8 }, () => verifyDevicePassword('u1', '错误', NOW)));
+    expect(results.filter(r => r === 'wrong').length).toBeGreaterThanOrEqual(MAX_ATTEMPTS);
+    expect(results.filter(r => r === 'locked').length).toBe(8 - MAX_ATTEMPTS);
+  });
+  it('退出登录时默认不改动团队标识', () => {
+    persistLogin('u1', 't1', '7', NOW);
+    clearLoginState();
+    expect(readLoginState()).toBeNull();
+    expect(localStorage.getItem('tbh-current-team')).toBe('t1');
   });
   it('存储内容损坏时安全读取', () => {
     localStorage.setItem('tbh-device-lock', JSON.stringify({ u1: { salt: 1 } }));
