@@ -1,3 +1,4 @@
+import { useNavLayout, inMainNav, navLabel, NAV_LAYOUT_LABELS, NAV_LAYOUT_PARALLEL_UNTIL } from '@/lib/navLayout';
 import React, { useState, useMemo, useCallback, useEffect, useRef, useSyncExternalStore, lazy, Suspense } from 'react';
 import { useStore } from '@/store/useStore';
 import { useViewingMember, useMemberLookup, useActiveMembers, usePermissions } from '@/store/hooks';
@@ -210,6 +211,7 @@ function LayoutRouter(props: LayoutProps) {
 }
 
 function LayoutInner({ currentPage, onPageChange, children, currentUser }: LayoutProps) {
+  const [navLayout, toggleLayout] = useNavLayout();
   const { state, dispatch, connectionMode, connectSupabase } = useStore();
   const { viewingMemberId, setViewingMember, isTeamView, viewingMember } = useViewingMember();
   const memberLookup = useMemberLookup();
@@ -708,6 +710,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
 
         <nav aria-label="侧边栏" className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
           {navItems.filter(item => {
+            if (!inMainNav(item.page, navLayout)) return false;
             const featureMap: Record<string, string> = { dashboard: 'dashboard', goals: 'goals_basic', projects: 'projects', tasks: 'tasks', knowledge: 'knowledge', insight: 'insight', admin: 'dashboard' };
             return isFeatureVisible(featureMap[item.page] || item.page);
           }).map((item, idx) => (
@@ -716,7 +719,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
               aria-current={currentPage === item.page ? 'page' : undefined}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors duration-150 text-left relative ${currentPage === item.page ? 'bg-sidebar-accent text-white' : 'text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-white'} ${sidebarNarrow ? 'justify-center px-0' : ''}`}>
               {item.icon}
-              {!sidebarNarrow && !sidebarCollapsed && item.label}
+              {!sidebarNarrow && !sidebarCollapsed && navLabel(item.page, navLayout, item.label)}
               {!sidebarNarrow && !sidebarCollapsed && item.page === 'goals' && activeGoalsCount > 0 && (
                 <span className="ml-auto bg-blue-500 text-white text-[10px] px-1.5 py-0.5 rounded-full min-w-[18px] text-center">{activeGoalsCount}</span>
               )}
@@ -745,6 +748,18 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
             </>
           ); })()}
           </nav>
+        {(() => { if (sidebarNarrow || sidebarCollapsed) return null; return (
+          <div className="px-3 py-2 border-t border-sidebar-border/40 space-y-1">
+            {navLayout === 'optimized' && (
+              <button onClick={() => handlePageClick('admin')} className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-sidebar-foreground/80 hover:bg-sidebar-accent rounded transition-colors" data-testid="nav-settings" title="设置与管理中心">
+                <Settings size={14} /><span>设置</span>
+              </button>
+            )}
+            <button onClick={toggleLayout} className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-sidebar-foreground/50 hover:text-sidebar-foreground/80 rounded hover:bg-sidebar-accent transition-colors" data-testid="nav-layout-toggle" title={'两种布局并行到 ' + NAV_LAYOUT_PARALLEL_UNTIL + '，可以随时切回'}>
+              <span className="text-[10px]">⇄</span><span>布局：{NAV_LAYOUT_LABELS[navLayout]}</span><span className="ml-auto text-[10px]">切换</span>
+            </button>
+          </div>
+        ); })()}
 
         <div className={`px-3 py-3 border-t border-white/10 space-y-1 ${sidebarNarrow ? 'flex flex-col items-center' : ''}`}>
           {!sidebarNarrow && !sidebarCollapsed ? (
@@ -811,7 +826,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
             </button>
           )}
           <h1 className="text-base font-semibold truncate max-w-[30vw] sm:max-w-none">
-            {((currentPage as string) === 'settings' ? '系统设置' : navItems.find(n => n.page === currentPage)?.label)}
+            {((currentPage as string) === 'settings' ? '系统设置' : navLabel(currentPage as string, navLayout, navItems.find(n => n.page === currentPage)?.label || ''))}
           </h1>
 
           {userTeams.length > 1 && (
