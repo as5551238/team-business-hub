@@ -26,6 +26,7 @@ import { ensureSnapshot, mainBusinessBoard } from '@/lib/assistant/progressSnap'
 import { notify, loadWins, mergeWins } from '@/lib/assistant/feedback';
 import { NOTE_COLORS } from '@/pages/admin/constants';
 import { getPushConfig, pushNotification } from '@/lib/pushConnector';
+import { isManagerRole } from '@/lib/roleUtils';
 
 const New = () => <span style={{ fontSize: 10, background: '#c2410c', color: '#fff', borderRadius: 4, padding: '0 6px', fontWeight: 700, marginLeft: 6 }}>新增</span>;
 const Card = ({ title, extra, children, style }: { title: ReactNode; extra?: ReactNode; children: ReactNode; style?: React.CSSProperties }) => (
@@ -134,7 +135,7 @@ export function AssistantTodayPanels({ mobile = false }: { mobile?: boolean } = 
         </Card>
       )}
       {isFeatureOn('ext') && (
-        <Card title={<>来自外部渠道的信息<New /></>} extra={<a href="#/admin" className="text-xs text-primary">管理连接</a>}>
+        <Card title={<>来自外部渠道的信息<New /></>} extra={<a href={isManagerRole(state.currentUser?.role) ? '#/admin' : '#/privacy'} className="text-xs text-primary" data-testid="manage-connections">管理连接</a>}>
           {inbox.length === 0 && <div className="text-xs text-muted-foreground">外部信息都已处理完。可以在任务中心或知识库导入。</div>}
           {inbox.slice(0, 4).map(x => <InboxRow key={x.id} item={x} onChanged={() => setInboxVersion(v => v + 1)} />)}
         </Card>
@@ -158,7 +159,7 @@ export function AssistantTodayPanels({ mobile = false }: { mobile?: boolean } = 
       {isFeatureOn('biz') && (
         <Card title={<>🌳 团队花园<New /></>} extra={<a href="#/insight" className="text-xs text-primary">查看花园</a>}>
           <div className="flex items-center gap-3"><div className="flex-1 h-2.5 rounded-full overflow-hidden bg-muted"><div className="h-full rounded-full" style={{ width: `${Math.min(100, Math.round(leaves / GARDEN_GOAL * 100))}%`, background: '#16a34a' }} /></div><span className="text-xs text-muted-foreground">{leaves} / {GARDEN_GOAL}</span></div>
-          <div className="text-xs text-muted-foreground mt-1">团队每推进一个闭环节点，长出一片叶子。只有团队总进度。</div>
+          <div className="text-xs text-muted-foreground mt-1">团队每推进一个闭环节点，长出一片叶子。只有团队总进度；目前只统计本机记录的闭环进展，团队共享开放后合并显示。</div>
         </Card>
       )}
     </div>
@@ -227,7 +228,7 @@ export function ExternalBar({ defaultSource = 'file', contextTitle, tasksMode = 
   const picked = shownTasks.find(t => t.id === taskId) ?? shownTasks[0];
 
   function importItem(source: InboxItem['source'], title: string, body: string) {
-    if (!canCollect(source)) { notify('这个渠道已在「信息连接」里关闭'); return; }
+    if (!canCollect(source)) { notify('这个渠道还没有授权，请先到「隐私与设置 › 信息连接与授权」里打开'); return; }
     const item = makeInboxItem(source, title, body, goals);
     const list = [item, ...loadInbox()]; saveInboxList(list);
     window.dispatchEvent(new CustomEvent('tbh-assistant-changed'));
@@ -326,7 +327,7 @@ export function ReportsAssistantCards() {
       {isFeatureOn('biz') && (
       <Card title={<>🌳 团队花园<New /></>} extra={<span className="text-xs text-muted-foreground">{leaves} / {GARDEN_GOAL}</span>}>
         <div className="flex-1 h-2.5 rounded-full overflow-hidden bg-muted"><div className="h-full rounded-full" style={{ width: `${Math.min(100, Math.round(leaves / GARDEN_GOAL * 100))}%`, background: '#16a34a' }} /></div>
-        <div className="text-xs text-muted-foreground mt-2">本月目标：团队一起推进 {GARDEN_GOAL} 个闭环节点。只有团队总进度，没有个人排名。</div>
+        <div className="text-xs text-muted-foreground mt-2">本月目标：团队一起推进 {GARDEN_GOAL} 个闭环节点。只有团队总进度，没有个人排名；目前只统计本机记录的闭环进展。</div>
       </Card>
       )}
     </div>

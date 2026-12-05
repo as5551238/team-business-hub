@@ -13,7 +13,7 @@ import { loadGrowth, saveGrowth, emptyGrowth, summarizeByKind } from './growth';
 import { getPrinciples, savePrinciples, DEFAULT_PRINCIPLES, loadAgents, saveAgents, ensureModuleAgents, updateAgentTuning, removeAgent, appendAudit, loadAudit, canTuneAgent, defaultTuning, type AgentDef } from './agents';
 import { matchGoal, loadInbox, saveInbox, addInboxItem, markInboxDone, removeInboxItem, getChannels, saveChannels, canCollect, DEFAULT_CHANNELS, makeInboxItem } from './inbox';
 import { myTasks, getMainCategories, setMainCategories, tasksToPriorities, computeWeeklyProgress, startOfWeek, type AssistantTask } from './priorities';
-import { teamNewsLine } from './greeting';
+import { teamNewsLine, getGreetingSettings, setGreetingSettings } from './greeting';
 import { weekKey, ensureSnapshot, progressDelta } from './progressSnap';
 import { loadJSON, saveJSON, uid, todayISO, emitAssistant, onAssistant, subscribeFeatures, setFeature, type AssistantEvent } from './core';
 
@@ -156,8 +156,12 @@ describe('本机数据损坏时不崩溃', () => {
     // 旧记录没有任务编号时，按标题去重（只看一天内的记录）
     const merged2 = mergeWins([{ ts: now - 1000, title: '交方案', when: '刚才', goalId: 'g1' }], computed, now);
     expect(merged2.map(w => w.title)).toEqual(['交方案', '写周报']);
-    const merged3 = mergeWins([{ ts: now - 3 * 86400000, title: '交方案', when: '刚才', goalId: 'g1' }], computed, now);
-    expect(merged3.map(w => w.title)).toEqual(['交方案', '写周报', '交方案']);
+    // 按任务编号去重不受时间限制；没有编号的旧条目在 3 天内按标题判断（与从任务推算的范围一致）
+    const twoDaysAgo = now - 2 * 86400000;
+    expect(mergeWins([{ ts: twoDaysAgo, title: '写周报', when: '刚才', goalId: null, taskId: 'task-1' }, { ts: twoDaysAgo, title: '交方案', when: '刚才', goalId: 'g1' }], computed, now).map(w => w.title)).toEqual(['写周报', '交方案']);
+    expect(mergeWins([{ ts: now - 10 * 86400000, title: '写周报', when: '刚才', goalId: null, taskId: 'task-1' }], computed, now).map(w => w.title)).toEqual(['写周报', '交方案']);
+    // 超过 3 天又没有编号的旧条目，无法判断是不是同一件事，保留两条
+    expect(mergeWins([{ ts: now - 5 * 86400000, title: '交方案', when: '刚才', goalId: 'g1' }], computed, now).map(w => w.title)).toEqual(['交方案', '写周报', '交方案']);
   });
   it('时间写成「刚才 / 今天 / 昨天 / N 天前」', () => {
     const now = new Date(2026, 11, 5, 15, 0).getTime();
@@ -334,8 +338,20 @@ describe('其余规则函数', () => {
     setMainCategories(['A']);
     expect(getMainCategories()).toEqual(['A']);
   });
+  it('问候设置：存储为空值、不是对象或内容不对时，回到默认设置', () => {
+    localStorage.setItem('tb-greeting-settings', 'null');
+    expect(getGreetingSettings()).toEqual(getGreetingSettings());
+    expect(getGreetingSettings().libs.length).toBeGreaterThan(0);
+    localStorage.setItem('tb-greeting-settings', '[]'); expect(getGreetingSettings().libs.length).toBeGreaterThan(0);
+    localStorage.setItem('tb-greeting-settings', '{坏'); expect(getGreetingSettings().libs.length).toBeGreaterThan(0);
+    localStorage.setItem('tb-greeting-settings', JSON.stringify({ libs: ['不存在的库', 1], frequency: '乱写' }));
+    const s = getGreetingSettings();
+    expect(s.libs).not.toContain('不存在的库'); expect(['daily', 'monday', 'always', 'off']).toContain(s.frequency);
+    setGreetingSettings({ libs: ['fun'], frequency: 'always' });
+    expect(getGreetingSettings()).toEqual({ libs: ['fun'], frequency: 'always' });
+  });
   it('团队近况一句话', () => {
-    expect(teamNewsLine(3, 12, [])).toBe('团队花园已经长出 3 片叶子，本月目标 12 片。');
+    expect(teamNewsLine(3, 12, [])).toBe('团队花园已经长出 3 片叶子（目前只统计本机的记录），本月目标 12 片。');
     expect(teamNewsLine(0, 12, [{ id: 't1', title: '交方案', when: '刚才', goalId: null, kind: 'task' }])).toBe('今天已经做成了 1 件事，最近的一件是「交方案」。');
   });
   it('进度快照：没有上次记录或记录损坏时返回空', () => {

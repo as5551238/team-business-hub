@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { Shield, FileText, ChevronRight, ArrowLeft } from 'lucide-react';
+import { ExternalAuthorizationSection } from '@/components/assistant/AssistantAdmin';
 
 interface PrivacyPageProps {
   onBack?: () => void;
@@ -113,6 +114,9 @@ export function PrivacyPage({ onBack }: PrivacyPageProps) {
             使用本服务前，请仔细阅读并确认。
           </p>
         </div>
+
+        {/* 新增：外部信息连接与授权（每位成员可在这里逐项授权；新增功能关闭时不显示） */}
+        <ExternalAuthorizationSection />
 
         {/* Sections */}
         <div className="space-y-3">

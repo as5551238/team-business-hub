@@ -52,7 +52,8 @@ export function helloByHour(hour: number = new Date().getHours()): string {
 }
 
 export function getGreetingSettings(): GreetingSettings {
-  const v = loadJSON<Partial<GreetingSettings>>(SETTINGS_KEY, {});
+  const raw = loadJSON<Partial<GreetingSettings> | null>(SETTINGS_KEY, {});
+  const v = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const validLibs = QUOTE_LIBS.map(l => l.k);
   const libs = Array.isArray(v.libs) ? v.libs.filter((x): x is QuoteLib => validLibs.includes(x)) : [];
   const frequency = ['daily', 'monday', 'always', 'off'].includes(v.frequency as string) ? v.frequency as GreetingSettings['frequency'] : DEFAULTS.frequency;
@@ -95,5 +96,5 @@ export function markGreetingSeen(today: string = todayISO()): void { saveJSON(SE
 /** 根据今天做成的事生成一句团队喜讯 */
 export function teamNewsLine(gardenNow: number, gardenGoal: number, wins: WinItem[]): string {
   if (wins.length) return `今天已经做成了 ${wins.length} 件事，最近的一件是「${wins[0].title}」。`;
-  return `团队花园已经长出 ${gardenNow} 片叶子，本月目标 ${gardenGoal} 片。`;
+  return `团队花园已经长出 ${gardenNow} 片叶子（目前只统计本机的记录），本月目标 ${gardenGoal} 片。`;
 }

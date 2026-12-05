@@ -5,7 +5,7 @@
  * - PrinciplesSection    团队原则（放在「AI 设置」里）
  */
 import { useEffect, useState, type ReactNode } from 'react';
-import { FEATURE_KEYS, FEATURE_LABELS, getFeatureState, setFeature, setMaster, subscribeFeatures } from '@/lib/assistant/core';
+import { FEATURE_KEYS, FEATURE_LABELS, getFeatureState, setFeature, setMaster, subscribeFeatures, isFeatureOn, useAssistantFeatures } from '@/lib/assistant/core';
 import { getMainCategories, setMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/assistant/priorities';
 import { getChannels, saveChannels, NOT_READ } from '@/lib/assistant/inbox';
 import { getPrinciples, savePrinciples, type Principle } from '@/lib/assistant/agents';
@@ -62,7 +62,7 @@ export function ConnectorsSection() {
   const [saved, setSaved] = useState(false);
   return (
     <Section title="信息连接与授权" testId="connectors-section">
-      <div className="text-xs text-muted-foreground">每个渠道都可以单独开关。涉及个人账号的渠道默认关闭，需要你逐项打开；打开后也只收集本人主动选择或明确授权的内容。</div>
+      <div className="text-xs text-muted-foreground">每个渠道都可以单独开关，设置只对本机生效。涉及个人账号的渠道默认关闭，需要你逐项打开；打开后也只收集本人主动选择或明确授权的内容。</div>
       {list.map((c, i) => (
         <div key={c.k} className="flex items-start gap-3 py-2 border-b border-border/60 last:border-0">
           <div className="flex-1 text-xs"><b>{c.k}</b> <span className="text-[10px] px-1.5 rounded" style={{ background: c.personal ? '#fce7f3' : '#ede9fe', color: c.personal ? '#be185d' : '#6d28d9' }}>{c.personal ? '含个人账号' : '工作账号'}</span>
@@ -93,4 +93,15 @@ export function PrinciplesSection({ bare = false }: { bare?: boolean } = {}) {
       <div className="flex items-center gap-2"><button className="text-xs px-3 py-1.5 rounded-lg text-white" style={{ background: '#1e40af' }} onClick={() => { savePrinciples(list); setSaved(true); setTimeout(() => setSaved(false), 1500); }}>保存</button><span className="text-xs text-muted-foreground">目前保存在本机浏览器，只对本机的 Agent 生效；团队共享需要接入团队同步（待确认后开发）。</span>{saved && <span className="text-xs" style={{ color: '#047857' }}>已保存</span>}</div>
     </Section>
   );
+}
+
+/**
+ * 「外部信息连接与授权」区块：放在每位成员都能打开的「隐私与设置」里，
+ * 这样普通成员也能自己决定是否允许相册、邮件等个人渠道。
+ * 新增功能关闭时不显示，页面保持原样。
+ */
+export function ExternalAuthorizationSection() {
+  const { master } = useAssistantFeatures();
+  if (!master || !isFeatureOn('ext')) return null;
+  return <div className="mb-6" data-testid="external-authorization"><ConnectorsSection /></div>;
 }

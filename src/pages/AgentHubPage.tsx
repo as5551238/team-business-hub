@@ -59,7 +59,7 @@ export default function AgentHubPage() {
       <button key={a.id} onClick={() => setSelId(a.id)} className="text-left border rounded-xl p-3" style={{ borderColor: selected?.id === a.id ? '#6d28d9' : undefined, boxShadow: selected?.id === a.id ? '0 0 0 3px #f3efff' : undefined }} data-testid={`agent-${a.tier}`}>
         <div className="text-xs font-bold" style={{ color: '#6d28d9' }}>{TIER[a.tier]}</div>
         <div className="text-sm font-semibold">{a.name}</div>
-        <div className="text-xs text-muted-foreground truncate">{a.ownerUserId ? '服务：本人' : a.goalId ? `服务：「${goalTitle(a.goalId)}」` : '服务：整个团队'}</div>
+        <div className="text-xs text-muted-foreground truncate">{a.ownerUserId ? (a.ownerUserId === user?.id ? '服务：本人' : '服务：其他成员') : a.goalId ? `服务：「${goalTitle(a.goalId)}」` : '服务：整个团队'}</div>
       </button>
     );
   }

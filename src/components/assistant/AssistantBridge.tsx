@@ -46,7 +46,7 @@ export function AssistantBridge() {
       }
       // 庆祝动画和提示属于「成功可视化」，跟随该开关；成长值照常记录（只在「我的成长」里显示）。
       if (!isFeatureOn('succ')) return;
-      if (e.type === 'task.completed') { pushWin(e.title, e.goalId ?? null); celebrate(); notify(main ? `✓ 做成了一件事${e.goalId ? '，它属于团队主业务' : ''}` : '✓ 做成了一件事'); window.dispatchEvent(new CustomEvent('tbh-assistant-changed')); }
+      if (e.type === 'task.completed') { pushWin(e.title, e.goalId ?? null, e.taskId); celebrate(); notify(main ? `✓ 做成了一件事${e.goalId ? '，它属于团队主业务' : ''}` : '✓ 做成了一件事'); window.dispatchEvent(new CustomEvent('tbh-assistant-changed')); }
       if (e.type === 'loop.verify' || e.type === 'loop.close') { pushWin(`${e.goalTitle}${e.type === 'loop.close' ? '已关闭' : '确认有效'}`, e.goalId); celebrate(); window.dispatchEvent(new CustomEvent('tbh-assistant-changed')); }
       if (e.type === 'inbox.processed') { pushWin(`处理外部信息：${e.title}`); celebrate(); }
     });

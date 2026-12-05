@@ -42,10 +42,11 @@ export function whenText(ts: number, now: number = Date.now()): string {
 export function mergeWins(stored: WinRecord[], computed: { id: string; title: string; goalId: string | null; when: string }[], now: number = Date.now()): WinItem[] {
   const out: WinItem[] = stored.map(w => ({ id: `w${w.ts}`, title: w.title, when: whenText(w.ts, now), goalId: w.goalId, kind: 'record' }));
   const seenTasks = new Set(stored.map(w => w.taskId).filter(Boolean));
-  const seenTitles = new Set(stored.filter(w => now - w.ts < 24 * 60 * 60 * 1000).map(w => w.title));
+  // 没有记录任务编号的旧条目，按标题判断；时间范围与「从任务推算」的范围一致（最近 3 天）
+  const seenTitles = new Set(stored.filter(w => now - w.ts < 3 * 86400000).map(w => w.title));
   for (const c of computed) {
-    const taskId = c.id.replace(/^t/, '');
-    if (seenTasks.has(taskId) || seenTitles.has(c.title)) continue;
+    // 推算条目的编号就是任务编号
+    if (seenTasks.has(c.id) || seenTitles.has(c.title)) continue;
     out.push({ id: c.id, title: c.title, when: c.when, goalId: c.goalId, kind: 'task' });
   }
   return out;
