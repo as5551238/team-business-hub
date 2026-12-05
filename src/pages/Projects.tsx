@@ -18,6 +18,10 @@ import '@/pages/projects/projectViewRegistry';
 import { PROJECTS_VIEW_NS } from '@/pages/projects/projectViewRegistry';
 import { statusOptions, priorityOptions, bpOptions, timeOptions, priorityFromBp } from './projects/constants';
 import type { ViewMode, BatchProps } from './projects/constants';
+import { useNavLayout } from '@/lib/navLayout';
+import { METHODS, getMethod } from '@/lib/methods';
+import { applyMethod } from '@/lib/projectMethods';
+import { MethodPanelDock } from '@/components/projects/MethodPanel';
 
 export default function Projects() {
   const { state, dispatch } = useStore();
@@ -31,6 +35,21 @@ export default function Projects() {
   useEffect(() => { const h = (e: Event) => { const d = (e as CustomEvent).detail; if (!d || d.page !== 'projects') return; if (d.statuses) setSelectedStatuses(new Set(d.statuses as string[])); }; window.addEventListener('tbh-nav-filter', h); return () => window.removeEventListener('tbh-nav-filter', h); }, []);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [showAIFlow, setShowAIFlow] = useState(false);
+  // 优化布局专属：「方法」面板与新建项目时的「做事方法」。现有布局（current）下这些都不渲染，页面与原来完全一致
+  const [layout] = useNavLayout();
+  const [createMethodId, setCreateMethodId] = useState('');
+  // 新建项目时选了做事方法：新项目的 id 由 store 生成，这里先记下创建前有哪些项目，等新项目出现在状态里再为它应用方法
+  const pendingMethodRef = useRef<{ methodId: string; knownIds: Set<string>; at: number } | null>(null);
+  useEffect(() => {
+    const pending = pendingMethodRef.current;
+    if (!pending) return;
+    // 新项目 = 状态里新出现的项目；超过 5 秒还没出现就放弃，避免误用到之后才出现的项目上
+    if (Date.now() - pending.at > 5000) { pendingMethodRef.current = null; return; }
+    const created = state.projects.filter(p => !pending.knownIds.has(p.id));
+    if (created.length === 0) return;
+    pendingMethodRef.current = null;
+    applyMethod(created[created.length - 1].id, pending.methodId);
+  }, [state.projects]);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [viewMode, setViewMode] = useState<ViewMode>('detail');
   // 移动端视图降级（与任务中心同模式）：全量宽表桌面优化，移动端保留详细/清单
@@ -152,11 +171,15 @@ export default function Projects() {
 
   function handleCreate() {
     if (!formData.title.trim()) return;
+    // 优化布局专属：选了做事方法时，创建成功后为新项目应用这个方法（见上方 pendingMethodRef 的处理）
+    const method = layout === 'optimized' ? getMethod(createMethodId) : undefined;
+    if (method) pendingMethodRef.current = { methodId: method.id, knownIds: new Set(state.projects.map(p => p.id)), at: Date.now() };
     dispatch({ type: 'ADD_PROJECT', payload: { title: formData.title, description: formData.description, goalId: formData.goalId || null, parentId: formData.parentId || null, status: 'todo', priority: formData.priority, startDate: formData.startDate, endDate: formData.endDate, leaderId: formData.leaderId || state.currentUser?.id || '', supporterIds: formData.supporterIds, tags: formData.tags, category: formData.category, taskCount: 0, appType: 'personal', discussionThreadId: null, summary: '', teamId: '__default__', attachments: [], trackingRecords: [], repeatCycle: 'none' } });
     setShowCreateDialog(false);
     projectDraft.clearDraft();
     setFormData({ title: '', description: '', goalId: '', parentId: '', startDate: new Date().toISOString().split('T')[0], endDate: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0], leaderId: '', supporterIds: [], tags: [], category: '', priority: 'medium' });
     setUseTemplate(false); setSelectedTemplateId('');
+    setCreateMethodId('');
   }
 
   function applyTemplate(tplId: string) {
@@ -170,6 +193,9 @@ export default function Projects() {
   const emptyMessage = activeFilterCount > 0 ? '没有匹配的项目，试试调整筛选条件' : '暂无项目';
   const emptyAction = activeFilterCount > 0 ? undefined : '新建项目';
   const emptyDesc = activeFilterCount > 0 ? undefined : '创建项目，推进目标落地执行';
+  // 「方法」面板只跟随仍然存在的项目（已删除的不显示）
+  const detailProject = detailItem ? state.projects.find(p => p.id === detailItem.id && !p.deletedAt) : undefined;
+  const createMethod = layout === 'optimized' ? getMethod(createMethodId) : undefined;
 
   return (
     <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-6 animate-fade-in">
@@ -287,6 +313,17 @@ export default function Projects() {
                 </div>
               )}
               <div><label className="block text-sm font-medium mb-1">描述</label><textarea className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary resize-none" rows={2} placeholder="项目描述..." value={formData.description} onChange={e => setFormData(f => ({ ...f, description: e.target.value }))} /></div>
+              {/* 优化布局专属：新建项目时可以选一种做事方法。现有布局下不显示 */}
+              {layout === 'optimized' && (
+                <div>
+                  <label htmlFor="project-create-method" className="block text-sm font-medium mb-1">做事方法（可选）</label>
+                  <select id="project-create-method" className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" value={createMethodId} onChange={e => setCreateMethodId(e.target.value)}>
+                    <option value="">不使用方法</option>
+                    {METHODS.map(method => <option key={method.id} value={method.id}>{method.name}</option>)}
+                  </select>
+                  {createMethod && <div className="mt-1.5 text-xs text-muted-foreground">适用场景：{createMethod.when} · 约需 {createMethod.about}</div>}
+                </div>
+              )}
               <div className="grid grid-cols-3 gap-3">
                 <div><label className="block text-sm font-medium mb-1">紧急程度</label><select className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" value={formData.priority} onChange={e => setFormData(f => ({ ...f, priority: e.target.value as TaskPriority }))}><option value="urgent">紧急 (S)</option><option value="high">高 (A)</option><option value="medium">中 (B)</option><option value="low">低 (C)</option></select></div>
                 <div><label className="block text-sm font-medium mb-1">开始日期</label><input type="date" className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" value={formData.startDate} onChange={e => setFormData(f => ({ ...f, startDate: e.target.value }))} /></div>
@@ -312,6 +349,9 @@ export default function Projects() {
       )}
 
       {detailItem && <ItemDetailPanel key={detailItem.id} isOpen={!!detailItem} onClose={() => setDetailItem(null)} itemType={detailItem.type} itemId={detailItem.id} />}
+
+      {/* 优化布局专属：项目详情打开时，在详情抽屉左侧显示「方法」面板。现有布局下不渲染 */}
+      {layout === 'optimized' && detailProject && <MethodPanelDock key={detailProject.id} projectId={detailProject.id} />}
 
       {showAIFlow && <AIItemFlow onClose={() => setShowAIFlow(false)} />}
     </div>

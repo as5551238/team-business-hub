@@ -30,6 +30,8 @@ const TeamLoadPanel = lazy(() => import('@/pages/admin/TeamLoadTab').then(m => (
 const RiskRadarPanel = lazy(() => import('@/pages/admin/RiskRadarTab').then(m => ({ default: m.RiskRadarTab })));
 const SchedulePanel = lazy(() => import('@/pages/admin/ScheduleTab').then(m => ({ default: m.ScheduleTab })));
 const CollabPanel = lazy(() => import('@/pages/admin/CollabTab').then(m => ({ default: m.CollabTab })));
+// 回顾面板：按节奏生成回顾，并把风险通知当事人和经理；同样只出现在「团队」标签里
+const ReviewPanel = lazy(() => import('@/components/review/ReviewPanel').then(m => ({ default: m.ReviewPanel })));
 
 const TEAM_SECTIONS: { key: string; title: string; icon: typeof TrendingUp; Panel: ComponentType }[] = [
   { key: 'teamload', title: '团队负载', icon: BarChart3, Panel: TeamLoadPanel },
@@ -285,6 +287,8 @@ export default function Dashboard({ onPageChange }: DashboardProps) {
           {tab === 'team' && layout === 'optimized' && (
             <TabErrorBoundary key="team" name={TAB_LABELS.team}>
               <div className="space-y-4">
+                {/* 回顾面板放在「团队」标签内容的最上方 */}
+                <TabErrorBoundary key="review" name="回顾"><Suspense fallback={<TabLoader />}><ReviewPanel /></Suspense></TabErrorBoundary>
                 {TEAM_SECTIONS.map(({ key: sectionKey, title, icon: Icon, Panel }) => (
                   <section key={sectionKey} className="bg-card border border-border rounded-xl p-4 md:p-5 space-y-4">
                     <h2 className="text-sm font-semibold flex items-center gap-2"><Icon size={16} className="text-primary" />{title}</h2>
