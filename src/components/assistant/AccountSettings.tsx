@@ -9,7 +9,7 @@
 import { useState } from 'react';
 import { useStore } from '@/store/useStore';
 import { isFeatureOn, useAssistantFeatures } from '@/lib/assistant/core';
-import { KEEP_OPTIONS, getKeepChoice, setKeepChoice, hasDevicePassword, setDevicePassword, clearDevicePassword, clearLoginState, passwordProblem, type KeepChoice } from '@/lib/assistant/loginPrefs';
+import { KEEP_OPTIONS, getKeepChoice, applyKeepChoice, hasDevicePassword, setDevicePassword, clearDevicePassword, clearLoginState, passwordProblem, type KeepChoice } from '@/lib/assistant/loginPrefs';
 
 export function AccountSettings({ onLogout }: { onLogout?: () => void }) {
   const { state, dispatch } = useStore();
@@ -46,7 +46,7 @@ export function AccountSettings({ onLogout }: { onLogout?: () => void }) {
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <span>在这台设备上自动登录：</span>
-        <select data-testid="account-keep" value={keep} onChange={e => { setKeepChoice(e.target.value as KeepChoice); bump(v => v + 1); }} className="border border-border rounded-lg px-2 py-1 text-xs bg-card">
+        <select data-testid="account-keep" value={keep} onChange={e => { applyKeepChoice(e.target.value as KeepChoice); bump(v => v + 1); }} className="border border-border rounded-lg px-2 py-1 text-xs bg-card">
           {KEEP_OPTIONS.map(o => <option key={o.k} value={o.k}>{o.n}</option>)}
         </select>
       </div>

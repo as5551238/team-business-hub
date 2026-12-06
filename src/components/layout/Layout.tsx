@@ -22,10 +22,11 @@ import { PWAInstallPrompt } from '@/components/PWAInstallPrompt';
 import { MobileMoreSheet } from '@/components/layout/MobileMoreSheet';
 // 「我的成长」抽屉只在打开时才加载，新增面板的代码不进入首屏脚本
 const GrowthDrawer = lazy(() => import('@/components/assistant/AssistantPanels').then(m => ({ default: m.GrowthDrawer })));
-import { useAssistantFeatures, isFeatureOn } from '@/lib/assistant/core';
+import { useAssistantFeatures, isFeatureOn, uid } from '@/lib/assistant/core';
 import { DataRangeSwitch } from '@/components/assistant/DataRangeSwitch';
 import { clearLoginState, hasDevicePassword } from '@/lib/assistant/loginPrefs';
 import { notify } from '@/lib/assistant/feedback';
+import { recordMemberView } from '@/lib/assistant/visibility';
 import { OperationToast } from '@/components/OperationToast';
 import { requestNotificationPermission, sendBrowserNotification, isNotificationSupported } from '@/lib/browserNotify';
 import { isWeChatEnabled, sendWeChatMessage } from '@/supabase/wechat';
@@ -656,6 +657,11 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
     // 登录自主：对方在这台设备上设过密码时，不能直接切换到对方（否则密码就被绕过了）；
     // 需要查看对方的情况，请使用头部的「成员」入口（会留痕）。
     if (isFeatureOn('login') && hasDevicePassword(id)) { setShowUserMenu(false); notify('这位成员在本机设置了密码，请由本人登录；查看他的情况请使用「成员」入口'); return; }
+    // 切换到其他成员同样留痕，并通知对方（与「成员」入口的做法一致）
+    if (isFeatureOn('rhythm') && user?.id && id !== user.id) {
+      const fresh = recordMemberView({ id: user.id, role: user.role, name: user.name }, id);
+      if (fresh) dispatch({ type: 'ADD_NOTIFICATION', payload: { id: uid('view'), type: 'mentioned', title: '管理员查看了你的个人界面', message: `${user.name} 切换到了你的账号查看情况。管理员查看会留下记录。`, relatedId: '', relatedType: 'note', memberId: id, read: false, createdAt: new Date().toISOString() } });
+    }
     dispatch({ type: 'SET_CURRENT_USER', payload: id }); setShowUserMenu(false);
   }, [dispatch]);
   const handleLogout = useCallback(() => {

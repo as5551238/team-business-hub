@@ -41,6 +41,22 @@ export function getKeepChoice(): KeepChoice {
   return v && typeof v === 'object' && KEEP_OPTIONS.some(o => o.k === v.keep) ? (v.keep as KeepChoice) : DEFAULT_KEEP;
 }
 export function setKeepChoice(k: KeepChoice): void { saveJSON(PREFS_KEY, { keep: k }); }
+/**
+ * 修改「保持登录」的选择，并让它对当前这次登录立即生效：
+ * 把登录状态搬到对应的位置（「不保持」放会话存储，其余放本地存储），登录时间保持不变，时长仍从登录时算起。
+ */
+export function applyKeepChoice(k: KeepChoice): void {
+  const st = readLoginState();
+  const teamId = (typeof localStorage !== 'undefined' ? localStorage.getItem(LOGIN_TEAM_KEY) : null) ?? (typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(LOGIN_TEAM_KEY) : null) ?? '';
+  setKeepChoice(k);
+  if (!st) return;
+  try { clearLoginState({ team: true }); } catch { /* ignore */ }
+  const store = k === 'none' ? sessionStorage : localStorage;
+  if (!store) return;
+  store.setItem(LOGIN_USER_KEY, st.userId);
+  store.setItem(LOGIN_TIME_KEY, String(st.loginTime));
+  if (teamId) store.setItem(LOGIN_TEAM_KEY, teamId);
+}
 export function keepLabel(k: KeepChoice): string { return KEEP_OPTIONS.find(o => o.k === k)?.n ?? ''; }
 /** 登录状态的有效时长；「不保持」为 0 */
 export function sessionTtlMs(k: KeepChoice = getKeepChoice()): number { return (KEEP_OPTIONS.find(o => o.k === k)?.hours ?? 0) * 3600000; }

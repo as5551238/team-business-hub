@@ -81,8 +81,9 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string) => void }) {
   const afterPw = useRef<() => void>(() => {});
   const [pwInput, setPwInput] = useState('');
   const [pwError, setPwError] = useState('');
-  const [keepOn, setKeepOn] = useState(true);
-  const [keepChoice, setKeepChoice] = useState<KeepChoice>('7');
+  // 登录页的默认选项沿用这位成员上次的选择
+  const [keepOn, setKeepOn] = useState(() => getKeepChoice() !== 'none');
+  const [keepChoice, setKeepChoice] = useState<KeepChoice>(() => { const k = getKeepChoice(); return k === 'none' ? '7' : k; });
 
   useEffect(() => {
     try {

@@ -1,7 +1,7 @@
 /** 登录自主：保持登录、本机密码 */
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
-  getKeepChoice, setKeepChoice, sessionTtlMs, isLoginValid, readLoginState, persistLogin, clearLoginState,
+  getKeepChoice, setKeepChoice, applyKeepChoice, sessionTtlMs, isLoginValid, readLoginState, persistLogin, clearLoginState,
   hasDevicePassword, setDevicePassword, clearDevicePassword, verifyDevicePassword, lockState, passwordProblem, MAX_ATTEMPTS, LOCKOUT_MS,
 } from './loginPrefs';
 
@@ -90,6 +90,24 @@ describe('本机密码', () => {
     const results = await Promise.all(Array.from({ length: 8 }, () => verifyDevicePassword('u1', '错误', NOW)));
     expect(results.filter(r => r === 'wrong').length).toBeGreaterThanOrEqual(MAX_ATTEMPTS);
     expect(results.filter(r => r === 'locked').length).toBe(8 - MAX_ATTEMPTS);
+  });
+  it('在设置里修改「自动登录」会立即对当前登录生效，登录时间保持不变', () => {
+    persistLogin('u1', 't1', '7', NOW);
+    applyKeepChoice('none');
+    expect(localStorage.getItem('tbh-current-user')).toBeNull();
+    expect(sessionStorage.getItem('tbh-current-user')).toBe('u1');
+    expect(sessionStorage.getItem('tbh-login-time')).toBe(String(NOW));
+    expect(sessionStorage.getItem('tbh-current-team')).toBe('t1');
+    expect(getKeepChoice()).toBe('none');
+    expect(isLoginValid(readLoginState(), true, NOW + 30 * DAY)).toBe(true);
+    applyKeepChoice('1');
+    expect(sessionStorage.getItem('tbh-current-user')).toBeNull();
+    expect(readLoginState()).toEqual({ userId: 'u1', loginTime: NOW });
+    expect(isLoginValid(readLoginState(), true, NOW + 2 * DAY)).toBe(false);
+    clearLoginState({ team: true });
+    applyKeepChoice('30'); // 没有登录状态时只保存选择
+    expect(readLoginState()).toBeNull();
+    expect(getKeepChoice()).toBe('30');
   });
   it('退出登录时默认不改动团队标识', () => {
     persistLogin('u1', 't1', '7', NOW);
