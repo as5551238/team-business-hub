@@ -1,32 +1,27 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   getNavLayout, setNavLayout, toggleNavLayout, inMainNav, navLabel,
-  NAV_LAYOUT_KEY, NAV_LAYOUT_LABELS, NAV_LAYOUT_PARALLEL_UNTIL,
+  NAV_LAYOUT_KEY, NAV_LAYOUT_LABELS, NAV_LAYOUT_PARALLEL_UNTIL, NAV_V2_ENABLED,
 } from './navLayout';
 
 describe('navLayout 布局开关', () => {
   beforeEach(() => localStorage.clear());
 
-  it('没有做过选择时，默认是优化布局（打开网页就能看到新布局）', () => {
-    expect(getNavLayout()).toBe('optimized');
-  });
-
-  it('写入后可以读回，且只接受约定的两个值', () => {
-    setNavLayout('optimized');
-    expect(getNavLayout()).toBe('optimized');
-    localStorage.setItem(NAV_LAYOUT_KEY, 'something-else');
-    expect(getNavLayout()).toBe('optimized');
-  });
-
-  it('明确选择现有布局后，刷新仍保持现有布局', () => {
-    setNavLayout('current');
+  it('总开关目前是关闭的：所有人都是现有布局', () => {
+    expect(NAV_V2_ENABLED).toBe(false);
     expect(getNavLayout()).toBe('current');
   });
 
-  it('切换会在两种布局之间来回', () => {
-    setNavLayout('current');
-    expect(toggleNavLayout()).toBe('optimized');
+  it('总开关关闭时，即使之前选择过优化布局，也显示现有布局', () => {
+    localStorage.setItem(NAV_LAYOUT_KEY, 'optimized');
+    expect(getNavLayout()).toBe('current');
+  });
+
+  it('总开关关闭时，切换不起作用，也不会写入选择', () => {
     expect(toggleNavLayout()).toBe('current');
+    expect(localStorage.getItem(NAV_LAYOUT_KEY)).toBeNull();
+    setNavLayout('optimized');
+    expect(localStorage.getItem(NAV_LAYOUT_KEY)).toBeNull();
   });
 
   it('现有布局：所有入口都在主导航里，名称不变', () => {
@@ -35,7 +30,7 @@ describe('navLayout 布局开关', () => {
     expect(navLabel('admin', 'current', '管理中心')).toBe('管理中心');
   });
 
-  it('优化布局：首页入口显示为工作台，管理中心不在主导航里', () => {
+  it('优化布局的规则保留（供重新放开后使用）：首页入口显示为工作台，管理中心不在主导航里', () => {
     expect(inMainNav('admin', 'optimized')).toBe(false);
     expect(inMainNav('dashboard', 'optimized')).toBe(true);
     expect(navLabel('dashboard', 'optimized', '对话')).toBe('工作台');

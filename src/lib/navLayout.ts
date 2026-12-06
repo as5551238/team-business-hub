@@ -2,14 +2,21 @@
  * 侧栏布局开关（两种布局并行）
  *
  * 背景：现有布局与优化布局并行到 2027-03-05，每个人可以自选。
- * 默认为优化布局：没有做过选择时（包括首次打开）显示优化布局；选择过的人保持自己的选择。
  * 本模块只负责「读、写、判定」，不依赖其他业务模块，方便单独测试。
  *
- * 优化布局与现有布局的差别（第一阶段）：
+ * 优化布局与现有布局的差别：
  * - 首页入口显示为「工作台」，默认打开「我的今日」
  * - 「管理中心」不在主导航里显示，改由侧栏底部的「设置」进入（页面本身不变）
+ *
+ * 【总开关】NAV_V2_ENABLED 为 false 时：
+ * - 所有人都显示现有布局，即使之前选择过优化布局
+ * - 侧栏不显示布局切换按钮
+ * 新布局开发并验证完整后，把它改为 true 即可重新放开，不需要改动其他文件。
  */
 import { useState, useEffect, useCallback } from 'react';
+
+/** 新布局总开关。2026-12-06 按用户要求暂时关闭：新布局开发验证完整后再放开。 */
+export const NAV_V2_ENABLED = false;
 
 export type NavLayout = 'current' | 'optimized';
 
@@ -23,7 +30,10 @@ export const NAV_LAYOUT_LABELS: Record<NavLayout, string> = {
 /** 并行期截止日（含）。到期后由团队按约定依据决定最终布局。 */
 export const NAV_LAYOUT_PARALLEL_UNTIL = '2027-03-05';
 
+const listeners = new Set<(layout: NavLayout) => void>();
+
 export function getNavLayout(): NavLayout {
+  if (!NAV_V2_ENABLED) return 'current';
   try {
     if (typeof localStorage !== 'undefined' && localStorage.getItem(NAV_LAYOUT_KEY) === 'current') return 'current';
   } catch {
@@ -32,9 +42,8 @@ export function getNavLayout(): NavLayout {
   return 'optimized';
 }
 
-const listeners = new Set<(layout: NavLayout) => void>();
-
 export function setNavLayout(layout: NavLayout): void {
+  if (!NAV_V2_ENABLED) return;
   try {
     if (typeof localStorage !== 'undefined') localStorage.setItem(NAV_LAYOUT_KEY, layout);
   } catch {
@@ -44,6 +53,7 @@ export function setNavLayout(layout: NavLayout): void {
 }
 
 export function toggleNavLayout(): NavLayout {
+  if (!NAV_V2_ENABLED) return 'current';
   const next: NavLayout = getNavLayout() === 'optimized' ? 'current' : 'optimized';
   setNavLayout(next);
   return next;
@@ -79,4 +89,11 @@ export function useNavLayout(): [NavLayout, () => void] {
   }, []);
   const toggle = useCallback(() => toggleNavLayout(), []);
   return [layout, toggle];
+}
+
+// 总开关关闭时，隐藏侧栏底部的布局切换按钮（这样不必改动侧栏组件本身）
+if (NAV_V2_ENABLED === false && typeof document !== 'undefined') {
+  const style = document.createElement('style');
+  style.textContent = 'button[data-testid="nav-layout-toggle"]{display:none!important}';
+  document.head.appendChild(style);
 }
