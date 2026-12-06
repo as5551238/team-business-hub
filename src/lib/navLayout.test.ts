@@ -7,18 +7,24 @@ import {
 describe('navLayout 布局开关', () => {
   beforeEach(() => localStorage.clear());
 
-  it('默认是现有布局（并行期内不改变任何人的界面）', () => {
-    expect(getNavLayout()).toBe('current');
+  it('没有做过选择时，默认是优化布局（打开网页就能看到新布局）', () => {
+    expect(getNavLayout()).toBe('optimized');
   });
 
   it('写入后可以读回，且只接受约定的两个值', () => {
     setNavLayout('optimized');
     expect(getNavLayout()).toBe('optimized');
     localStorage.setItem(NAV_LAYOUT_KEY, 'something-else');
+    expect(getNavLayout()).toBe('optimized');
+  });
+
+  it('明确选择现有布局后，刷新仍保持现有布局', () => {
+    setNavLayout('current');
     expect(getNavLayout()).toBe('current');
   });
 
   it('切换会在两种布局之间来回', () => {
+    setNavLayout('current');
     expect(toggleNavLayout()).toBe('optimized');
     expect(toggleNavLayout()).toBe('current');
   });
@@ -29,10 +35,10 @@ describe('navLayout 布局开关', () => {
     expect(navLabel('admin', 'current', '管理中心')).toBe('管理中心');
   });
 
-  it('优化布局：对话显示为伙伴，管理中心不在主导航里', () => {
+  it('优化布局：首页入口显示为工作台，管理中心不在主导航里', () => {
     expect(inMainNav('admin', 'optimized')).toBe(false);
     expect(inMainNav('dashboard', 'optimized')).toBe(true);
-    expect(navLabel('dashboard', 'optimized', '对话')).toBe('伙伴');
+    expect(navLabel('dashboard', 'optimized', '对话')).toBe('工作台');
     expect(navLabel('admin', 'optimized', '管理中心')).toBe('设置');
     expect(navLabel('goals', 'optimized', '目标')).toBe('目标');
   });

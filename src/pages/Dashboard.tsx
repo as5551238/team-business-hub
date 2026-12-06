@@ -1,3 +1,4 @@
+import { consumeDashboardTabRequest, DASHBOARD_TAB_EVENT } from '@/lib/dashboardTab';
 /**
  * 工作台 — 6 Tab 布局
  * Tab: 我的今日 / 业务现况 / 风险智能 / 后续计划 / 甘特图 / 其他
@@ -85,7 +86,12 @@ export default function Dashboard({ onPageChange }: DashboardProps) {
 
   // 默认标签：优化布局打开「我的今日」；现有布局仍是「AI对话」（与原来一致）
   const defaultTab: DashboardTab = layout === 'optimized' ? 'myToday' : 'conversational';
-  const [selectedTab, setTab] = useState<DashboardTab>(defaultTab);
+  const [selectedTab, setTab] = useState<DashboardTab>(() => (consumeDashboardTabRequest() as DashboardTab | null) || defaultTab);
+  useEffect(() => {
+    const onRequest = (e: Event) => { const next = (e as CustomEvent).detail as DashboardTab | undefined; if (next) setTab(next); };
+    window.addEventListener(DASHBOARD_TAB_EVENT, onRequest);
+    return () => window.removeEventListener(DASHBOARD_TAB_EVENT, onRequest);
+  }, []);
   // 「团队」只在优化布局存在。如果切回现有布局时正停在「团队」，按现有布局的默认标签显示
   const tab: DashboardTab = selectedTab === 'team' && layout !== 'optimized' ? 'conversational' : selectedTab;
   // P1 精选化：移动端 3 高频 Tab + 「更多」下拉（对标飞书顶部 Tab 收纳范式）
