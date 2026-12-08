@@ -5,7 +5,7 @@
  * - 页面之间跳转：派发 tbh-demo-nav 事件，由外壳组件切换页面
  * - 屏幕下方的提示条（与演示的 toast 相同）
  * - 「伙伴做过什么」：写进应用已有的本机清单（lib/suggestions）
- * - 几个只保存在本设备上的界面标记（项目的 SPC 跟踪、设置页的「保留原入口」、风险与行动的对应关系）
+ * - 几个只保存在本设备上的界面标记（项目的 SPC 跟踪、风险与行动的对应关系）
  */
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { AppState } from '@/types';
@@ -103,24 +103,6 @@ export function turnSpcOn(projectId: string): void {
   if (!projectId) return;
   spcOnThisSession.add(projectId);
   writeDemoStorage(SPC_ON_PREFIX + projectId, '1');
-}
-
-const LEGACY_KEY = 'tbh-demo-legacy-entries';
-
-/** 设置页是否打开了「保留原入口」 */
-export function readLegacyEntries(): boolean {
-  return readDemoStorage(LEGACY_KEY) === '1';
-}
-
-export function writeLegacyEntries(on: boolean): void {
-  if (on) writeDemoStorage(LEGACY_KEY, '1');
-  else {
-    try {
-      localStorage.removeItem(LEGACY_KEY);
-    } catch {
-      /* 存储不可用时忽略 */
-    }
-  }
 }
 
 const RISK_ACTION_PREFIX = 'tbh-demo-risk-actions-';

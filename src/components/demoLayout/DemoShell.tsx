@@ -97,6 +97,8 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
 
   return (
     <div className="dl">
+      {/* 进入优化布局时默认用「我的视角」 */}
+      {me && <DemoDefaultView myId={me.id} />}
       <div className="app">
         <aside className="side">
           <div className="brand"><b>T</b>TBH</div>
@@ -156,4 +158,23 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
       </div>
     </div>
   );
+}
+
+/**
+ * 进入优化布局时默认用「我的视角」（与演示一致），离开优化布局时恢复原来的查看对象。
+ * 只在这个外壳里设置默认值，不改 hooks 和 store：
+ * - 进入时如果正在看某位成员（包括本人），保持原来的选择；只有处在「团队整体视图」时才改为只看本人。
+ * - 用户在侧栏切到「管理者视角」后不会被改回来（只在进入时设置一次）。
+ * - 卸载时（例如切回现有布局）恢复成进入前的「团队整体视图」，不给现有布局留下影响。
+ */
+function DemoDefaultView({ myId }: { myId: string }) {
+  const { state, dispatch } = useStore();
+  useEffect(() => {
+    if (state.viewingMemberId !== null) return;
+    dispatch({ type: 'SET_VIEWING_MEMBER', payload: myId });
+    return () => { dispatch({ type: 'SET_VIEWING_MEMBER', payload: null }); };
+    // 只在进入和离开时各执行一次：state 是进入那一刻的查看对象，不放进依赖里
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myId]);
+  return null;
 }

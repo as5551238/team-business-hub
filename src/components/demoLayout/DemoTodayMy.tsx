@@ -287,11 +287,13 @@ export default function DemoTodayMy({ onPageChange }: { onPageChange?: (page: st
           </div>
           )}
 
-          {/* ── 习惯与生活（仅本人可见） ── */}
+          {/* ── 习惯与生活（仅本人可见）：演示在「我的视角」下始终显示这张卡片，「管理者视角」下不显示（myToday 里的 if (S.who === 'me')） ── */}
           {mine && (
             <div className="card">
               <div className="card-h"><h3>习惯与生活</h3><span className="tag t-grow">仅本人可见</span></div>
-              {personal.habits.length === 0 && personal.countdowns.length === 0 && <div className="why">还没有添加习惯或倒数日。</div>}
+              {personal.habits.length === 0 && (
+                <div className="why">{personal.countdowns.length === 0 ? '还没有习惯和倒数日。' : '还没有习惯。'}</div>
+              )}
               {personal.habits.map(habit => (
                 <div key={habit.id} className="grow-item">
                   <div style={{ flex: 1, minWidth: 0 }}>

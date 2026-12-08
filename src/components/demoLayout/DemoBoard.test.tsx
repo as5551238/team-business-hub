@@ -5,6 +5,7 @@ import { ensureAppStateDefaults } from '@/store/types';
 import { dayKey, recognitionMessage } from '@/lib/interactions';
 import DemoTodayPage from './DemoTodayPage';
 import DemoGoalsPage from './DemoGoalsPage';
+import { DemoShell } from './DemoShell';
 import { countKpis, dueLabel, ganttBars, parseRecognition } from './DemoBoardData';
 
 // ---------- 模拟 store ----------
@@ -112,8 +113,37 @@ describe('工作台（DemoTodayPage）', () => {
     for (const text of ['工作台', '我的今日 · 主要部分', '业务现况', '风险智能', '后续计划', '甘特图', '团队']) expect(screen.getByText(text)).toBeTruthy();
     for (const text of ['今天的焦点', '伙伴的建议', '收进任何东西', '与我相关', '需要我回应', '收到的认可']) expect(screen.getByText(text)).toBeTruthy();
     expect(screen.getByText('完成天津过程审核报告')).toBeTruthy();
-    // 管理者视角下不显示「习惯与生活」
+    // 演示在「管理者视角」下不显示「习惯与生活」（myToday 里的 if (S.who === 'me')）
     expect(screen.queryByText('习惯与生活')).toBeNull();
+  });
+
+  it('「我的视角」下显示「习惯与生活」：没有习惯时显示一句说明，有习惯时显示圆点和连续天数', () => {
+    localStorage.removeItem('tbh-personal-habits-m1');
+    localStorage.removeItem('tbh-personal-countdowns-m1');
+    setState({ ...mockState, viewingMemberId: 'm1' });
+    const empty = render(<DemoTodayPage />);
+    expect(screen.getByText('仅本人可见')).toBeTruthy();
+    expect(screen.getByText('还没有习惯和倒数日。')).toBeTruthy();
+    empty.unmount();
+
+    localStorage.setItem('tbh-personal-habits-m1', JSON.stringify([{ id: 'h1', name: '阅读 20 分钟', target: '每天', checks: [], createdAt: '' }]));
+    render(<DemoTodayPage />);
+    expect(screen.getByText('阅读 20 分钟')).toBeTruthy();
+    expect(screen.getByText('每天 · 连续 0 天')).toBeTruthy();
+    // 一周七个圆点，只有今天可以点
+    const dots = screen.getAllByRole('button', { name: /^周[一二三四五六日]/ });
+    expect(dots).toHaveLength(7);
+    expect(dots.filter(dot => !dot.hasAttribute('disabled'))).toHaveLength(1);
+  });
+
+  it('焦点里「为了：」后面的目标名称是文字按钮，点开是说明抽屉', () => {
+    setState({ ...mockState, viewingMemberId: 'm1' });
+    render(<DemoTodayPage />);
+    const link = screen.getByRole('button', { name: '客诉率降到 0.8%' });
+    expect(link.closest('.why')).toBeTruthy();
+    fireEvent.click(link);
+    expect(screen.getByText('这件事为了什么')).toBeTruthy();
+    expect(screen.getByText('到目标页查看')).toBeTruthy();
   });
 
   it('勾选焦点里的任务会把它标记为已完成', () => {
@@ -180,5 +210,34 @@ describe('目标（DemoGoalsPage）', () => {
     expect(screen.queryByText('用引导工具修改')).toBeNull();
     fireEvent.click(screen.getByRole('switch'));
     for (const text of ['愿景', '价值观', '三年战略', '用引导工具修改']) expect(screen.getByText(text)).toBeTruthy();
+  });
+});
+
+describe('外壳的默认视角（DemoShell）', () => {
+  const viewActions = () => mockDispatch.mock.calls.map(call => call[0]).filter(action => action.type === 'SET_VIEWING_MEMBER');
+
+  it('进入优化布局时处在团队整体视图，就改成只看本人；离开时恢复', () => {
+    const view = render(<DemoShell currentPage="goals" onPageChange={() => {}}>x</DemoShell>);
+    expect(viewActions()).toEqual([{ type: 'SET_VIEWING_MEMBER', payload: 'm1' }]);
+    view.unmount();
+    expect(viewActions()).toEqual([{ type: 'SET_VIEWING_MEMBER', payload: 'm1' }, { type: 'SET_VIEWING_MEMBER', payload: null }]);
+  });
+
+  it('已经在查看某位成员时保持原样；用户切到「管理者视角」后不会被改回来', () => {
+    setState({ ...mockState, viewingMemberId: 'm2' });
+    const other = render(<DemoShell currentPage="goals" onPageChange={() => {}}>x</DemoShell>);
+    expect(viewActions()).toEqual([]);
+    other.unmount();
+    mockDispatch.mockClear();
+
+    // 回到团队整体视图后重新进入；让模拟的 dispatch 真的更新查看对象，模拟用户在侧栏切换视角
+    setState({ ...mockState, viewingMemberId: null });
+    mockDispatch.mockImplementation((action: { type: string; payload?: string | null }) => {
+      if (action.type === 'SET_VIEWING_MEMBER') mockState = { ...mockState, viewingMemberId: action.payload ?? null };
+    });
+    render(<DemoShell currentPage="goals" onPageChange={() => {}}>x</DemoShell>);
+    // 侧栏里的「管理者视角」按钮（目标页的说明卡片里也有这几个字）
+    fireEvent.click(screen.getAllByText('管理者视角')[0]);
+    expect(viewActions()).toEqual([{ type: 'SET_VIEWING_MEMBER', payload: 'm1' }, { type: 'SET_VIEWING_MEMBER', payload: null }]);
   });
 });
