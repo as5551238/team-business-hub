@@ -2,7 +2,9 @@
  * 伙伴 — 独立页面，只在优化布局下出现
  *
  * - 页面上方是对话区：复用工作台「AI对话」标签里的同一个组件（ConversationalDashboard，不需要传参）
- * - 「个人伙伴」：只根据当前用户自己的任务、目标、项目计算，仅本人可见，不修改任何数据
+ * - 「个人伙伴」：只根据当前用户自己的任务、目标、项目计算，仅本人可见，不修改任何数据。
+ *   页签底部另有两块：「伙伴做过什么」（本机清单里伙伴替用户做过的事）、
+ *   「多个助手协同（流程演示）」（按固定规则演示助手怎样分工，不调用大模型；只有用户点了按钮才会创建 3 条任务）
  * - 「团队伙伴」：周度回顾（复用回顾面板）、精力分布、跨目标跨项目的发现、行动效果跟踪、
  *   反馈草稿（只有管理者能看到）、一对一提纲、两张固定说明卡片
  * - 现有布局下本页不渲染任何内容；侧栏入口和页头标题同样只在优化布局出现
@@ -18,6 +20,8 @@ import ViewModeSwitch from '@/components/ViewModeSwitch';
 import { TodayBriefPanel, TrackingPanel, WeekStatsPanel, TutorPanel, PersonalReviewPanel } from '@/components/partner/PersonalPanels';
 import { FocusPanel, CrossFindingsPanel, PartnerValueCards } from '@/components/partner/TeamPanels';
 import { ActionTrackerPanel, FeedbackDraftsPanel, OneOnOnePanel } from '@/components/partner/TeamActionPanels';
+import AgentFlow from '@/components/partner/AgentFlow';
+import { PartnerLogPanel } from '@/components/dashboard/today/SuggestionCards';
 
 // 对话区和回顾面板只在打开本页时加载
 const ConversationalDashboard = lazy(() => import('@/components/ConversationalDashboard').then(m => ({ default: m.ConversationalDashboard })));
@@ -108,13 +112,21 @@ export default function Partner() {
             <div className="space-y-4" data-testid="partner-personal">
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Lock size={14} />
-                <span>个人伙伴只根据你负责和参与的任务、目标、项目计算，仅本人可见，不会修改任何数据。</span>
+                <span>个人伙伴只根据你负责和参与的任务、目标、项目计算，仅本人可见，不会修改任何数据。页面底部的流程演示，只有在你自己点了「生成任务」之后才会创建任务。</span>
               </div>
               <TodayBriefPanel />
               <TrackingPanel />
               <WeekStatsPanel />
               <TutorPanel />
               <PersonalReviewPanel />
+              {/* 伙伴替你做过的事：本机清单里最近的几条 */}
+              <TabErrorBoundary name="伙伴做过什么">
+                <PartnerLogPanel />
+              </TabErrorBoundary>
+              {/* 多个助手协同的流程演示：放在「个人伙伴」页签的最下方 */}
+              <TabErrorBoundary name="多个助手协同（流程演示）">
+                <AgentFlow />
+              </TabErrorBoundary>
             </div>
           ) : (
             <div className="space-y-4" data-testid="partner-team">

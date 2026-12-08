@@ -3,16 +3,19 @@
  *
  * - 今日焦点：从我负责或参与、还没有完成的任务里挑出最多 3 条。先看是不是已经逾期或今天到期，
  *   再看优先级（紧急 > 高 > 中 > 低），再优先已经挂在目标或项目上的任务。
+ *   用户通过「伙伴建议」加进来的任务记在本机的补充清单里，由 mergeFocusExtra 合并显示。
  * - 收进任何东西：把一句话变成今天到期、由我负责的任务，并尽量自动归位——
  *   某个目标或项目的名称（或描述）里有词出现在这句话里，就挂到它上面。
  * - 需要我回应：最近 30 天内 @ 到我的评论（我还没有回应过），加上别人发起、还没有人认领的求助。
  * - 收到的认可：存在通知里，见 interactions.ts。
+ * - 与我相关：别人在我的任务或目标下的评论、别人对我负责的任务做过的更新、我收到或发出的认可，
+ *   合在一起按时间倒序排列（见 buildRelatedStream）。
  *
  * 口径：已删除（deletedAt 有值）的事项不参与；「没有完成」= 状态既不是 done，也不是 cancelled。
  * 日期按 YYYY-MM-DD 比较；无法解析的时间按最早处理，不会抛错。
  */
-import type { Comment, Goal, Member, Project, Task, TaskPriority } from '@/types';
-import { helpContent, isClaimableHelpRequest, taskPayloadBase, type AddTaskPayload, type UpdateTaskPayload } from './interactions';
+import type { Activity, Comment, Goal, Member, Notification, Project, Task, TaskPriority } from '@/types';
+import { helpContent, isClaimedHelpRequest, isClaimableHelpRequest, isHelpRequest, recognitionRole, taskPayloadBase, type AddTaskPayload, type UpdateTaskPayload } from './interactions';
 
 export const FOCUS_LIMIT = 3;
 /** 候选超过 3 条时的提醒 */
@@ -52,6 +55,8 @@ export interface FocusItem {
   due: FocusDue;
   /** 「为了：某目标 · 某项目」这一行；任务没有挂在目标或项目上（或挂的已删除）时为空字符串 */
   purpose: string;
+  /** 这一条是不是用户通过「加入今日焦点」加进来的（记在本机的补充清单里，可以撤销） */
+  pinned?: boolean;
 }
 
 const DUE_RANK: Record<FocusDue, number> = { overdue: 0, today: 1, later: 2 };
@@ -125,6 +130,24 @@ export function focusCandidates(tasks: Task[] | undefined, goals: Goal[] | undef
 /** 今日焦点：排在前面的最多 3 条 */
 export function pickFocus(tasks: Task[] | undefined, goals: Goal[] | undefined, projects: Project[] | undefined, userId: string, today: string): FocusItem[] {
   return focusCandidates(tasks, goals, projects, userId, today).slice(0, FOCUS_LIMIT);
+}
+
+/**
+ * 今日焦点加上补充清单：先列自动挑出的前几条，再列用户通过「加入今日焦点」加进来的任务（按加入的先后）。
+ * 补充的任务必须仍然是我负责或参与、还没有完成的（完成或删除后自动不再显示）；已经在前面列出的不重复。
+ * 加进来的那几条 pinned 为 true，界面上给一个「撤销」。
+ */
+export function mergeFocusExtra(candidates: FocusItem[], extraIds: readonly string[] | undefined): FocusItem[] {
+  const merged: FocusItem[] = candidates.slice(0, FOCUS_LIMIT).map(item => ({ ...item, pinned: false }));
+  const shown = new Set(merged.map(item => item.task.id));
+  for (const id of extraIds ?? []) {
+    if (!id || shown.has(id)) continue;
+    const item = candidates.find(candidate => candidate.task.id === id);
+    if (!item) continue;
+    shown.add(id);
+    merged.push({ ...item, pinned: true });
+  }
+  return merged;
 }
 
 /** 在今日焦点里勾选完成：用现有的更新任务，把状态改为已完成 */
@@ -347,4 +370,242 @@ export function deriveInbox(comments: Comment[] | undefined, tasks: Task[] | und
   }
 
   return entries.sort((a, b) => timeOf(b.createdAt) - timeOf(a.createdAt));
+}
+
+// ── 与我相关 ──
+
+/** 别人对我负责的任务做过的更新，只看最近这么多天 */
+export const RELATED_UPDATE_DAYS = 7;
+/** 「与我相关」一开始显示几条 */
+export const RELATED_SHOW_LIMIT = 6;
+
+export type RelatedKind = 'comment' | 'task-update' | 'recognition';
+
+export interface RelatedItem {
+  /** 唯一的标识：来源类型加来源记录的 id */
+  id: string;
+  kind: RelatedKind;
+  /** 发生的时间（ISO 字符串）；没有记录时间时为空字符串 */
+  at: string;
+  /** 做这件事的成员 id；通知里没有记下对方 id 时为空字符串 */
+  whoId: string;
+  /** 谁做的 */
+  who: string;
+  /** 是不是当前用户自己做的（自己送出去的认可） */
+  mine: boolean;
+  /** 做了什么，例如「发表了评论」「添加了跟进记录」 */
+  what: string;
+  /** 针对哪类事项；认可没有关联的事项时为 null */
+  itemType: 'goal' | 'project' | 'task' | null;
+  itemId: string | null;
+  /** 事项的名称；找不到事项时为空字符串 */
+  itemTitle: string;
+  /** 补充内容：评论原文、认可的说明等 */
+  detail: string;
+}
+
+export interface RelatedData {
+  comments?: Comment[] | null;
+  tasks?: Task[] | null;
+  goals?: Goal[] | null;
+  projects?: Project[] | null;
+  members?: Member[] | null;
+  notifications?: Notification[] | null;
+  activities?: Activity[] | null;
+}
+
+function rowsOf<T>(value: T[] | null | undefined): T[] {
+  return Array.isArray(value) ? value.filter((x): x is T => x != null) : [];
+}
+
+function textOf(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
+}
+
+/** 时间字符串对应的时间戳。只有日期（YYYY-MM-DD）的值按本地日历日的零点算，不会被时区挪到前一天 */
+function timeOfLocal(value: unknown): number {
+  const plain = /^(\d{4})-(\d{1,2})-(\d{1,2})$/.exec(textOf(value));
+  if (!plain) return timeOf(value);
+  const t = new Date(Number(plain[1]), Number(plain[2]) - 1, Number(plain[3])).getTime();
+  return Number.isFinite(t) ? t : 0;
+}
+
+/** 认可通知的内容格式见 interactions.ts 的 recognitionMessage */
+const RECOGNITION_MESSAGE = /^认可 · (.+?)：(.+?) —— ([^：（]+)(?:（关于(.+?)）)?(?:：([\s\S]*))?$/;
+
+/** 从认可通知的内容里取出各类文字；内容不是这个格式时返回 null */
+function parseRecognition(message: string): { type: string; recipientName: string; senderName: string; contextTitle: string; note: string } | null {
+  const match = RECOGNITION_MESSAGE.exec(message);
+  if (!match) return null;
+  return {
+    type: match[1].trim(),
+    recipientName: match[2].trim(),
+    senderName: match[3].trim(),
+    contextTitle: (match[4] ?? '').trim(),
+    note: (match[5] ?? '').trim(),
+  };
+}
+
+/** 操作日志里「做了什么」。日志自带的说明（details）与它相同时不再重复显示 */
+function activityText(activity: Pick<Activity, 'action' | 'details'>): { what: string; detail: string } {
+  const details = textOf(activity.details);
+  if (activity.action === '创建') return { what: '创建了任务并交给你负责', detail: details === '创建' ? '' : details };
+  if (activity.action === 'done' || details.includes('已完成')) return { what: '把任务标记为已完成', detail: '' };
+  return { what: '更新了任务', detail: details };
+}
+
+/**
+ * 「与我相关」：三类内容合在一起，新的在前。每一条都写明谁、做了什么、针对哪条事项、什么时候。
+ *
+ * ① 别人在我的任务或目标（我负责或参与的）下发表的评论。我自己发的评论不算。
+ * ② 别人对我负责的任务做过的、最近 7 天的更新。系统只记录得下这几类，所以只列这几类：
+ *    - 操作日志里有名有姓的记录（例如别人创建了任务并交给你负责、把任务标记为已完成）；
+ *    - 别人添加的跟进记录、别人上传的附件；
+ *    - 我发起的求助被别人认领（时间取这条任务最近一次更新的时间）。
+ *    别人只改了任务的状态、截止日期这类字段时，系统不记录是谁改的，这类更新识别不出来，不会列在这里。
+ *    「sync_overwrite」日志记的是本机的当前用户而不是真正修改的人，不采用。
+ * ③ 我收到的和自己送出的认可（存在通知里，见 interactions.ts）。
+ *
+ * 已经删除的任务、目标下的内容不列。时间无法识别、或者晚于当前时间的记录不参与第 ② 类的时间判断。
+ */
+export function buildRelatedStream(data: RelatedData | null | undefined, userId: string, now: Date = new Date()): RelatedItem[] {
+  if (!userId) return [];
+  const source: RelatedData = data ?? {};
+  const members = rowsOf(source.members);
+  const nameOf = (id: unknown) => (typeof id === 'string' && id ? textOf(members.find(member => member.id === id)?.name) : '') || '团队成员';
+  const until = now.getTime();
+  const since = until - RELATED_UPDATE_DAYS * DAY_MS;
+  const inWindow = (ms: number) => ms > 0 && ms >= since && ms <= until;
+  // 我负责或参与的（任务、目标都按负责人和参与人判断）
+  const involvesMe = (item: { leaderId?: string | null; supporterIds?: string[] | null }) =>
+    item.leaderId === userId || rowsOf(item.supporterIds).includes(userId);
+
+  const tasks = rowsOf(source.tasks).filter(task => task.id);
+  const goals = rowsOf(source.goals).filter(goal => goal.id);
+  const projects = rowsOf(source.projects).filter(project => project.id);
+  const taskById = new Map(tasks.map(task => [task.id, task]));
+  const goalById = new Map(goals.map(goal => [goal.id, goal]));
+  const items: RelatedItem[] = [];
+
+  // ① 评论
+  for (const comment of rowsOf(source.comments)) {
+    if (!comment.id || comment.memberId === userId) continue;
+    if (comment.itemType !== 'task' && comment.itemType !== 'goal') continue;
+    const item = comment.itemType === 'task' ? taskById.get(comment.itemId) : goalById.get(comment.itemId);
+    if (!item || item.deletedAt || !involvesMe(item)) continue;
+    items.push({
+      id: `comment:${comment.id}`,
+      kind: 'comment',
+      at: comment.createdAt ?? '',
+      whoId: comment.memberId ?? '',
+      who: textOf(comment.memberName) || nameOf(comment.memberId),
+      mine: false,
+      what: '发表了评论',
+      itemType: comment.itemType,
+      itemId: item.id,
+      itemTitle: textOf(item.title),
+      detail: comment.content ?? '',
+    });
+  }
+
+  // ② 别人对我负责的任务做过的更新
+  const activities = rowsOf(source.activities);
+  for (const task of tasks) {
+    if (task.deletedAt || task.leaderId !== userId) continue;
+    const base = { kind: 'task-update' as const, itemType: 'task' as const, itemId: task.id, itemTitle: textOf(task.title), mine: false };
+
+    activities.forEach((activity, index) => {
+      if (!activity || activity.targetId !== task.id || !activity.memberId || activity.memberId === userId) return;
+      // 操作日志里的类型可能是英文（同步回来的），也可能是中文（本机写入时用的）
+      const targetType = String(activity.targetType ?? '');
+      if (targetType !== 'task' && targetType !== '任务') return;
+      if (activity.action === 'sync_overwrite') return;
+      if (!inWindow(timeOf(activity.createdAt))) return;
+      const { what, detail } = activityText(activity);
+      items.push({ ...base, id: `activity:${activity.id || index}`, at: activity.createdAt ?? '', whoId: activity.memberId, who: nameOf(activity.memberId), what, detail });
+    });
+
+    for (const record of rowsOf(task.trackingRecords)) {
+      if (!record.id || !record.recordedBy || record.recordedBy === userId) continue;
+      if (!inWindow(timeOf(record.createdAt) || timeOfLocal(record.date))) continue;
+      items.push({
+        ...base,
+        id: `tracking:${record.id}`,
+        at: record.createdAt ?? '',
+        whoId: record.recordedBy,
+        who: nameOf(record.recordedBy),
+        what: '添加了跟进记录',
+        detail: [textOf(record.content), textOf(record.result)].filter(Boolean).join(' · '),
+      });
+    }
+
+    for (const file of rowsOf(task.attachments)) {
+      if (!file.id || !file.uploadedBy || file.uploadedBy === userId) continue;
+      if (!inWindow(timeOf(file.uploadedAt))) continue;
+      items.push({
+        ...base,
+        id: `attachment:${file.id}`,
+        at: file.uploadedAt ?? '',
+        whoId: file.uploadedBy,
+        who: nameOf(file.uploadedBy),
+        what: '上传了附件',
+        detail: textOf(file.name),
+      });
+    }
+
+    if (isHelpRequest(task) && isClaimedHelpRequest(task)) {
+      const claimers = rowsOf(task.supporterIds).filter(id => id && id !== userId);
+      if (claimers.length > 0 && inWindow(timeOf(task.updatedAt))) {
+        items.push({
+          ...base,
+          id: `claim:${task.id}`,
+          at: task.updatedAt ?? '',
+          whoId: claimers[0],
+          who: claimers.map(nameOf).join('、'),
+          what: '认领了你发起的求助',
+          detail: '',
+        });
+      }
+    }
+  }
+
+  // ③ 认可：一份认可在通知里有两条，发给对方的那条是「收到的」，留给送出的人的那条是「送出的」
+  for (const notification of rowsOf(source.notifications)) {
+    if (!notification.id) continue;
+    const role = recognitionRole(notification);
+    if (!role || notification.memberId !== userId) continue;
+    const received = role === 'received';
+    const parts = parseRecognition(notification.message ?? '');
+    // 认可所关于的项目或目标：先看通知指向的事项，再按内容里写的事项名称找
+    let context: { type: 'goal' | 'project'; id: string; title: string } | null = null;
+    const relatedId = notification.relatedId ?? '';
+    const relatedType = notification.relatedType;
+    if (relatedId && (relatedType === 'goal' || relatedType === 'project')) {
+      const item = relatedType === 'goal' ? goalById.get(relatedId) : projects.find(project => project.id === relatedId);
+      if (item && !item.deletedAt) context = { type: relatedType, id: item.id, title: textOf(item.title) };
+    }
+    if (!context && parts?.contextTitle) {
+      const goal = goals.find(row => !row.deletedAt && textOf(row.title) === parts.contextTitle);
+      const project = goal ? undefined : projects.find(row => !row.deletedAt && textOf(row.title) === parts.contextTitle);
+      if (goal) context = { type: 'goal', id: goal.id, title: textOf(goal.title) };
+      else if (project) context = { type: 'project', id: project.id, title: textOf(project.title) };
+    }
+    items.push({
+      id: `recognition:${notification.id}`,
+      kind: 'recognition',
+      at: notification.createdAt ?? '',
+      // 通知里没有记下对方的 id
+      whoId: received ? '' : userId,
+      who: received ? (parts?.senderName || '团队成员') : nameOf(userId),
+      mine: !received,
+      what: received ? '送给你一份认可' : `认可了 ${parts?.recipientName || '团队成员'}`,
+      itemType: context?.type ?? null,
+      itemId: context?.id ?? null,
+      itemTitle: context?.title ?? '',
+      detail: [parts?.type, parts?.note].filter(Boolean).join('：'),
+    });
+  }
+
+  // 新的排在前面；时间相同或缺失的保持原来的先后
+  return items.sort((a, b) => timeOf(b.at) - timeOf(a.at));
 }

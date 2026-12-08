@@ -1,10 +1,16 @@
-import { describe, it, expect } from 'vitest';
-import type { Comment, Goal, Member, Project, Task } from '@/types';
-import { HELP_CLAIMED_PREFIX, HELP_PREFIX } from './interactions';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { createElement } from 'react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { Activity, Comment, Goal, Member, Notification, Project, Task, TrackingRecord } from '@/types';
+import { HELP_CLAIMED_PREFIX, HELP_PREFIX, buildRecognitionNotifications } from './interactions';
+import { addDays, addHabit, habitCheckedOn, isoToday, listHabits, toggleHabitToday } from './personalSpace';
+import TodayBoard from '@/components/dashboard/today/TodayBoard';
+import HabitStrip from '@/components/dashboard/today/HabitStrip';
+import RelatedStream from '@/components/dashboard/today/RelatedStream';
 import {
-  CAPTURE_TITLE_MAX, FOCUS_LIMIT, MENTION_WINDOW_DAYS, OVERLOAD_HINT,
-  buildCapturePayload, capturePriority, captureSource, commentMentionsMe, completeTaskAction,
-  deriveInbox, dueState, focusCandidates, isPendingHome, pickFocus, purposeText, recentCaptures, suggestHome,
+  CAPTURE_TITLE_MAX, FOCUS_LIMIT, MENTION_WINDOW_DAYS, OVERLOAD_HINT, RELATED_SHOW_LIMIT, RELATED_UPDATE_DAYS,
+  buildCapturePayload, buildRelatedStream, capturePriority, captureSource, commentMentionsMe, completeTaskAction,
+  deriveInbox, dueState, focusCandidates, isPendingHome, mergeFocusExtra, pickFocus, purposeText, recentCaptures, suggestHome,
 } from './todayBoard';
 
 // ── 测试数据 ──
@@ -329,5 +335,424 @@ describe('需要我回应', () => {
     expect(inbox.map(entry => entry.id)).toEqual(['newer', 'middle', 'older']);
     expect(deriveInbox([comment()], [helpRequest()], MEMBERS, '', NOW)).toEqual([]);
     expect(deriveInbox(undefined, undefined, undefined, 'u1', NOW)).toEqual([]);
+  });
+});
+
+describe('今日焦点的补充清单', () => {
+  const five = ['a', 'b', 'c', 'd', 'e'].map((id, index) => task({ id, createdAt: `2026-12-0${index + 1}T01:00:00.000Z` }));
+
+  it('加进来的任务排在自动挑出的几条后面，按加入的先后排列，并标明是加进来的', () => {
+    const candidates = focusCandidates(five, [], [], 'u1', TODAY);
+    const merged = mergeFocusExtra(candidates, ['e', 'd']);
+    expect(merged.map(item => item.task.id)).toEqual(['a', 'b', 'c', 'e', 'd']);
+    expect(merged.map(item => item.pinned)).toEqual([false, false, false, true, true]);
+    // 加进来的任务带上和自动挑选时一样的截止情况与「为了」
+    expect(merged[3]).toMatchObject({ due: 'later', purpose: '', pinned: true });
+  });
+
+  it('清单是空的时候，只有自动挑出的几条', () => {
+    const candidates = focusCandidates(five, [], [], 'u1', TODAY);
+    expect(mergeFocusExtra(candidates, []).map(item => item.task.id)).toEqual(['a', 'b', 'c']);
+    expect(mergeFocusExtra(candidates, undefined)).toEqual(candidates.slice(0, FOCUS_LIMIT).map(item => ({ ...item, pinned: false })));
+    expect(mergeFocusExtra([], ['a'])).toEqual([]);
+  });
+
+  it('已经在焦点里的、已经完成或删除的、找不到的任务不会被重复加进来', () => {
+    const tasks = [
+      task({ id: 'a' }),
+      task({ id: 'b' }),
+      task({ id: 'done', status: 'done' }),
+      task({ id: 'cancelled', status: 'cancelled' }),
+      task({ id: 'deleted', deletedAt: '2026-12-05T00:00:00.000Z' }),
+    ];
+    const candidates = focusCandidates(tasks, [], [], 'u1', TODAY);
+    expect(mergeFocusExtra(candidates, ['a', 'done', 'cancelled', 'deleted', 'nope', '', 'b']).map(item => item.task.id)).toEqual(['a', 'b']);
+    // 不再是我负责或参与的，也不再显示
+    expect(focusCandidates([{ ...task({ id: 'gone' }), leaderId: 'u2', supporterIds: [] }], [], [], 'u1', TODAY)).toEqual([]);
+  });
+});
+
+describe('与我相关', () => {
+  /** 固定的「现在」：2026-12-09（周三）上午 10 点，按本地时间构造，不受运行环境的时区影响 */
+  const NOW = new Date(2026, 11, 9, 10, 0, 0);
+  const at = (day: number, hour: number) => new Date(2026, 11, day, hour, 0, 0).toISOString();
+
+  const tracking = (overrides: Partial<TrackingRecord> = {}): TrackingRecord => ({
+    id: 'r1', date: TODAY, content: '已核对一半', result: '', recordedBy: 'u2', createdAt: at(8, 15), ...overrides,
+  });
+
+  const activity = (overrides: Partial<Activity> = {}): Activity => ({
+    id: 'a1', memberId: 'u2', action: '创建', targetType: 'task', targetId: 't9', targetTitle: '新任务', details: '', createdAt: at(9, 8), ...overrides,
+  });
+
+  /** 用 interactions.ts 里的真实格式生成一条认可通知。role = received 是别人送给我的，sent 是我送给别人的 */
+  const recognition = (role: 'received' | 'sent', createdAt: string, context?: { type: 'project' | 'goal'; id: string; title: string }): Notification => {
+    const pair = buildRecognitionNotifications({
+      recipientId: role === 'received' ? 'u1' : 'u3',
+      recipientName: role === 'received' ? '张三' : '王五',
+      senderId: role === 'received' ? 'u2' : 'u1',
+      senderName: role === 'received' ? '李四' : '张三',
+      type: '帮了大忙',
+      note: '帮我及时改好了报告',
+      context: context ?? null,
+      today: '2026-12-09',
+      createdAt,
+    });
+    // 生成的是「新增通知」用的数据，补上默认的未读状态后就是一条通知
+    return { ...(role === 'received' ? pair[0] : pair[1]), read: false };
+  };
+
+  it('评论、别人对我负责的任务做过的更新、认可合在一起，新的在前；每条写明谁、做了什么、针对哪条事项、什么时候', () => {
+    const tasks = [
+      task({ id: 't1', title: '核对报价单' }),
+      task({ id: 't2', title: '整理检验记录', trackingRecords: [tracking()] }),
+      task({ id: 't9', title: '新任务' }),
+    ];
+    const goals = [goal({ id: 'g1', title: 'Q1 核心目标' })];
+    const projects = [project({ id: 'p1', title: '供应商审核项目' })];
+    const comments = [
+      comment({ id: 'c1', itemId: 't1', itemType: 'task', createdAt: at(9, 8) }),
+      comment({ id: 'c2', itemId: 'g1', itemType: 'goal', memberId: 'u3', memberName: '王五', content: '目标方向想再对一下', createdAt: at(7, 9) }),
+    ];
+    const notifications = [
+      recognition('received', at(8, 16), { type: 'project', id: 'p1', title: '供应商审核项目' }),
+      recognition('sent', at(6, 10)),
+    ];
+    const items = buildRelatedStream({ tasks, goals, projects, comments, notifications, members: MEMBERS, activities: [activity()] }, 'u1', NOW);
+
+    expect(items.map(item => [item.kind, item.id])).toEqual([
+      ['comment', 'comment:c1'],
+      ['task-update', 'activity:a1'],
+      ['recognition', `recognition:${notifications[0].id}`],
+      ['task-update', 'tracking:r1'],
+      ['comment', 'comment:c2'],
+      ['recognition', `recognition:${notifications[1].id}`],
+    ]);
+    expect(items[0]).toEqual({
+      id: 'comment:c1', kind: 'comment', at: at(9, 8), whoId: 'u2', who: '李四', mine: false, what: '发表了评论',
+      itemType: 'task', itemId: 't1', itemTitle: '核对报价单', detail: '@张三 你看一下这份报告',
+    });
+    // 别人创建的任务交给了我负责
+    expect(items[1]).toMatchObject({ who: '李四', what: '创建了任务并交给你负责', itemType: 'task', itemId: 't9', itemTitle: '新任务' });
+    // 别人添加的跟进记录
+    expect(items[3]).toMatchObject({ who: '李四', what: '添加了跟进记录', itemId: 't2', itemTitle: '整理检验记录', detail: '已核对一半' });
+    // 我收到的认可：事项取自通知指向的项目
+    expect(items[2]).toMatchObject({
+      who: '李四', mine: false, what: '送给你一份认可', itemType: 'project', itemId: 'p1', itemTitle: '供应商审核项目', detail: '帮了大忙：帮我及时改好了报告',
+    });
+    // 我送出的认可：谁是「我」，没有关联事项
+    expect(items[5]).toMatchObject({ who: '张三', mine: true, what: '认可了 王五', itemType: null, itemId: null, itemTitle: '' });
+    expect(items.every(item => item.at)).toBe(true);
+  });
+
+  it('评论：只列别人在我的任务或目标下发表的；我自己发的、别人事项下的、已删除事项下的、项目下的都不算', () => {
+    const tasks = [task({ id: 'mine', title: '我负责的' }), task({ id: 'support', title: '我参与的', leaderId: 'u2', supporterIds: ['u1'] }), task({ id: 'others', title: '别人的', leaderId: 'u2' }), task({ id: 'gone', title: '已删除的', deletedAt: '2026-12-01T00:00:00.000Z' })];
+    const goals = [goal({ id: 'g-others', title: '别人的目标', leaderId: 'u2' })];
+    const comments = [
+      comment({ id: 'ok-mine', itemId: 'mine' }),
+      comment({ id: 'ok-support', itemId: 'support' }),
+      comment({ id: 'own', itemId: 'mine', memberId: 'u1', memberName: '张三' }),
+      comment({ id: 'others-item', itemId: 'others' }),
+      comment({ id: 'others-goal', itemId: 'g-others', itemType: 'goal' }),
+      comment({ id: 'deleted-item', itemId: 'gone' }),
+      comment({ id: 'project-item', itemId: 'p1', itemType: 'project' }),
+    ];
+    const items = buildRelatedStream({ tasks, goals, projects: [project()], comments, members: MEMBERS }, 'u1', NOW);
+    expect(items.map(item => item.id)).toEqual(['comment:ok-mine', 'comment:ok-support']);
+    // 评论里没有写姓名时，用成员列表里的名字
+    expect(buildRelatedStream({ tasks, comments: [comment({ id: 'c', itemId: 'mine', memberName: '' })], members: MEMBERS }, 'u1', NOW)[0].who).toBe('李四');
+  });
+
+  it('任务更新：只列最近 7 天内、有记录可查的更新——别人添加的跟进记录、上传的附件、操作日志、认领我发起的求助', () => {
+    const tasks = [
+      task({
+        id: 't1',
+        title: '核对报价单',
+        trackingRecords: [tracking({ id: 'in', recordedBy: 'u3', createdAt: at(2, 11) })],
+        attachments: [{ id: 'f1', name: '检验记录.pdf', type: 'application/pdf', size: 1, url: '', uploadedBy: 'u3', uploadedAt: at(9, 7) }],
+      }),
+      task({ id: 'h1', title: `${HELP_CLAIMED_PREFIX}帮我核对报价单`, leaderId: 'u1', supporterIds: ['u2', 'u3'], updatedAt: at(8, 20) }),
+    ];
+    const items = buildRelatedStream({ tasks, comments: [], notifications: [], members: MEMBERS, activities: [activity({ targetId: 't1', action: 'done', details: '标记任务为已完成' })] }, 'u1', NOW);
+    expect(items.map(item => [item.what, item.who, item.itemId, item.detail])).toEqual([
+      ['把任务标记为已完成', '李四', 't1', ''],
+      ['上传了附件', '王五', 't1', '检验记录.pdf'],
+      ['认领了你发起的求助', '李四、王五', 'h1', ''],
+      ['添加了跟进记录', '王五', 't1', '已核对一半'],
+    ]);
+  });
+
+  it('任务更新：我自己做的、超过 7 天的、别人负责的任务上的、以及不能确认是谁改的记录，都不算', () => {
+    expect(RELATED_UPDATE_DAYS).toBe(7);
+    const tasks = [
+      task({
+        id: 't1',
+        trackingRecords: [tracking({ id: 'mine', recordedBy: 'u1' }), tracking({ id: 'old', recordedBy: 'u2', createdAt: at(2, 9) })],
+        attachments: [{ id: 'f-old', name: '旧文件', type: '', size: 1, url: '', uploadedBy: 'u2', uploadedAt: at(1, 12) }],
+      }),
+      task({ id: 't2', title: '别人负责的', leaderId: 'u2', trackingRecords: [tracking({ id: 'others', recordedBy: 'u3' })] }),
+    ];
+    // 跟进记录只有日期、没有记录时间时，按那一天算
+    const onlyDate = task({ id: 't3', trackingRecords: [tracking({ id: 'date-only', createdAt: '', date: '2026-12-08' })] });
+    const activities = [
+      activity({ id: 'mine', memberId: 'u1' }),
+      activity({ id: 'old', createdAt: at(2, 9) }),
+      activity({ id: 'overwrite', action: 'sync_overwrite', details: '数据已被其他设备更新' }),
+      activity({ id: 'goal-type', targetType: 'goal' }),
+      activity({ id: 'cn-type', targetId: 't1', action: '更新', targetType: '任务' as unknown as Activity['targetType'], details: '修改了截止日期' }),
+    ];
+    const items = buildRelatedStream({ tasks: [...tasks, onlyDate], members: MEMBERS, activities }, 'u1', NOW);
+    // 只剩下：操作日志里用中文写「任务」的那一条，和只有日期的跟进记录
+    expect(items.map(item => item.id)).toEqual(['activity:cn-type', 'tracking:date-only']);
+    expect(items[0]).toMatchObject({ what: '更新了任务', detail: '修改了截止日期', itemId: 't1' });
+  });
+
+  it('任务更新：时间无法识别、或者晚于当前时间的记录不算', () => {
+    const tasks = [task({ id: 't1', trackingRecords: [tracking({ id: 'bad', createdAt: '不是时间', date: '' }), tracking({ id: 'future', createdAt: at(20, 9) })] })];
+    expect(buildRelatedStream({ tasks, members: MEMBERS }, 'u1', NOW)).toEqual([]);
+  });
+
+  it('认可：只列我收到和我送出的；别人之间的认可、普通通知都不算', () => {
+    const betweenOthers = buildRecognitionNotifications({ recipientId: 'u2', recipientName: '李四', senderId: 'u3', senderName: '王五', type: '谢谢', today: '2026-12-09', createdAt: at(8, 9) })
+      .map(notification => ({ ...notification, read: false }));
+    const notifications: Notification[] = [
+      recognition('received', at(8, 16)),
+      recognition('sent', at(8, 10)),
+      ...betweenOthers,
+      { id: 'n1', type: 'mentioned', title: '有人@了你', message: '李四 在「核对报价单」中提及了你', relatedId: 't1', relatedType: 'task', memberId: 'u1', read: false, createdAt: at(9, 9) },
+    ];
+    const items = buildRelatedStream({ notifications, members: MEMBERS }, 'u1', NOW);
+    expect(items.map(item => item.what)).toEqual(['送给你一份认可', '认可了 王五']);
+    // 认可内容不是约定格式时，仍然列出来，只是取不出各类文字
+    const odd: Notification[] = [{ ...notifications[0], id: 'nrcv_odd', message: '认可 · 谢谢：张三' }];
+    expect(buildRelatedStream({ notifications: odd, members: MEMBERS }, 'u1', NOW)[0]).toMatchObject({ who: '团队成员', what: '送给你一份认可', detail: '' });
+  });
+
+  it('认可所关于的事项：通知没有指向事项时，按内容里写的事项名称去找目标或项目', () => {
+    const withGoal = recognition('received', at(8, 16), { type: 'goal', id: 'g1', title: 'Q1 核心目标' });
+    const byTitle: Notification = { ...withGoal, id: 'nrcv_by_title', relatedId: '', relatedType: 'task' };
+    const goals = [goal({ id: 'g1', title: 'Q1 核心目标' })];
+    // 通知指向了这个目标
+    expect(buildRelatedStream({ notifications: [withGoal], goals, members: MEMBERS }, 'u1', NOW)[0]).toMatchObject({ itemType: 'goal', itemId: 'g1', itemTitle: 'Q1 核心目标' });
+    // 通知没有指向事项（或者指向的事项不在数据里）时，按内容里写的事项名称去找
+    expect(buildRelatedStream({ notifications: [withGoal], members: MEMBERS }, 'u1', NOW)[0]).toMatchObject({ itemType: null, itemTitle: '' });
+    expect(buildRelatedStream({ notifications: [byTitle], goals, members: MEMBERS }, 'u1', NOW)[0]).toMatchObject({ itemType: 'goal', itemId: 'g1', itemTitle: 'Q1 核心目标' });
+    // 按名称找不到也没关系
+    expect(buildRelatedStream({ notifications: [byTitle], members: MEMBERS }, 'u1', NOW)[0]).toMatchObject({ itemType: null, itemTitle: '' });
+    // 指向的事项已经删除时，当作没有关联事项
+    expect(buildRelatedStream({ notifications: [withGoal], goals: [goal({ id: 'g1', deletedAt: '2026-12-01T00:00:00.000Z' })], members: MEMBERS }, 'u1', NOW)[0]).toMatchObject({ itemType: null, itemTitle: '' });
+  });
+
+  it('没有登录用户、或者什么都没有时为空；界面一开始显示的条数是 6', () => {
+    expect(RELATED_SHOW_LIMIT).toBe(6);
+    expect(buildRelatedStream({}, 'u1', NOW)).toEqual([]);
+    expect(buildRelatedStream({ comments: [comment()], notifications: [recognition('received', at(8, 16))] }, '', NOW)).toEqual([]);
+    expect(buildRelatedStream(undefined, 'u1', NOW)).toEqual([]);
+  });
+});
+
+// ── 界面：今日看板、习惯打卡、与我相关 ──
+
+const mocks = vi.hoisted(() => ({
+  state: {} as Record<string, unknown>,
+  dispatch: vi.fn(),
+  layout: 'current' as 'current' | 'optimized',
+}));
+
+vi.mock('@/store/useStore', () => ({
+  useStore: () => ({ state: mocks.state, dispatch: mocks.dispatch }),
+}));
+
+// 新增的界面只在优化布局下渲染：测试里可以切换两种布局
+vi.mock('@/lib/navLayout', () => ({
+  useNavLayout: () => [mocks.layout, () => {}],
+}));
+
+function setStore(partial: Record<string, unknown> = {}) {
+  mocks.state = {
+    currentUser: ME, viewingMemberId: null, currentTeamId: null, teamMembers: [],
+    members: MEMBERS, goals: [goal()], projects: [project()], tasks: [], comments: [], notifications: [], activities: [],
+    ...partial,
+  };
+}
+
+const renderBoard = () => render(createElement(TodayBoard, { onPageChange: () => {} }));
+
+describe('今日看板（界面）', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    mocks.dispatch.mockReset();
+    mocks.layout = 'optimized';
+    setStore();
+  });
+
+  it('现有布局下不渲染任何内容，优化布局下才渲染', () => {
+    mocks.layout = 'current';
+    renderBoard();
+    expect(screen.queryByTestId('today-board')).toBeNull();
+    cleanup();
+
+    mocks.layout = 'optimized';
+    renderBoard();
+    expect(screen.getByTestId('today-board')).toBeTruthy();
+  });
+
+  it('没有登录用户，或者管理员切到查看别的成员时，不显示', () => {
+    setStore({ currentUser: null });
+    renderBoard();
+    expect(screen.queryByTestId('today-board')).toBeNull();
+    cleanup();
+
+    setStore({ viewingMemberId: 'u2' });
+    renderBoard();
+    expect(screen.queryByTestId('today-board')).toBeNull();
+  });
+
+  it('伙伴建议紧跟在今日焦点后面；底部是习惯打卡；「与我相关」和习惯打卡也在看板里', () => {
+    setStore({ tasks: [task({ id: 't1', title: '核对报价单' })], comments: [comment({ id: 'c1', createdAt: '2026-12-08T01:00:00.000Z' })] });
+    renderBoard();
+    const grid = screen.getByTestId('today-board').querySelector(':scope > div');
+    if (!grid) throw new Error('没有找到看板的网格');
+    expect(Array.from(grid.children).map(child => child.getAttribute('data-testid'))).toEqual([
+      'today-focus', 'today-inbox', 'today-suggestions', 'today-related', 'today-capture', 'today-recognition',
+    ]);
+    expect(screen.getByTestId('habit-strip').textContent).toContain('仅本人可见');
+    // 与我相关里能看到别人的那条评论
+    expect(screen.getAllByTestId('related-item')[0].textContent).toContain('李四 发表了评论');
+  });
+
+  it('在伙伴建议里点「加入今日焦点」：任务出现在今日焦点里并标注「你加进来的」，点「撤销」移出', () => {
+    const fillers = ['f1', 'f2', 'f3'].map(id => task({ id, title: `占位 ${id}`, dueDate: '2026-12-01', priority: 'urgent', goalId: 'g1', createdAt: '2026-11-01T01:00:00.000Z' }));
+    setStore({ tasks: [...fillers, task({ id: 'overdue', title: '整理新供应商 8D 回复', dueDate: '2026-12-01', priority: 'low', goalId: 'g1' })] });
+    renderBoard();
+    expect(screen.getAllByTestId('focus-item')).toHaveLength(3);
+
+    const focusCard = screen.getAllByTestId('suggestion-card').find(element => element.getAttribute('data-kind') === 'focus');
+    if (!focusCard) throw new Error('没有找到「加入今日焦点」的建议');
+    fireEvent.click(within(focusCard).getByTestId('suggestion-action'));
+
+    const items = screen.getAllByTestId('focus-item');
+    expect(items).toHaveLength(4);
+    expect(items[3].textContent).toContain('整理新供应商 8D 回复');
+    expect(items[3].textContent).toContain('你加进来的');
+    expect(items[3].getAttribute('data-pinned')).toBe('true');
+    expect(localStorage.getItem('tbh-focus-extra-u1')).toBe(JSON.stringify(['overdue']));
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+
+    fireEvent.click(within(items[3]).getByTestId('focus-extra-undo'));
+    expect(screen.getAllByTestId('focus-item')).toHaveLength(3);
+    expect(localStorage.getItem('tbh-focus-extra-u1')).toBe('[]');
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('候选超过 3 条时提示还有几件排在后面', () => {
+    const five = ['a', 'b', 'c', 'd', 'e'].map((id, index) => task({ id, goalId: 'g1', createdAt: `2026-12-0${index + 1}T01:00:00.000Z` }));
+    setStore({ tasks: five });
+    renderBoard();
+    expect(screen.getByTestId('focus-overload').textContent).toContain('今天还有 2 件排在后面');
+    expect(screen.getAllByTestId('focus-item')).toHaveLength(3);
+  });
+});
+
+describe('习惯打卡（界面）', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    mocks.layout = 'optimized';
+    setStore();
+  });
+
+  it('显示每个习惯的名称、目标和最近 7 天的打卡圆点、连续天数，并标注「仅本人可见」', () => {
+    const [habit] = addHabit('u1', { name: '阅读', target: '每天 20 分钟' });
+    // 昨天打过卡：今天还没打，连续 1 天
+    toggleHabitToday('u1', habit.id, addDays(isoToday(), -1));
+    render(createElement(HabitStrip));
+
+    const item = screen.getByTestId('habit-item');
+    expect(item.textContent).toContain('阅读');
+    expect(item.textContent).toContain('每天 20 分钟');
+    expect(item.textContent).toContain('连续 1 天');
+    expect(screen.getByTestId('habit-strip').textContent).toContain('仅本人可见');
+    // 最近 7 天共 7 个圆点，其中只有今天是可以点的按钮
+    const dots = item.querySelectorAll('[role="group"] > div');
+    expect(dots).toHaveLength(7);
+    expect(item.querySelectorAll('button')).toHaveLength(1);
+    // 将来的一天是灰掉的（没有打卡、也还不能点）
+    const future = Array.from(dots).filter(dot => dot.querySelector('[role="img"]')?.getAttribute('aria-label')?.endsWith('还没到'));
+    expect(future.length).toBeGreaterThan(0);
+  });
+
+  it('今天的圆点：点一下打卡，再点一下取消；打卡记录只写进本机的个人空间', () => {
+    addHabit('u1', { name: '跑步', target: '' });
+    render(createElement(HabitStrip));
+    const today = screen.getByTestId('habit-check-today');
+    expect(today.getAttribute('aria-pressed')).toBe('false');
+
+    fireEvent.click(today);
+    expect(today.getAttribute('aria-pressed')).toBe('true');
+    expect(habitCheckedOn(listHabits('u1')[0], isoToday())).toBe(true);
+    expect(screen.getByTestId('habit-streak').textContent).toContain('连续 1 天');
+
+    fireEvent.click(today);
+    expect(today.getAttribute('aria-pressed')).toBe('false');
+    expect(habitCheckedOn(listHabits('u1')[0], isoToday())).toBe(false);
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+  });
+
+  it('还没有习惯时提示到哪里添加；现有布局下、没有登录用户、或者查看别的成员时不显示', () => {
+    render(createElement(HabitStrip));
+    expect(screen.getByTestId('habit-empty').textContent).toContain('目标');
+    cleanup();
+
+    mocks.layout = 'current';
+    render(createElement(HabitStrip));
+    expect(screen.queryByTestId('habit-strip')).toBeNull();
+    cleanup();
+
+    mocks.layout = 'optimized';
+    setStore({ currentUser: null });
+    render(createElement(HabitStrip));
+    expect(screen.queryByTestId('habit-strip')).toBeNull();
+    cleanup();
+
+    setStore({ viewingMemberId: 'u2' });
+    render(createElement(HabitStrip));
+    expect(screen.queryByTestId('habit-strip')).toBeNull();
+  });
+});
+
+describe('与我相关（界面）', () => {
+  beforeEach(() => {
+    mocks.layout = 'optimized';
+  });
+
+  it('按时间倒序显示，每条写明谁、做了什么、针对哪条事项、什么时候；默认 6 条，可以展开', () => {
+    const comments = Array.from({ length: 8 }, (_, index) =>
+      comment({ id: `c${index}`, itemId: 't1', content: `第 ${index + 1} 条评论`, createdAt: new Date(2026, 11, 9, 8, index).toISOString() }));
+    setStore({ tasks: [task({ id: 't1', title: '核对报价单' })], comments });
+    render(createElement(RelatedStream));
+
+    let items = screen.getAllByTestId('related-item');
+    expect(items).toHaveLength(6);
+    expect(items[0].textContent).toContain('李四 发表了评论');
+    expect(items[0].textContent).toContain('任务「核对报价单」');
+    expect(items[0].textContent).toContain('第 8 条评论');
+    // 时间的写法只到日期（这一天不是今天）
+    expect(items[0].textContent).toContain('12月9日');
+
+    fireEvent.click(screen.getByTestId('related-toggle'));
+    items = screen.getAllByTestId('related-item');
+    expect(items).toHaveLength(8);
+    expect(items[7].textContent).toContain('第 1 条评论');
+  });
+
+  it('没有内容时提示最近没有新动态；现有布局下不渲染', () => {
+    setStore();
+    render(createElement(RelatedStream));
+    expect(screen.getByTestId('related-empty').textContent).toContain('最近没有与你相关的新动态');
+    cleanup();
+
+    mocks.layout = 'current';
+    render(createElement(RelatedStream));
+    expect(screen.queryByTestId('today-related')).toBeNull();
   });
 });

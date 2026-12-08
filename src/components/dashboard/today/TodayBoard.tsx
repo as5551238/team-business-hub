@@ -1,23 +1,30 @@
 /**
  * 今日看板（只挂在优化布局的「我的今日」最上方）
  *
- * 四块：今日焦点 / 需要我回应 / 收进任何东西 / 收到的认可。
+ * 六块：今日焦点 / 需要我回应 / 伙伴建议 / 与我相关 / 收进任何东西 / 收到的认可，底部一条是习惯打卡。
  * 该挑哪几条、收进来的东西归到哪里、哪些事需要我回应，都由 src/lib/todayBoard.ts 计算；
  * 认可的识别在 src/lib/interactions.ts。这里只负责展示，以及调用 store 里已有的 action
  * （ADD_TASK 新增任务、UPDATE_TASK 更新任务）。
+ * - 今日焦点可以由用户通过「伙伴建议」里的「加入今日焦点」补充，补充的清单只存在本机（见 src/lib/suggestions.ts），可以撤销。
+ * - 伙伴建议（SuggestionCards）、与我相关（RelatedStream）、习惯打卡（HabitStrip）是三个独立的组件，都只在这里挂载。
  */
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { AtSign, Award, Heart, Inbox, LifeBuoy, MessageSquareReply, Target } from 'lucide-react';
-import type { Task, TaskPriority } from '@/types';
+import { AtSign, Award, Heart, Inbox, LifeBuoy, MessageSquareReply, Target, Undo2 } from 'lucide-react';
+import type { Member, Task, TaskPriority } from '@/types';
 import { useStore } from '@/store/useStore';
 import { useViewingMember } from '@/store/hooks';
 import { useNavLayout } from '@/lib/navLayout';
+import { TabErrorBoundary } from '@/components/TabErrorBoundary';
 import { claimHelpRequest, dayKey, receivedRecognitions } from '@/lib/interactions';
+import { loadFocusExtra, removeFocusExtra } from '@/lib/suggestions';
 import {
   CAPTURE_SOURCES, FOCUS_LIMIT, OVERLOAD_HINT,
-  buildCapturePayload, captureSource, completeTaskAction, deriveInbox, focusCandidates, homeNames, isPendingHome, recentCaptures,
+  buildCapturePayload, captureSource, completeTaskAction, deriveInbox, focusCandidates, homeNames, isPendingHome, mergeFocusExtra, recentCaptures,
   type CaptureSource, type FocusDue, type InboxEntry,
 } from '@/lib/todayBoard';
+import SuggestionCards from './SuggestionCards';
+import RelatedStream from './RelatedStream';
+import HabitStrip from './HabitStrip';
 
 interface TodayBoardProps {
   onPageChange: (page: string) => void;
@@ -68,37 +75,54 @@ function showDay(value: string): string {
   return Number.isFinite(time) ? new Date(time).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }) : '';
 }
 
-export default function TodayBoard({ onPageChange, onOpenDetail }: TodayBoardProps) {
-  const { state, dispatch } = useStore();
+export default function TodayBoard(props: TodayBoardProps) {
+  const { state } = useStore();
   const { viewingMemberId } = useViewingMember();
   // 双保险：工作台只在优化布局下挂载今日看板，这里再按布局确认一次，现有布局下绝不会渲染
   const [layout] = useNavLayout();
-  const [captureText, setCaptureText] = useState('');
-  const [source, setSource] = useState<CaptureSource>('手动');
-  const [captureNotice, setCaptureNotice] = useState<string | null>(null);
-  const [claimNotice, setClaimNotice] = useState<string | null>(null);
-
   const me = state.currentUser;
-  const userId = me?.id ?? '';
-  // 按本地日期算「今天」，避免北京时间早上 8 点前被算成前一天
-  const today = dayKey();
-
-  const focus = useMemo(() => focusCandidates(state.tasks, state.goals, state.projects, userId, today), [state.tasks, state.goals, state.projects, userId, today]);
-  const captures = useMemo(() => recentCaptures(state.tasks, userId), [state.tasks, userId]);
-  const inbox = useMemo(() => deriveInbox(state.comments, state.tasks, state.members, userId, new Date()), [state.comments, state.tasks, state.members, userId]);
-  const recognitions = useMemo(() => receivedRecognitions(state.notifications, userId), [state.notifications, userId]);
 
   // 今日看板都是个人的内容：没有登录用户时不显示；管理员切到「查看某位成员」时也不显示
   // （否则会把管理员自己的收件与认可混在对方的界面里，与「我的隐私」卡的做法一致）
   if (layout !== 'optimized' || !me) return null;
   if (viewingMemberId && viewingMemberId !== me.id) return null;
 
-  const topFocus = focus.slice(0, FOCUS_LIMIT);
-  // 上面的判断已经确认有登录用户；处理函数里统一用这个 id
-  const myId = me.id;
+  // 以用户 id 作为 key：换了登录用户时整块重建，焦点补充清单、「暂不」过的建议这些个人状态不会带过来
+  return <TodayBoardBody key={me.id} me={me} {...props} />;
+}
+
+function TodayBoardBody({ me, onPageChange, onOpenDetail }: TodayBoardProps & { me: Member }) {
+  const { state, dispatch } = useStore();
+  // 「加入今日焦点」补进来的任务，只存在本机的清单里
+  const [extraIds, setExtraIds] = useState<string[]>(() => loadFocusExtra(me.id));
+  const [captureText, setCaptureText] = useState('');
+  const [source, setSource] = useState<CaptureSource>('手动');
+  const [captureNotice, setCaptureNotice] = useState<string | null>(null);
+  const [claimNotice, setClaimNotice] = useState<string | null>(null);
+
+  const userId = me.id;
+  // 按本地日期算「今天」，避免北京时间早上 8 点前被算成前一天
+  const today = dayKey();
+
+  const candidates = useMemo(() => focusCandidates(state.tasks, state.goals, state.projects, userId, today), [state.tasks, state.goals, state.projects, userId, today]);
+  /** 今日焦点：自动挑出的前几条，加上用户补进来的 */
+  const focus = useMemo(() => mergeFocusExtra(candidates, extraIds), [candidates, extraIds]);
+  /** 自动挑出的候选里，还没有显示在今日焦点里的件数（用来提示还有多少件排在后面） */
+  const waiting = useMemo(() => {
+    const shown = new Set(focus.map(item => item.task.id));
+    return candidates.filter(item => !shown.has(item.task.id)).length;
+  }, [candidates, focus]);
+  const captures = useMemo(() => recentCaptures(state.tasks, userId), [state.tasks, userId]);
+  const inbox = useMemo(() => deriveInbox(state.comments, state.tasks, state.members, userId, new Date()), [state.comments, state.tasks, state.members, userId]);
+  const recognitions = useMemo(() => receivedRecognitions(state.notifications, userId), [state.notifications, userId]);
 
   function completeTask(task: Task) {
     dispatch({ type: 'UPDATE_TASK', payload: completeTaskAction(task.id) });
+  }
+
+  /** 撤销「加入今日焦点」：只改本机的补充清单 */
+  function undoFocus(taskId: string) {
+    setExtraIds(removeFocusExtra(userId, taskId));
   }
 
   function submitCapture(event: FormEvent) {
@@ -106,7 +130,7 @@ export default function TodayBoard({ onPageChange, onOpenDetail }: TodayBoardPro
     const text = captureText.trim();
     if (!text) return;
     const { payload, home } = buildCapturePayload(
-      { text, source, userId: myId, today, teamId: state.currentTeamId || '__default__' },
+      { text, source, userId, today, teamId: state.currentTeamId || '__default__' },
       state.goals, state.projects,
     );
     dispatch({ type: 'ADD_TASK', payload });
@@ -125,7 +149,7 @@ export default function TodayBoard({ onPageChange, onOpenDetail }: TodayBoardPro
   function claim(entry: InboxEntry) {
     const task = entry.taskId ? state.tasks.find(t => t.id === entry.taskId) : undefined;
     if (!task) return;
-    dispatch({ type: 'UPDATE_TASK', payload: claimHelpRequest(task, myId) });
+    dispatch({ type: 'UPDATE_TASK', payload: claimHelpRequest(task, userId) });
     setClaimNotice(`已认领「${entry.content}」，你已加入这条求助的参与人`);
   }
 
@@ -142,19 +166,20 @@ export default function TodayBoard({ onPageChange, onOpenDetail }: TodayBoardPro
         <span className="text-xs font-normal text-muted-foreground">先做要紧的几件事；想到什么先收进来</span>
       </h2>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      {/* 宽屏下两列：左边是我的事（焦点、建议、收进），右边是别人和我之间的事（回应、与我相关、认可）；窄屏下按这里的先后顺序排列 */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
         {/* ── 今日焦点 ── */}
         <div data-testid="today-focus">
-          <BlockTitle icon={<Target size={14} className="text-primary" />} title="今日焦点" count={topFocus.length} hint={`最多 ${FOCUS_LIMIT} 件`} />
-          {topFocus.length === 0 ? (
+          <BlockTitle icon={<Target size={14} className="text-primary" />} title="今日焦点" count={focus.length} hint={`自动挑选最多 ${FOCUS_LIMIT} 件`} />
+          {focus.length === 0 ? (
             <p className="text-xs text-muted-foreground m-0">今天没有等你处理的任务。</p>
           ) : (
             <ul className="space-y-1.5 m-0 p-0 list-none">
-              {topFocus.map(item => {
+              {focus.map(item => {
                 const due = DUE_BADGE[item.due];
                 const priority = PRIORITY_BADGE[item.task.priority] ?? PRIORITY_BADGE.medium;
                 return (
-                  <li key={item.task.id} className="flex items-start gap-2.5 p-2.5 rounded-lg border border-border" data-testid="focus-item">
+                  <li key={item.task.id} className="flex items-start gap-2.5 p-2.5 rounded-lg border border-border" data-testid="focus-item" data-pinned={item.pinned ? 'true' : 'false'}>
                     <input
                       type="checkbox"
                       className="mt-1 h-4 w-4 shrink-0 accent-primary"
@@ -177,15 +202,22 @@ export default function TodayBoard({ onPageChange, onOpenDetail }: TodayBoardPro
                       {due && <span className={`${BADGE} ${due.className}`}>{due.text}</span>}
                       <span className={`${BADGE} border ${priority.className}`}>{priority.text}</span>
                       {isPendingHome(item.task) && <span className={`${BADGE} bg-amber-50 text-amber-700 dark:bg-amber-900/20 dark:text-amber-300`}>待归位</span>}
+                      {item.pinned && <span className={`${BADGE} bg-violet-50 text-violet-700 dark:bg-violet-900/20 dark:text-violet-300`}>你加进来的</span>}
+                      {item.pinned && (
+                        <button type="button" className={BTN} onClick={() => undoFocus(item.task.id)} data-testid="focus-extra-undo" aria-label={`把「${item.task.title}」移出今日焦点`}>
+                          <Undo2 size={12} />
+                          撤销
+                        </button>
+                      )}
                     </div>
                   </li>
                 );
               })}
             </ul>
           )}
-          {focus.length > FOCUS_LIMIT && (
+          {waiting > 0 && (
             <p role="status" className="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-2 mb-0" data-testid="focus-overload">
-              {OVERLOAD_HINT}（今天还有 {focus.length - FOCUS_LIMIT} 件排在后面）
+              {OVERLOAD_HINT}（今天还有 {waiting} 件排在后面）
             </p>
           )}
         </div>
@@ -226,6 +258,22 @@ export default function TodayBoard({ onPageChange, onOpenDetail }: TodayBoardPro
           )}
           {claimNotice && <p role="status" className="text-xs text-green-700 m-0 mt-2">{claimNotice}</p>}
         </div>
+
+        {/* ── 伙伴建议：放在「今日焦点」下方 ── */}
+        <TabErrorBoundary name="伙伴建议">
+          <SuggestionCards
+            userId={userId}
+            today={today}
+            extraFocusIds={extraIds}
+            onExtraFocusChange={setExtraIds}
+            onOpenDetail={onOpenDetail}
+          />
+        </TabErrorBoundary>
+
+        {/* ── 与我相关 ── */}
+        <TabErrorBoundary name="与我相关">
+          <RelatedStream onOpenDetail={onOpenDetail} />
+        </TabErrorBoundary>
 
         {/* ── 收进任何东西 ── */}
         <div data-testid="today-capture">
@@ -292,6 +340,13 @@ export default function TodayBoard({ onPageChange, onOpenDetail }: TodayBoardPro
             </ul>
           )}
         </div>
+      </div>
+
+      {/* ── 习惯打卡（仅本人可见） ── */}
+      <div className="mt-4 pt-4 border-t border-border">
+        <TabErrorBoundary name="习惯打卡">
+          <HabitStrip />
+        </TabErrorBoundary>
       </div>
     </section>
   );
