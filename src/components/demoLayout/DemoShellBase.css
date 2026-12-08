@@ -1,0 +1,31 @@
+/*
+ * 演示界面放进真实应用后，需要抵消的全局样式影响。
+ * 这里不包含任何新的设计：只是把应用的全局样式（Tailwind preflight、主题变量）对 .dl 的影响，
+ * 还原成演示网页单独打开时的样子。演示本身的样式全部在 demo.css 里。
+ */
+
+/* Tailwind preflight 把标题的字重设为「继承」；演示网页里标题是浏览器默认的粗体 */
+.dl h1, .dl h2, .dl h3 { font-weight: 700; }
+
+/* Tailwind preflight 去掉了列表的项目符号和缩进；演示网页里的列表是浏览器默认样式（应用原有页面除外） */
+.dl ul:not(.dl-legacy ul) { list-style: disc; margin: 1em 0; padding-left: 40px; }
+
+/* 应用正文一律抗锯齿渲染，演示网页没有设置 */
+.dl { -webkit-font-smoothing: auto; }
+
+/* demo.css 在 .dl 上把 --card、--accent 改成了演示用的颜色值，而应用的主题变量是 HSL 三元组（见 index.css）。
+   应用原有的页面（任务中心、知识库、报告等）放在 .dl-legacy 里，这里按 index.css 的取值还原，
+   否则这些页面里的 bg-card、bg-accent 会失效。 */
+.dl .dl-legacy {
+  --card: 0 0% 100%;
+  --accent: 210 40% 96.1%;
+  -webkit-font-smoothing: antialiased;
+}
+.dark .dl .dl-legacy {
+  --card: 222.2 84% 4.9%;
+  --accent: 217.2 32.6% 17.5%;
+  /* 深色模式下演示界面仍是浅色，应用原有页面需要自己的深色底，否则浅色文字看不清 */
+  background: hsl(var(--background));
+  color: hsl(var(--foreground));
+  border-radius: 12px;
+}

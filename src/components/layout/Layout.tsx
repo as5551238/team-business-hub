@@ -1,4 +1,4 @@
-import { useNavLayout, inMainNav, navLabel, NAV_LAYOUT_LABELS, NAV_LAYOUT_PARALLEL_UNTIL, type NavLayout } from '@/lib/navLayout';
+import { useNavLayout, getNavLayout, inMainNav, navLabel, NAV_LAYOUT_LABELS, NAV_LAYOUT_PARALLEL_UNTIL, type NavLayout } from '@/lib/navLayout';
 import React, { useState, useMemo, useCallback, useEffect, useRef, useSyncExternalStore, lazy, Suspense } from 'react';
 import { useStore } from '@/store/useStore';
 import { useViewingMember, useMemberLookup, useActiveMembers, usePermissions } from '@/store/hooks';
@@ -44,6 +44,7 @@ import {
 } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { CURRENT_USER_KEY } from '@/store/types';
+import { DemoShell } from '@/components/demoLayout/DemoShell';
 
 // Density mode context — accessible by any child page
 export type DensityMode = 'comfortable' | 'compact';
@@ -215,7 +216,9 @@ export default function Layout(props: LayoutProps) {
  */
 function LayoutRouter(props: LayoutProps) {
   const isMobile = useIsMobileViewport();
-  if (isMobile) return <MobileShell currentPage={props.currentPage} onPageChange={props.onPageChange}>{props.children}</MobileShell>;
+  const [navLayout] = useNavLayout();
+  // 优化布局：桌面和手机都由 LayoutInner 里的 DemoShell 渲染整个界面，不再走手机端外壳
+  if (isMobile && navLayout !== 'optimized') return <MobileShell currentPage={props.currentPage} onPageChange={props.onPageChange}>{props.children}</MobileShell>;
   return <LayoutInner {...props} />;
 }
 
@@ -700,6 +703,34 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
 
   // Memoize notification slice to prevent re-render when other state changes
   const notificationsMemo = useMemo(() => state.notifications, [state.notifications]);
+
+  // 优化布局：整个界面（侧栏和页面内容）由 DemoShell 按已确认的演示渲染，不再渲染下面的侧栏、顶栏和手机端外壳。
+  // 这个分支放在全部钩子之后：上面的提醒检查、在线状态、快捷键照常运行。
+  // 这里用 getNavLayout() 读取而不是直接比较 navLayout，否则类型会被收窄，影响下面原有代码里的布局判断。
+  if (getNavLayout() === 'optimized') {
+    return (
+      <>
+        <DemoShell currentPage={currentPage} onPageChange={page => onPageChange(page as Page)} onlineUsers={onlineUsers}>{children}</DemoShell>
+        {/* 平时不可见的全局浮层：与现有布局共用同一份状态和快捷键，放在演示外壳之外（不受演示样式影响） */}
+        <OperationToast />
+        <CommandPalette
+          open={commandPaletteOpen}
+          onClose={() => setCommandPaletteOpen(false)}
+          onPageChange={onPageChange as (page: string) => void}
+          onNavigateItem={(id, type) => { window.dispatchEvent(new CustomEvent('tbh-nav-item', { detail: { id, type } })); }}
+          onCreateItem={(type) => {
+            if (type === 'task') { onPageChange('tasks'); setTimeout(() => window.dispatchEvent(new CustomEvent('tbh-create-item', { detail: { type: 'task' } })), 200); }
+            else if (type === 'project') { onPageChange('projects'); setTimeout(() => window.dispatchEvent(new CustomEvent('tbh-create-item', { detail: { type: 'project' } })), 200); }
+            else if (type === 'note') { setQuickCreateType('note'); setQuickCreateOpen(true); }
+            else { onPageChange('goals'); setTimeout(() => window.dispatchEvent(new CustomEvent('tbh-create-item', { detail: { type: 'goal' } })), 200); }
+          }}
+        />
+        <QuickCreateModal open={quickCreateOpen} onClose={() => setQuickCreateOpen(false)} initialType={quickCreateType} />
+        {showOnboarding && <OnboardingWizard onComplete={() => setShowOnboarding(false)} />}
+        <PWAInstallPrompt />
+      </>
+    );
+  }
 
   return (
     <div className="flex h-dvh h-screen overflow-hidden" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
