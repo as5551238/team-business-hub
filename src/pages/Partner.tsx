@@ -128,9 +128,11 @@ export default function Partner() {
               <ActionTrackerPanel />
               <FeedbackDraftsPanel />
               <OneOnOnePanel />
-              <PartnerValueCards />
             </div>
           )}
+
+          {/* 两张说明卡片与页签无关，两个页签下都显示（与确认的演示一致） */}
+          <PartnerValueCards />
 
           {/* 页面底部的「设置」：收纳 AI 与自动化的六个页签，默认收起。本页只在优化布局渲染（见上方 return null），所以它同样只在优化布局出现 */}
           {settingPanels.length > 0 && (
