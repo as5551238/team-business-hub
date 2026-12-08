@@ -759,6 +759,27 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
           <button className="md:hidden" onClick={() => setSidebarOpen(false)}><X size={18} /></button>
         </div>
 
+        {/* 布局切换：与优化布局一致，放在侧栏顶部的分段控件（两个选项并排，当前布局高亮）。
+            收窄或隐藏侧栏时不显示（与原来的底部开关相同）。总开关关闭时，「优化布局」这个选项会被 navLayout.ts 注入的样式隐藏 */}
+        {!sidebarNarrow && !sidebarCollapsed && (
+          <div className="px-3 pt-3" role="group" aria-label="布局切换">
+            <div className="flex bg-white/5 rounded-lg p-0.5">
+              <button type="button" onClick={() => { if (navLayout !== 'current') toggleLayout(); }}
+                aria-pressed={navLayout === 'current'}
+                className={`flex-1 rounded-md px-2 py-1.5 text-xs transition-colors ${navLayout === 'current' ? 'bg-sidebar-accent text-white font-medium' : 'text-sidebar-foreground/60 hover:text-sidebar-foreground'}`}>
+                {NAV_LAYOUT_LABELS.current}
+              </button>
+              <button type="button" onClick={() => { if (navLayout !== 'optimized') toggleLayout(); }}
+                aria-pressed={navLayout === 'optimized'}
+                data-testid="nav-layout-toggle"
+                title={'两种布局并行到 ' + NAV_LAYOUT_PARALLEL_UNTIL + '，可以随时切回'}
+                className={`flex-1 rounded-md px-2 py-1.5 text-xs transition-colors ${navLayout === 'optimized' ? 'bg-sidebar-accent text-white font-medium' : 'text-sidebar-foreground/60 hover:text-sidebar-foreground'}`}>
+                {NAV_LAYOUT_LABELS.optimized}
+              </button>
+            </div>
+          </div>
+        )}
+
         <nav aria-label="侧边栏" className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
           {sidebarItems.filter(item => {
             if (!inMainNav(item.page, navLayout)) return false;
@@ -806,9 +827,6 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
                 <Settings size={14} /><span>设置</span>
               </button>
             )}
-            <button onClick={toggleLayout} className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-sidebar-foreground/50 hover:text-sidebar-foreground/80 rounded hover:bg-sidebar-accent transition-colors" data-testid="nav-layout-toggle" title={'两种布局并行到 ' + NAV_LAYOUT_PARALLEL_UNTIL + '，可以随时切回'}>
-              <span className="text-[10px]">⇄</span><span>布局：{NAV_LAYOUT_LABELS[navLayout]}</span><span className="ml-auto text-[10px]">切换</span>
-            </button>
           </div>
         ); })()}
 

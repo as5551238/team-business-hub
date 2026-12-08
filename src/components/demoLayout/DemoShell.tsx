@@ -2,10 +2,11 @@
  * 优化布局的外壳（演示里的 .app、.side、renderSide）
  *
  * 左侧栏：品牌、布局切换、视角切换、导航入口、底部说明；右侧是页面内容。
- * 工作台、目标、项目中心、伙伴、设置显示按演示做的页面；其余页面（任务中心、知识库、报告等）显示应用原有的页面。
+ * 工作台、目标、项目中心、伙伴、设置显示按演示做的页面；任务中心、知识库、报告先显示按演示做的列表页，
+ * 点「打开完整页面」后显示应用原有的页面。其余页面显示应用原有的页面。
  * 演示的样式在 demo.css 里，这里只引入一次。
  */
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { NAV_LAYOUT_PARALLEL_UNTIL, useNavLayout, type NavLayout } from '@/lib/navLayout';
 import type { CollabUser } from '@/lib/collab';
 import { useStore } from '@/store/useStore';
@@ -18,6 +19,7 @@ import DemoGoalsPage from './DemoGoalsPage';
 import { DemoProjectsPage } from './DemoProjectsPage';
 import { DemoPartnerPage } from './DemoPartnerPage';
 import { DemoSettingsPage } from './DemoSettingsPage';
+import { DemoTasksPage, DemoNotesPage, DemoReportsPage } from './DemoListPages';
 import './demo.css';
 import './DemoShellBase.css';
 
@@ -35,7 +37,11 @@ const NAV: ReadonlyArray<[page: string, label: string]> = [
 /** 按演示做的页面在出错时显示的名称 */
 const DEMO_PAGE_TITLE: Record<string, string> = {
   dashboard: '工作台', goals: '目标', projects: '项目中心', partner: '伙伴', admin: '设置',
+  tasks: '任务中心', knowledge: '知识库', insight: '报告',
 };
+
+/** 先显示演示样式的列表页、可以打开完整页面的三个页面 */
+const LIST_PAGES = new Set(['tasks', 'knowledge', 'insight']);
 
 interface DemoShellProps {
   currentPage: string;
@@ -50,6 +56,8 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
   const [layout, toggleLayout] = useNavLayout();
   const { viewingMemberId, isTeamView, setViewingMember } = useViewingMember();
   const me = state.currentUser;
+  // 任务中心、知识库、报告：默认显示演示样式的列表页，点「打开完整页面」后才显示应用原有的页面
+  const [fullPage, setFullPage] = useState<string | null>(null);
 
   // 同目录的其他演示页面通过 tbh-demo-nav 事件请求跳转（见 DemoShared 里的 demoNav）
   useEffect(() => {
@@ -57,6 +65,7 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
       const page = (event as CustomEvent).detail;
       if (typeof page !== 'string' || !page) return;
       onPageChange(page);
+      setFullPage(null);
       recordAction();
       window.scrollTo(0, 0);
     };
@@ -66,6 +75,8 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
 
   function go(page: string) {
     onPageChange(page);
+    // 离开某个列表页后，下次回来重新显示列表（不保留「完整页面」状态）
+    setFullPage(null);
     // 与原来侧栏的入口一致：切换页面记一次操作（渐进披露按操作次数解锁功能）
     recordAction();
     window.scrollTo(0, 0);
@@ -90,7 +101,8 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
   else if (currentPage === 'projects') content = <DemoProjectsPage />;
   else if (currentPage === 'partner') content = <DemoPartnerPage />;
   else if (currentPage === 'admin') content = <DemoSettingsPage />;
-  // 其余页面（任务中心、知识库、报告等）：应用原有的页面
+  else if (LIST_PAGES.has(currentPage)) content = listPageContent(currentPage, fullPage === currentPage, children, () => setFullPage(currentPage), () => setFullPage(null));
+  // 其余页面：应用原有的页面
   else content = <div className="dl-legacy">{children}</div>;
 
   const isDemoPage = currentPage in DEMO_PAGE_TITLE;
@@ -158,6 +170,32 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
       </div>
     </div>
   );
+}
+
+/**
+ * 任务中心、知识库、报告三个页面的内容：默认是演示样式的列表页；点「打开完整页面」后换成应用原有的页面，
+ * 最上方有「← 返回列表」按钮。完整页面仍然包在 .dl-legacy 里（见 DemoShellBase.css）。
+ */
+function listPageContent(
+  page: string,
+  showFull: boolean,
+  children: ReactNode,
+  onOpenFull: () => void,
+  onBack: () => void,
+): ReactNode {
+  if (showFull) {
+    return (
+      <div className="dl-legacy">
+        <div style={{ marginBottom: 12 }}>
+          <button type="button" className="btn" onClick={onBack} data-testid="demo-back-to-list">← 返回列表</button>
+        </div>
+        {children}
+      </div>
+    );
+  }
+  if (page === 'tasks') return <DemoTasksPage onOpenFull={onOpenFull} />;
+  if (page === 'knowledge') return <DemoNotesPage onOpenFull={onOpenFull} />;
+  return <DemoReportsPage onOpenFull={onOpenFull} />;
 }
 
 /**
