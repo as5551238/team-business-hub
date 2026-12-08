@@ -12,7 +12,7 @@ import { cn } from '@/lib/utils';
 import type { Goal } from '@/types';
 import {
   addCountdown, addGrowthGoal, addHabit, daysLeft, dismissNudge, habitCheckedOn, habitStreak,
-  isoToday, listCountdowns, listGrowthGoals, listHabits, removeCountdown, removeGrowthGoal,
+  isoToday, listCountdowns, listGrowthGoals, listHabits, removeCountdown, removeGrowthGoal, removeHabit,
   shouldNudge, toggleHabitToday, updateGrowthGoal, weekDays,
   type Countdown, type GrowthGoal, type Habit,
 } from '@/lib/personalSpace';
@@ -158,6 +158,11 @@ function PersonalGoalsBody({ uid }: { uid: string }) {
     if (confirm(`确认删除成长目标「${g.title}」？`)) applyGoals(removeGrowthGoal(uid, g.id));
   };
 
+  /** 删除习惯会连同打卡记录一起删除，所以先确认 */
+  const removeHabitItem = (h: Habit) => {
+    if (confirm(`确认删除习惯「${h.name}」？打卡记录会一起删除。`)) setHabits(removeHabit(uid, h.id));
+  };
+
   const dismissNudgeNow = () => {
     dismissNudge(uid, today);
     setNudge(false);
@@ -258,7 +263,7 @@ function PersonalGoalsBody({ uid }: { uid: string }) {
                     </div>
                     {linked ? (
                       <p className="text-xs text-muted-foreground break-all">
-                        已挂到「{linked.title}」· 管理者只能看到你挂了目标，看不到内容
+                        已挂到「{linked.title}」· 挂接只记录在你的设备上，其他人看不到
                         <button type="button" onClick={() => openLinkDialog(g)} className="ml-2 text-primary hover:underline">
                           更改
                         </button>
@@ -303,15 +308,18 @@ function PersonalGoalsBody({ uid }: { uid: string }) {
               <ul className="space-y-2">
                 {habits.map(h => (
                   <li key={h.id} className="rounded-lg border p-3 space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="min-w-0">
-                        <span className="text-sm font-medium break-all">{h.name}</span>
-                        {h.target && <span className="ml-2 text-xs text-muted-foreground break-all">{h.target}</span>}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="text-sm font-medium break-all">{h.name}</span>
+                          {h.target && <span className="ml-2 text-xs text-muted-foreground break-all">{h.target}</span>}
+                        </div>
+                        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground shrink-0">
+                          <Flame size={12} /> 连续 {habitStreak(h, today)} 天
+                        </span>
+                        <button type="button" aria-label={`删除习惯「${h.name}」`} onClick={() => removeHabitItem(h)} className={BTN_ICON_DELETE}>
+                          <Trash2 size={14} />
+                        </button>
                       </div>
-                      <span className="inline-flex items-center gap-1 text-xs text-muted-foreground shrink-0">
-                        <Flame size={12} /> 连续 {habitStreak(h, today)} 天
-                      </span>
-                    </div>
                     <div className="flex justify-between">
                       {week.map((day, i) => (
                         <DayCell

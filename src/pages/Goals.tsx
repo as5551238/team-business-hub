@@ -23,6 +23,7 @@ import { TabErrorBoundary } from '@/components/TabErrorBoundary';
 import { KpiTab } from './admin/KpiTab';
 import { DirectionBar } from '@/components/goals/DirectionBar';
 import { PersonalGoalsCard } from '@/components/goals/PersonalGoalsCard';
+import { GoalUpdates, GoalUpdatesPicker } from '@/components/goals/GoalUpdates';
 
 export default function Goals() {
   const { state, dispatch } = useStore();
@@ -360,9 +361,18 @@ export default function Goals() {
 
       {effectiveViewMode === 'detail' && (
         <div className="space-y-4">
-          {topGoals.map(goal => (
-            <GoalTreeNode key={goal.id} goal={goal} filteredGoals={filteredGoals} members={state.members} projects={state.projects} expandedGoals={expandedGoals} toggleExpand={toggleExpand} tags={tags} depth={0} onOpenDetail={() => setDetailItem({ type: 'goal', id: goal.id })} commentCounts={commentCounts} batchMode={batchMode} selectedIds={selectedIds} onToggleSelect={toggleSelect} />
-          ))}
+          {topGoals.map(goal => {
+            const node = (
+              <GoalTreeNode key={goal.id} goal={goal} filteredGoals={filteredGoals} members={state.members} projects={state.projects} expandedGoals={expandedGoals} toggleExpand={toggleExpand} tags={tags} depth={0} onOpenDetail={() => setDetailItem({ type: 'goal', id: goal.id })} commentCounts={commentCounts} batchMode={batchMode} selectedIds={selectedIds} onToggleSelect={toggleSelect} />
+            );
+            // 优化布局专属：目标行下方显示「进展更新」。现有布局下仍然只有原来的目标行，结构不变
+            return layout === 'optimized' ? (
+              <div key={goal.id} className="space-y-2">
+                {node}
+                <GoalUpdates goalId={goal.id} />
+              </div>
+            ) : node;
+          })}
           {topGoals.length === 0 && (
             <div className="bg-card rounded-xl border">
               <EmptyState icon={Target} title={emptyMessage} description={emptyDesc} actionLabel={emptyAction} onAction={emptyAction ? () => setShowCreateDialog(true) : undefined} />
@@ -389,6 +399,11 @@ export default function Goals() {
             <div className="bg-card rounded-xl border"><EmptyState icon={Target} title={emptyMessage} description={emptyDesc} actionLabel={emptyAction} onAction={emptyAction ? () => setShowCreateDialog(true) : undefined} /></div>
           )}
         </div>
+      )}
+
+      {/* 优化布局专属：清单 / 四象限视图的目标行里放不下「进展更新」，改为在视图下方选一个目标再看 */}
+      {layout === 'optimized' && (effectiveViewMode === 'list' || effectiveViewMode === 'matrix') && filteredGoals.length > 0 && (
+        <GoalUpdatesPicker goals={filteredGoals} commentCounts={commentCounts} />
       )}
         </>
       )}

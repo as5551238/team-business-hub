@@ -239,6 +239,15 @@ export function toggleHabitToday(uid: string, id: string, today: string = isoTod
   return next;
 }
 
+/** 删除习惯（连同它的打卡记录），返回更新后的完整列表 */
+export function removeHabit(uid: string, id: string): Habit[] {
+  if (!uid) return [];
+  const list = listHabits(uid);
+  const next = list.filter(h => h.id !== id);
+  if (next.length !== list.length) save(personalKey('habits', uid), next);
+  return next;
+}
+
 /** 某一天是否打过卡 */
 export function habitCheckedOn(habit: Habit, day: string): boolean {
   const key = dayKey(day);

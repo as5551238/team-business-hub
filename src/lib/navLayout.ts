@@ -15,8 +15,8 @@
  */
 import { useState, useEffect, useCallback } from 'react';
 
-/** 新布局总开关。2026-12-06 按用户要求暂时关闭：新布局开发验证完整后再放开。 */
-export const NAV_V2_ENABLED = false;
+/** 新布局总开关。由构建时的环境变量 VITE_NAV_V2 决定：正式版不设置（关闭），测试版设置为 1（打开）。 */
+export const NAV_V2_ENABLED = import.meta.env.VITE_NAV_V2 === '1';
 
 export type NavLayout = 'current' | 'optimized';
 

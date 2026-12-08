@@ -79,8 +79,14 @@ export interface ToolEntry {
   methodId?: string;
 }
 
+/** 8D 问题解决的 id：只有它有「根因分析」这一步，需要复核助手和横向展开 */
+export const METHOD_8D_ID = '8d';
+
+/** 8D 里「根因分析」这一步的代号：完成后由复核助手提示再追问一层 */
+export const METHOD_8D_ROOT_CAUSE_CODE = 'D4';
+
 const METHOD_8D: Method = {
-  id: '8d',
+  id: METHOD_8D_ID,
   name: '8D 问题解决',
   stage: '做事',
   when: '出现了需要彻底解决的质量问题或客户投诉，原因还不清楚',
@@ -186,6 +192,20 @@ export function getMethod(id: string | null | undefined): Method | undefined {
 /** 这个方法是否要求「把经验沉淀下来」才算闭环 */
 export function needsShare(method: Method | undefined): boolean {
   return !!method && method.closure.type === 'custom' && method.closure.rules.some(rule => rule.shared === true);
+}
+
+/** 是不是 8D 问题解决 */
+export function isEightD(method: Method | undefined): boolean {
+  return method?.id === METHOD_8D_ID;
+}
+
+/**
+ * 某个代号的步骤是否已完成。
+ * 方法里没有这一步，或者进度数据有问题时，按未完成处理，不会报错。
+ */
+export function isStepDone(method: Method | undefined, state: MethodState | null | undefined, code: string): boolean {
+  const index = method?.steps?.findIndex(step => step.code === code) ?? -1;
+  return index >= 0 && Array.isArray(state?.done) && state.done[index] === true;
 }
 
 /**

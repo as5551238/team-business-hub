@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   listGrowthGoals, addGrowthGoal, updateGrowthGoal, removeGrowthGoal,
-  listHabits, addHabit, toggleHabitToday, habitStreak, habitCheckedOn,
+  listHabits, addHabit, toggleHabitToday, habitStreak, habitCheckedOn, removeHabit,
   listCountdowns, addCountdown, removeCountdown, daysLeft,
   shouldNudge, dismissNudge, weekDays, addDays, isoToday,
   personalKey, PERSONAL_PREFIX,
@@ -39,6 +39,16 @@ describe('成长目标', () => {
     expect(updateGrowthGoal(U, g.id, { progress: 70 })[0].progress).toBe(70);
     expect(updateGrowthGoal(U, 'nope', { progress: 99 })).toEqual(listGrowthGoals(U));
     expect(listGrowthGoals(U)[0].progress).toBe(70);
+  });
+
+  it('进度用滑块逐档拖动时，每一档都立即保存，重新打开仍是最后一步的值', () => {
+    const [g] = addGrowthGoal(U, { title: '演讲' });
+    for (const step of [10, 35, 60, 85]) {
+      updateGrowthGoal(U, g.id, { progress: step });
+      // 界面显示的值（返回值）与重新从设备读出的值一致
+      expect(listGrowthGoals(U)[0].progress).toBe(step);
+    }
+    expect(JSON.parse(localStorage.getItem(personalKey('goals', U))!)[0].progress).toBe(85);
   });
 
   it('进度始终在 0–100 之间；无效进度和空白标题不覆盖原值', () => {
@@ -85,6 +95,27 @@ describe('习惯与连续天数', () => {
     expect(list[0]).toMatchObject({ name: '阅读', target: '每天 20 分钟', checks: [] });
     expect(addHabit(U, { name: '  ', target: '' })).toHaveLength(1);
     expect(listHabits(U)).toEqual(list);
+  });
+
+  it('可以删除习惯：其余习惯和它们的打卡记录保留；删除不存在的习惯时列表不变', () => {
+    const [running] = addHabit(U, { name: '跑步', target: '' });
+    const two = addHabit(U, { name: '阅读', target: '' });
+    toggleHabitToday(U, two[1].id, T);
+    const after = removeHabit(U, running.id);
+    expect(after.map(h => h.name)).toEqual(['阅读']);
+    expect(after[0].checks).toEqual([T]);
+    expect(listHabits(U)).toEqual(after);
+    expect(removeHabit(U, 'nope')).toEqual(after);
+  });
+
+  it('删除习惯后重新打开不会恢复；损坏的存储里删除不会写入数据', () => {
+    const [h] = addHabit(U, { name: '跑步', target: '' });
+    toggleHabitToday(U, h.id, T);
+    removeHabit(U, h.id);
+    expect(listHabits(U)).toEqual([]);
+    localStorage.setItem(personalKey('habits', U), '{坏的');
+    expect(removeHabit(U, 'h1')).toEqual([]);
+    expect(localStorage.getItem(personalKey('habits', U))).toBe('{坏的');
   });
 
   it('今天打卡后再点一次会取消', () => {
@@ -290,6 +321,7 @@ describe('损坏数据容错', () => {
     expect(addGrowthGoal('', { title: 'x' })).toEqual([]);
     expect(addHabit('', { name: 'x', target: '' })).toEqual([]);
     expect(toggleHabitToday('', 'h1', T)).toEqual([]);
+    expect(removeHabit('', 'h1')).toEqual([]);
     expect(addCountdown('', { name: 'x', date: T })).toEqual([]);
     expect(removeCountdown('', 'c1')).toEqual([]);
     dismissNudge('', T);

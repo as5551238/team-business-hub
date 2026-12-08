@@ -14,8 +14,9 @@ import { ItemDetailPanel } from '@/components/ItemDetailPanel';
 import { GanttModal } from '@/components/GanttModal';
 import { TabErrorBoundary, TabLoader } from '@/components/TabErrorBoundary';
 import ViewModeSwitch from '@/components/ViewModeSwitch';
-import { TrendingUp, AlertTriangle, Calendar, BarChart3, Settings, CheckCircle2, X, Rocket, UserPlus, Sparkles, Target, Zap, ListTodo, Sun, MessageSquare, MoreHorizontal, ChevronDown, Users, Shield, Radio } from 'lucide-react';
+import { TrendingUp, AlertTriangle, Calendar, BarChart3, Settings, CheckCircle2, X, Rocket, UserPlus, Sparkles, Target, Zap, ListTodo, Sun, MessageSquare, MoreHorizontal, ChevronDown, Users, Shield, Radio, HeartHandshake } from 'lucide-react';
 import { useNavLayout, getNavLayout, type NavLayout } from '@/lib/navLayout';
+import { isManagerRole } from '@/lib/roleUtils';
 
 // ── 懒加载 Tab 组件 ──
 const MyTodayTab = lazy(() => import('./dashboard/MyTodayTab'));
@@ -31,8 +32,14 @@ const TeamLoadPanel = lazy(() => import('@/pages/admin/TeamLoadTab').then(m => (
 const RiskRadarPanel = lazy(() => import('@/pages/admin/RiskRadarTab').then(m => ({ default: m.RiskRadarTab })));
 const SchedulePanel = lazy(() => import('@/pages/admin/ScheduleTab').then(m => ({ default: m.ScheduleTab })));
 const CollabPanel = lazy(() => import('@/pages/admin/CollabTab').then(m => ({ default: m.CollabTab })));
+// 「团队」管理（「团队」标签最上方）：与管理中心「团队」页签是同一个组件，不需要传参；同样只在优化布局下加载
+const TeamManagePanel = lazy(() => import('@/pages/admin/TeamTab').then(m => ({ default: m.TeamTab })));
 // 回顾面板：按节奏生成回顾，并把风险通知当事人和经理；同样只出现在「团队」标签里
 const ReviewPanel = lazy(() => import('@/components/review/ReviewPanel').then(m => ({ default: m.ReviewPanel })));
+// 今日看板（「我的今日」最上方）和团队互动（「团队」标签底部）：同样只出现在优化布局下，
+// 用懒加载，现有布局不会加载这两段代码
+const TodayBoard = lazy(() => import('@/components/dashboard/today/TodayBoard'));
+const TeamInteractions = lazy(() => import('@/components/dashboard/today/TeamInteractions'));
 
 const TEAM_SECTIONS: { key: string; title: string; icon: typeof TrendingUp; Panel: ComponentType }[] = [
   { key: 'teamload', title: '团队负载', icon: BarChart3, Panel: TeamLoadPanel },
@@ -284,7 +291,21 @@ export default function Dashboard({ onPageChange }: DashboardProps) {
         <div key={tab} className="animate-fade-in">
           <GreetingCard />
           {tab === 'conversational' && <TabErrorBoundary key="conversational" name={TAB_LABELS.conversational}><Suspense fallback={<TabLoader />}><ConversationalDashboard /></Suspense></TabErrorBoundary>}
-          {tab === 'myToday' && <TabErrorBoundary key="myToday" name={TAB_LABELS.myToday}><Suspense fallback={<TabLoader />}><AssistantTodayPanels /><MyPrivacyCard /><MyTodayTab onOpenDetail={openDetail} onPageChange={onPageChange} /></Suspense></TabErrorBoundary>}
+          {tab === 'myToday' && (
+            <TabErrorBoundary key="myToday" name={TAB_LABELS.myToday}>
+              <Suspense fallback={<TabLoader />}>
+                {/* 今日看板只在优化布局显示，放在本标签现有内容的最上方 */}
+                {layout === 'optimized' && (
+                  <TabErrorBoundary key="today-board" name="今日看板">
+                    <TodayBoard onPageChange={onPageChange} onOpenDetail={openDetail} />
+                  </TabErrorBoundary>
+                )}
+                <AssistantTodayPanels />
+                <MyPrivacyCard />
+                <MyTodayTab onOpenDetail={openDetail} onPageChange={onPageChange} />
+              </Suspense>
+            </TabErrorBoundary>
+          )}
           {tab === 'business' && <TabErrorBoundary key="business" name={TAB_LABELS.business}><Suspense fallback={<TabLoader />}><TeamRhythmCard /><WeeklyProgressCard /><BusinessTab {...tabCallbacks} /></Suspense></TabErrorBoundary>}
           {tab === 'riskAI' && <TabErrorBoundary key="riskAI" name={TAB_LABELS.riskAI}><Suspense fallback={<TabLoader />}><RiskAITab {...tabCallbacks} /></Suspense></TabErrorBoundary>}
           {tab === 'plans' && <TabErrorBoundary key="plans" name={TAB_LABELS.plans}><Suspense fallback={<TabLoader />}><PlansTab {...tabCallbacks} /></Suspense></TabErrorBoundary>}
@@ -293,7 +314,14 @@ export default function Dashboard({ onPageChange }: DashboardProps) {
           {tab === 'team' && layout === 'optimized' && (
             <TabErrorBoundary key="team" name={TAB_LABELS.team}>
               <div className="space-y-4">
-                {/* 回顾面板放在「团队」标签内容的最上方 */}
+                {/* 「团队」管理放在本标签最上方。管理中心里这个页签只对管理者开放，这里保持一致，避免普通成员从这里看到成员管理 */}
+                {isManagerRole(state.currentUser?.role) && (
+                  <section className="bg-card border border-border rounded-xl p-4 md:p-5 space-y-4">
+                    <h2 className="text-sm font-semibold flex items-center gap-2"><Users size={16} className="text-primary" />团队</h2>
+                    <TabErrorBoundary key="team-manage" name="团队"><Suspense fallback={<TabLoader />}><TeamManagePanel /></Suspense></TabErrorBoundary>
+                  </section>
+                )}
+                {/* 回顾面板放在「团队」标签内容的次上方 */}
                 <TabErrorBoundary key="review" name="回顾"><Suspense fallback={<TabLoader />}><ReviewPanel /></Suspense></TabErrorBoundary>
                 {TEAM_SECTIONS.map(({ key: sectionKey, title, icon: Icon, Panel }) => (
                   <section key={sectionKey} className="bg-card border border-border rounded-xl p-4 md:p-5 space-y-4">
@@ -301,6 +329,11 @@ export default function Dashboard({ onPageChange }: DashboardProps) {
                     <TabErrorBoundary key={sectionKey} name={title}><Suspense fallback={<TabLoader />}><Panel /></Suspense></TabErrorBoundary>
                   </section>
                 ))}
+                {/* 互动（互助、本周的认可）：放在「团队」标签已有内容的下方，同样只出现在优化布局 */}
+                <section className="bg-card border border-border rounded-xl p-4 md:p-5 space-y-4" data-testid="team-interactions-section">
+                  <h2 className="text-sm font-semibold flex items-center gap-2"><HeartHandshake size={16} className="text-primary" />互动</h2>
+                  <TabErrorBoundary key="interactions" name="互动"><Suspense fallback={<TabLoader />}><TeamInteractions onOpenDetail={openDetail} /></Suspense></TabErrorBoundary>
+                </section>
               </div>
             </TabErrorBoundary>
           )}

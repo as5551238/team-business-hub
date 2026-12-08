@@ -4,6 +4,8 @@ import type { AdminTab } from './admin/constants';
 import { useStore } from '@/store/useStore';
 import { TabErrorBoundary, TabLoader } from '@/components/TabErrorBoundary';
 import { isAdminRole, isManagerRole } from '@/lib/roleUtils';
+import { useNavLayout } from '@/lib/navLayout';
+import { AdminRelocationGuide } from '@/components/partner/AdminRelocationGuide';
 
 const TeamTab = lazy(() => import('./admin/TeamTab').then(m => ({ default: m.TeamTab })));
 const ToolboxTab = lazy(() => import('./admin/ToolboxTab').then(m => ({ default: m.ToolboxTab })));
@@ -93,6 +95,8 @@ const tabVisibility: Record<AdminTab, 'admin' | 'manager' | 'member' | 'all'> = 
 
 export default function Admin({ activeTab }: { activeTab?: string }) {
   const { state } = useStore();
+  // 侧栏布局：优化布局下在页面最上方显示「原来管理中心的页签现在在哪里」对照表，现有布局下页面与原来完全一致
+  const [layout] = useNavLayout();
   const role = state.currentUser?.role || 'member';
   const isAdmin = isAdminRole(role);
   const isManager = isManagerRole(role);
@@ -153,7 +157,7 @@ export default function Admin({ activeTab }: { activeTab?: string }) {
     });
   };
 
-  return (
+  const page = (
     <div className="h-full flex animate-fade-in">
       {/* Sidebar navigation with grouped sections */}
       <nav className="w-56 md:w-48 lg:w-56 flex-shrink-0 border-r border-border bg-card overflow-y-auto p-3 space-y-1 hidden md:block">
@@ -227,6 +231,17 @@ export default function Admin({ activeTab }: { activeTab?: string }) {
         </div>
       </div>
       </div>
+    </div>
+  );
+
+  // 现有布局：返回的内容与原来完全相同
+  if (layout !== 'optimized') return page;
+
+  // 优化布局：对照表放在页面最上方，管理中心本身（下面的 page）保持不变
+  return (
+    <div className="h-full flex flex-col">
+      <AdminRelocationGuide />
+      <div className="flex-1 min-h-0">{page}</div>
     </div>
   );
 }

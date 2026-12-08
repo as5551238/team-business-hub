@@ -5,6 +5,8 @@ import { isFeatureOn } from '@/lib/assistant/core';
 import { KEEP_OPTIONS, readLoginState, isLoginValid, persistLogin, clearLoginState, hasDevicePassword, verifyDevicePassword, getKeepChoice, type KeepChoice } from '@/lib/assistant/loginPrefs';
 const BusinessLoopPage = lazy(() => import('@/pages/BusinessLoopPage'));
 const AgentHubPage = lazy(() => import('@/pages/AgentHubPage'));
+// 「伙伴」页面只在优化布局下进入；按需加载，现有布局不会加载它的代码
+const Partner = lazy(() => import('@/pages/Partner'));
 import Layout from '@/components/layout/Layout';
 import { initSentry, setSentryUser, clearSentryUser } from '@/lib/sentry';
 import { DegradedBanner } from '@/components/DegradedMode';
@@ -14,6 +16,7 @@ import { useShareTarget } from '@/hooks/useShareTarget';
 import { startAutomaton, stopAutomaton } from '@/lib/ai/aiAutomaton';
 import { initNativeFeatures } from '@/lib/nativeBridge';
 import { initSwUpdateGuard } from '@/lib/swUpdate';
+import { getNavLayout } from '@/lib/navLayout';
 const Dashboard = lazy(() => import('@/pages/Dashboard'));
 const Goals = lazy(() => import('@/pages/Goals'));
 const Projects = lazy(() => import('@/pages/Projects'));
@@ -45,13 +48,13 @@ class PageErrorBoundary extends Component<{ children: ReactNode; name: string },
   }
 }
 
-type Page = 'dashboard' | 'goals' | 'projects' | 'tasks' | 'insight' | 'knowledge' | 'admin' | 'health' | 'privacy' | 'biz' | 'agents';
+type Page = 'dashboard' | 'goals' | 'projects' | 'tasks' | 'insight' | 'knowledge' | 'admin' | 'health' | 'privacy' | 'biz' | 'agents' | 'partner';
 
 const LOGIN_KEY = 'tbh-current-user';
 const TEAM_KEY = 'tbh-current-team';
 import { genId } from '@/store/utils';
 
-const PAGE_LABELS: Record<Page, string> = { biz: '整体业务', agents: 'Agent 协作', dashboard: '工作台', goals: '目标管理', projects: '项目中心', tasks: '任务中心', insight: '数据洞察', knowledge: '知识库', admin: '管理中心', health: '生产监控', privacy: '隐私设置' };
+const PAGE_LABELS: Record<Page, string> = { biz: '整体业务', agents: 'Agent 协作', dashboard: '工作台', goals: '目标管理', projects: '项目中心', tasks: '任务中心', insight: '数据洞察', knowledge: '知识库', admin: '管理中心', health: '生产监控', privacy: '隐私设置', partner: '伙伴' };
 function navLabel(p: Page) { return PAGE_LABELS[p] || p; }
 
 function LoginScreen({ onLogin }: { onLogin: (userId: string) => void }) {
@@ -586,7 +589,9 @@ function AppInner({ loggedIn }: { loggedIn: string }) {
   // Hash format: #/dashboard, #/goals, #/tasks, etc.
   const PAGE_FROM_HASH = (hash: string): Page => {
     const p = hash.replace(/^#\/?/, '') as Page;
-    const valid: Page[] = ['dashboard', 'goals', 'projects', 'tasks', 'insight', 'knowledge', 'admin', 'health', 'privacy', 'biz', 'agents'];
+    const valid: Page[] = ['dashboard', 'goals', 'projects', 'tasks', 'insight', 'knowledge', 'admin', 'health', 'privacy', 'biz', 'agents', 'partner'];
+    // 「伙伴」只在优化布局存在：现有布局下打开 #/partner，与打开其他无法识别的地址一样显示工作台
+    if (p === 'partner' && getNavLayout() !== 'optimized') return 'dashboard';
     return valid.includes(p) ? p : 'dashboard';
   };
   const [currentPage, setCurrentPage] = useState<Page>(() => PAGE_FROM_HASH(window.location.hash));
@@ -641,6 +646,8 @@ function AppInner({ loggedIn }: { loggedIn: string }) {
       case 'privacy': return <PrivacyPage onBack={() => navigateTo('dashboard')} />;
       case 'biz': return <BusinessLoopPage />;
       case 'agents': return <AgentHubPage />;
+      // 「伙伴」只在优化布局渲染；现有布局下万一地址是 #/partner，按工作台显示
+      case 'partner': return getNavLayout() === 'optimized' ? <Partner /> : <Dashboard onPageChange={(p: string) => navigateTo(p as Page)} />;
       default: return <Dashboard onPageChange={(p: string) => navigateTo(p as Page)} />;
     }
   }

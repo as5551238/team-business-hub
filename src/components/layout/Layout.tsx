@@ -1,4 +1,4 @@
-import { useNavLayout, inMainNav, navLabel, NAV_LAYOUT_LABELS, NAV_LAYOUT_PARALLEL_UNTIL } from '@/lib/navLayout';
+import { useNavLayout, inMainNav, navLabel, NAV_LAYOUT_LABELS, NAV_LAYOUT_PARALLEL_UNTIL, type NavLayout } from '@/lib/navLayout';
 import React, { useState, useMemo, useCallback, useEffect, useRef, useSyncExternalStore, lazy, Suspense } from 'react';
 import { useStore } from '@/store/useStore';
 import { useViewingMember, useMemberLookup, useActiveMembers, usePermissions } from '@/store/hooks';
@@ -49,7 +49,7 @@ import { CURRENT_USER_KEY } from '@/store/types';
 export type DensityMode = 'comfortable' | 'compact';
 export const DensityContext = React.createContext<DensityMode>('comfortable');
 
-type Page = 'dashboard' | 'goals' | 'projects' | 'tasks' | 'insight' | 'knowledge' | 'admin' | 'health' | 'privacy' | 'biz' | 'agents';
+type Page = 'dashboard' | 'goals' | 'projects' | 'tasks' | 'insight' | 'knowledge' | 'admin' | 'health' | 'privacy' | 'biz' | 'agents' | 'partner';
 
 interface LayoutProps {
   currentPage: Page;
@@ -67,6 +67,14 @@ const navItems: { page: Page; label: string; icon: React.ReactNode; requirePermi
   { page: 'insight', label: '报告', icon: <BarChart3 size={20} /> },
   { page: 'admin', label: '管理中心', icon: <Settings size={20} /> },
 ];
+
+// 「伙伴」入口：只在优化布局出现，位置在「知识库」和「报告」之间。现有布局的 navItems 保持原样。
+const PARTNER_NAV_ITEM: { page: Page; label: string; icon: React.ReactNode } = { page: 'partner', label: '伙伴', icon: <Bot size={20} /> };
+function sidebarItemsOf(layout: NavLayout): typeof navItems {
+  if (layout !== 'optimized') return navItems;
+  const at = navItems.findIndex(item => item.page === 'insight');
+  return at < 0 ? [...navItems, PARTNER_NAV_ITEM] : [...navItems.slice(0, at), PARTNER_NAV_ITEM, ...navItems.slice(at)];
+}
 
 // --- Extracted React.memo sub-components ---
 
@@ -214,6 +222,12 @@ function LayoutRouter(props: LayoutProps) {
 function LayoutInner({ currentPage, onPageChange, children, currentUser }: LayoutProps) {
   const [navLayout, toggleLayout] = useNavLayout();
   const { state, dispatch, connectionMode, connectSupabase } = useStore();
+  // 侧栏入口：优化布局多一个「伙伴」（在「知识库」和「报告」之间）；现有布局与原来的 navItems 完全相同
+  const sidebarItems = useMemo(() => sidebarItemsOf(navLayout), [navLayout]);
+  // 「伙伴」只在优化布局存在：切回现有布局时如果正停在伙伴页，回到工作台
+  useEffect(() => {
+    if (navLayout !== 'optimized' && currentPage === 'partner') onPageChange('dashboard');
+  }, [navLayout, currentPage, onPageChange]);
   const { viewingMemberId, setViewingMember, isTeamView, viewingMember } = useViewingMember();
   const memberLookup = useMemberLookup();
   const { activeMembers } = useActiveMembers();
@@ -715,7 +729,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
         </div>
 
         <nav aria-label="侧边栏" className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
-          {navItems.filter(item => {
+          {sidebarItems.filter(item => {
             if (!inMainNav(item.page, navLayout)) return false;
             const featureMap: Record<string, string> = { dashboard: 'dashboard', goals: 'goals_basic', projects: 'projects', tasks: 'tasks', knowledge: 'knowledge', insight: 'insight', admin: 'dashboard' };
             return isFeatureVisible(featureMap[item.page] || item.page);
@@ -832,7 +846,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
             </button>
           )}
           <h1 className="text-base font-semibold truncate max-w-[30vw] sm:max-w-none">
-            {((currentPage as string) === 'settings' ? '系统设置' : navLabel(currentPage as string, navLayout, navItems.find(n => n.page === currentPage)?.label || ''))}
+            {(currentPage as string) === 'settings' ? '系统设置' : currentPage === 'partner' ? (navLayout === 'optimized' ? '伙伴' : '') : navLabel(currentPage as string, navLayout, navItems.find(n => n.page === currentPage)?.label || '')}
           </h1>
 
           {userTeams.length > 1 && (
