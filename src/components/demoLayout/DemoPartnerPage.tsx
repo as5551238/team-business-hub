@@ -7,13 +7,12 @@
  * - 团队伙伴：lib/reviewCadence（周度回顾与风险）、lib/partnerAgents（精力分布、跨目标发现、反馈草稿、一对一提纲、行动清单）
  * - 多个助手协同的流程：lib/agentFlow（按固定规则演示，不调用大模型；只有本人点了按钮才会创建任务）
  * - 「伙伴做过什么」：应用已有的本机清单（lib/suggestions）
- * 对话区的位置嵌入应用现有的对话组件（AiHomepageChat），回复由它自己产生。
+ * - 对话区（DemoChat）：界面按演示做；回复走应用原有的对话路径，会改动数据的操作要本人确认后才执行
  */
-import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useStore } from '@/store/useStore';
 import type { Action } from '@/store/types';
 import type { ScheduleEvent, Task } from '@/types';
-import { TabErrorBoundary, TabLoader } from '@/components/TabErrorBoundary';
 import { dayKey, isClaimableHelpRequest, isHelpRequest, recentRecognitions } from '@/lib/interactions';
 import { PARTNER_LOG_SHOW, recentPartnerLog } from '@/lib/suggestions';
 import {
@@ -28,21 +27,18 @@ import {
   parseReviewActions, reviewActionKey, serializeReviewActions, tutorFeedback, tutorPoints, weekRangeOf,
   type FocusRow, type ReviewAction,
 } from '@/lib/partnerAgents';
+import { DemoChat } from './DemoChat';
+import { chatOpening } from './DemoChatText';
 import { DemoMask, DemoModal, DemoToast } from './DemoUi';
 import {
   clockText, demoLog, demoToast, localDayIndex, localDayText, partnerDataOf, readDemoStorage, readRiskActionLinks,
   useDemoNow, writeDemoStorage, writeRiskActionLinks,
 } from './DemoShared';
 
-// 对话区：应用现有的对话组件，打开本页时才加载
-const AiHomepageChat = lazy(() => import('@/components/AiHomepageChat').then(m => ({ default: m.AiHomepageChat })));
-
 type PartnerTab = 'me' | 'team';
 type Log = (kind: string, text: string) => void;
 type NotificationPayload = Extract<Action, { type: 'ADD_NOTIFICATION' }>['payload'];
 
-/** 模型切换按钮上的三个选项（演示原文） */
-const MODELS = ['模型甲', '模型乙', '本地模型'];
 /** 第 4 步三个原因前面的序号 */
 const CIRCLED = ['①', '②', '③'];
 
@@ -110,29 +106,24 @@ export function DemoPartnerPage() {
 
 // ── 个人伙伴 ──
 
-/** 对话区（对照「和伙伴说话」卡片） */
-function ChatCard() {
-  // 应用里没有现成的模型切换方法：这里只在界面上记下当前选的是哪一个
-  const [model, setModel] = useState(MODELS[0]);
+/**
+ * 对话区（对照「和伙伴说话」卡片）：界面在 DemoChat 里，这里只准备开场第一句。
+ * 对话里确认执行的操作记进「伙伴做过什么」，并像演示一样给一条提示。
+ */
+function ChatCard({ log }: { log: Log }) {
+  const { state } = useStore();
+  const now = useDemoNow();
+  const uid = state.currentUser?.id;
+  // 开场那句里的「有几件事」来自今天的真实数据（与下方「今日简报」用同一个计算）；还不知道当前用户时只显示邀请的那一句
+  const opening = chatOpening(uid ? buildTodayBrief(partnerDataOf(state), uid, now) : null);
   return (
-    <div className="card">
-      <div className="card-h">
-        <h2>和伙伴说话</h2>
-        <span className="hint">换个模型，记忆不丢</span>
-      </div>
-      <div className="srcs">
-        {MODELS.map(name => (
-          <button key={name} className={model === name ? 'src on' : 'src'} aria-pressed={model === name} onClick={() => setModel(name)}>{name}</button>
-        ))}
-      </div>
-      <div style={{ height: '26rem' }}>
-        <TabErrorBoundary name="对话区">
-          <Suspense fallback={<TabLoader />}>
-            <AiHomepageChat />
-          </Suspense>
-        </TabErrorBoundary>
-      </div>
-    </div>
+    <DemoChat
+      opening={opening}
+      log={text => {
+        log('chat-action', text);
+        demoToast(text);
+      }}
+    />
   );
 }
 
@@ -239,7 +230,7 @@ function PersonalBuddy({ log, logVersion }: { log: Log; logVersion: number }) {
   return (
     <>
       <div className="grid g-buddy">
-        <div><ChatCard /></div>
+        <div><ChatCard log={log} /></div>
         <div>
           <div className="card">
             <div className="card-h"><h2>伙伴能自己做多少</h2></div>

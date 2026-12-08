@@ -13,6 +13,10 @@
 /* 应用正文一律抗锯齿渲染，演示网页没有设置 */
 .dl { -webkit-font-smoothing: auto; }
 
+/* 演示网页里输入框和文本域没有单独设置文字颜色，用的是浏览器默认的黑色；
+   放进应用后会继承正文的深灰色，这里还原成黑色（应用原有页面除外） */
+.dl textarea:not(.dl-legacy *), .dl input:not(.dl-legacy *) { color: #000; }
+
 /* demo.css 在 .dl 上把 --card、--accent 改成了演示用的颜色值，而应用的主题变量是 HSL 三元组（见 index.css）。
    应用原有的页面（任务中心、知识库、报告等）放在 .dl-legacy 里，这里按 index.css 的取值还原，
    否则这些页面里的 bg-card、bg-accent 会失效。 */
