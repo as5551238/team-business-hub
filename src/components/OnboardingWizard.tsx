@@ -5,13 +5,15 @@
  * - 三步引导：行业 → 团队规模 → 核心关注
  * - 自动推荐目标结构、看板配置
  * - 一键应用模板配置
+ *
+ * 2026-12 登录提速：这个向导不再自动弹出。首次使用时只保留隐私同意，同意后直接进入应用；
+ * 需要时由本人在「帮助与更新说明」里点「重新查看新手引导」打开。
  */
 import { useState, useCallback, useRef } from 'react';
 import { useStore } from '@/store/useStore';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import type { GoalType } from '@/types';
 import {
-  isOnboarded,
   markOnboarded,
   recommendConfig,
   INDUSTRY_TEMPLATES,
@@ -305,9 +307,4 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
       </div>
     </div>
   );
-}
-
-/** 检查是否需要显示向导 */
-export function shouldShowOnboarding(): boolean {
-  return !isOnboarded();
 }

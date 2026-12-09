@@ -6,6 +6,8 @@
  *
  * 新增模块（整体业务 / Agent 协作 / 我的成长）单独成组、放在「工作」下方，
  * 入口受「新功能开关」控制：总开关关闭时整组不显示，本页回到原来的样子。
+ *
+ * 「系统」分组里的「帮助与更新说明」所有角色都能用，入口同样受同名开关控制。
  */
 import { useState, type ReactNode } from 'react';
 import { useStore } from '@/store/useStore';
@@ -13,7 +15,7 @@ import { getRoleLabel } from '@/lib/roleUtils';
 import { useTheme } from '@/hooks/useTheme';
 import { requestNotificationPermission, isNotificationSupported } from '@/lib/browserNotify';
 import { loadPolicy, savePolicy, type NotifyPolicy } from '@/lib/notificationPolicy';
-import { Target, FolderKanban, BookOpen, BarChart3, Settings, ShieldCheck, Sun, Moon, Bell, BellOff, ChevronRight, Sparkles, Workflow, Bot, Sprout } from 'lucide-react';
+import { Target, FolderKanban, BookOpen, BarChart3, Settings, ShieldCheck, Sun, Moon, Bell, BellOff, ChevronRight, Sparkles, Workflow, Bot, Sprout, CircleHelp } from 'lucide-react';
 import { useAssistantFeatures } from '@/lib/assistant/core';
 import { GrowthDrawer } from '@/components/assistant/AssistantPanels';
 import { canOpenPage } from '@/lib/assistant/scope';
@@ -36,6 +38,9 @@ const SYSTEM_ENTRIES: Entry[] = [
   { page: 'admin', label: '管理中心', icon: <Settings size={20} />, accent: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' },
   { page: 'privacy', label: '隐私与设置', icon: <ShieldCheck size={20} />, accent: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' },
 ];
+
+/** 「帮助与更新说明」：所有角色都能用，入口受同名开关控制 */
+const HELP_ENTRY: Entry = { page: 'help', label: '帮助与更新说明', icon: <CircleHelp size={20} />, accent: 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300' };
 
 export function MobileMe({ onNavigate, onOpenAssistant }: Props) {
   const { state } = useStore();
@@ -113,8 +118,8 @@ export function MobileMe({ onNavigate, onOpenAssistant }: Props) {
       <section aria-label="系统">
         <h3 className="text-xs font-semibold text-muted-foreground mb-2 px-1">系统</h3>
         <div className="rounded-xl bg-card border border-border divide-y divide-border overflow-hidden">
-          {SYSTEM_ENTRIES.filter(e => canOpen(e.page)).map(e => (
-            <button key={e.page} onClick={() => onNavigate(e.page)} className="w-full flex items-center gap-3 p-3 text-left active:bg-muted transition-colors">
+          {[...SYSTEM_ENTRIES, ...(features.master && features.on.help ? [HELP_ENTRY] : [])].filter(e => canOpen(e.page)).map(e => (
+            <button key={e.page} onClick={() => onNavigate(e.page)} className="w-full flex items-center gap-3 p-3 text-left active:bg-muted transition-colors" data-testid={`mobile-nav-${e.page}`}>
               <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${e.accent}`}>{e.icon}</span>
               <span className="text-sm flex-1">{e.label}</span>
               <ChevronRight size={16} className="text-muted-foreground/50" />

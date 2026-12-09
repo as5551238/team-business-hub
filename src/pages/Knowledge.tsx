@@ -19,17 +19,22 @@ import { LayoutGrid, List, Table2, Columns3, Sparkles, Check, Share2, Image as I
 import { analyzeKnowledge, shouldAutoApply, type KnowledgeSuggestion } from '@/lib/ai/knowledgeRules';
 import KnowledgeGraph from '@/pages/knowledge/KnowledgeGraph';
 import QualityCasePane from '@/pages/knowledge/QualityCasePane';
+import TemplatePane from '@/pages/knowledge/TemplatePane';
 import { isFeatureOn, useAssistantFeatures } from '@/lib/assistant/core';
+import { LayoutTemplate } from 'lucide-react';
 
 export default function KnowledgePage() {
-  const [activeTab, setActiveTab] = useState<'entries' | 'notes' | 'qcase'>('notes');
+  const [activeTab, setActiveTab] = useState<'entries' | 'notes' | 'qcase' | 'tpl'>('notes');
   // 质量问题库子模块受功能开关 qcase 控制（判断方式与上方「信息连接」开关一致）；关闭时本页与原来完全相同
   const { master } = useAssistantFeatures();
   const qcaseOn = master && isFeatureOn('qcase');
+  // 「模版」子模块同样受开关控制；关闭时本页与没有这个子模块时完全一致
+  const tplOn = master && isFeatureOn('tpl');
   const tabs = [
     { value: 'entries', label: '条目', icon: BookOpen },
     { value: 'notes', label: '笔记', icon: StickyNote },
     ...(qcaseOn ? [{ value: 'qcase', label: '质量问题库', icon: AlertTriangle }] : []),
+    ...(tplOn ? [{ value: 'tpl', label: '模版', icon: LayoutTemplate }] : []),
   ];
   return (
     <div className="h-full flex flex-col animate-fade-in">
@@ -40,13 +45,13 @@ export default function KnowledgePage() {
           <EmptyState title="条目与笔记统一管理，可关联事项" compact />
         </div>
         <div className="flex items-center gap-1">
-          <ViewModeSwitch items={tabs} value={activeTab} onChange={v => setActiveTab(v as 'entries' | 'notes' | 'qcase')} />
+          <ViewModeSwitch items={tabs} value={activeTab} onChange={v => setActiveTab(v as 'entries' | 'notes' | 'qcase' | 'tpl')} />
         </div>
       </div>
       <div className="px-4 sm:px-6"><ExternalBar /></div>
       <div className="flex-1 min-h-0 px-3 sm:px-6 pb-3 sm:pb-6">
         <div className="bg-card rounded-xl border border-border shadow-sm h-full flex flex-col">
-          {activeTab === 'entries' ? <EntriesView /> : activeTab === 'qcase' && qcaseOn ? <QualityCasePane /> : <NotesPane />}
+          {activeTab === 'entries' ? <EntriesView /> : activeTab === 'qcase' && qcaseOn ? <QualityCasePane /> : activeTab === 'tpl' && tplOn ? <TemplatePane onOpenNotes={() => setActiveTab('notes')} /> : <NotesPane />}
         </div>
       </div>
     </div>

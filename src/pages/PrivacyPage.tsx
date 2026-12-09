@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Shield, FileText, ChevronRight, ArrowLeft } from 'lucide-react';
 import { ExternalAuthorizationSection } from '@/components/assistant/AssistantAdmin';
 import { AccountSettingsSection } from '@/components/assistant/AccountSettings';
+import { completeOnboardingOnConsent } from '@/lib/onboardingAI';
 
 interface PrivacyPageProps {
   onBack?: () => void;
@@ -164,6 +165,13 @@ export function ConsentDialog({ onAccept, onDecline }: { onAccept: () => void; o
   const [showPrivacy, setShowPrivacy] = useState(false);
   const CONSENT_KEY = 'tbh-privacy-consented';
 
+  /** 同意：记下同意，并把两处新手引导记为已完成（登录提速：同意后直接进入应用，不再接着弹出新手引导） */
+  function accept() {
+    try { localStorage.setItem(CONSENT_KEY, String(Date.now())); } catch {}
+    completeOnboardingOnConsent();
+    onAccept();
+  }
+
   // Check if already consented — must be in useEffect to avoid side effects during render
   useEffect(() => {
     try {
@@ -193,10 +201,7 @@ export function ConsentDialog({ onAccept, onDecline }: { onAccept: () => void; o
           <div className="sticky bottom-0 bg-card dark:bg-gray-800 border-t border-gray-200 dark:border-gray-700 p-4 flex gap-3">
             <button onClick={() => setShowPrivacy(false)} className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-gray-700">返回</button>
             <button
-              onClick={() => {
-                try { localStorage.setItem(CONSENT_KEY, String(Date.now())); } catch {}
-                onAccept();
-              }}
+              onClick={accept}
               className="flex-1 px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-700"
             >我已阅读并同意</button>
           </div>
@@ -246,10 +251,7 @@ export function ConsentDialog({ onAccept, onDecline }: { onAccept: () => void; o
             className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700"
           >不同意</button>
           <button
-            onClick={() => {
-              try { localStorage.setItem(CONSENT_KEY, String(Date.now())); } catch {}
-              onAccept();
-            }}
+            onClick={accept}
             className="flex-1 px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm hover:bg-indigo-700 font-medium"
           >我已阅读并同意</button>
         </div>

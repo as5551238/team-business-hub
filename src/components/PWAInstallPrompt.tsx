@@ -5,6 +5,7 @@
  * - 鸿蒙: 类安卓流程 + 桌面快捷方式提示
  * - 微信内嵌: 引导"···→在浏览器打开"后安装（微信 webview 不支持安装）
  * v2: dismiss 改为 7 天冷却（非永久关闭）；主动安装逻辑收敛到 lib/pwaInstall
+ * v3（2026-12 登录提速）：第一次使用不出现；从第二次打开应用开始，并且进入应用满 30 秒以后才自动出现（规则见 lib/pwaPromptTiming）
  */
 import { useState, useEffect, useCallback } from 'react';
 import { Download, X, Smartphone, Share, PlusCircle } from 'lucide-react';
@@ -13,6 +14,7 @@ import {
   getInstallGuide, getPWAInstallState, hasDeferredPrompt, trackInstallFunnel,
   type InstallPlatform,
 } from '@/lib/pwaInstall';
+import { recordAppVisit, installPromptWaitMs } from '@/lib/pwaPromptTiming';
 
 // 模块级只注册一次事件捕获（不随组件挂载丢失事件）
 initPWAInstallCapture();
@@ -36,12 +38,17 @@ export function PWAInstallPrompt() {
     // 冷却期内（用户点过"暂不需要"）不自动弹；主动入口仍然可用
     if (s.inCooldown) return;
 
+    // 登录提速：第一次使用不出现；从第二次打开应用开始，并且进入应用满 30 秒以后才出现。
+    // 存储不可用、无法判断是第几次访问时也不出现。
+    const wait = installPromptWaitMs(recordAppVisit(), Date.now());
+    if (wait === null) return;
+
     const delay = setTimeout(() => setCanDirectInstall(hasDeferredPrompt()), 800);
     // 自动横幅：Android（事件已捕获）直接弹；iOS/鸿蒙/微信 弹引导型横幅
     const showTimer = setTimeout(() => {
       setShowBanner(true);
       trackInstallFunnel('banner_exposure', { canDirectInstall: hasDeferredPrompt() });
-    }, 1500);
+    }, wait);
     return () => { clearTimeout(delay); clearTimeout(showTimer); };
   }, []);
 

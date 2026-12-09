@@ -7,7 +7,6 @@ import type { Permission, ItemType } from '@/types';
 import type { Notification } from '@/types';
 import { QuickCreateModal } from '@/components/QuickCreateModal';
 import { CommandPalette } from '@/components/CommandPalette';
-import { OnboardingWizard, shouldShowOnboarding } from '@/components/OnboardingWizard';
 import { useTheme } from '@/hooks/useTheme';
 import { PageTransition } from '@/components/ui/motion';
 import { computeUserLevel, isFeatureVisible, getLevelDescription, setUserLevel, recordAction } from '@/lib/progressiveDisclosure';
@@ -42,7 +41,7 @@ import {
   Settings, Cloud, CloudOff, Loader2, FileText, Eye, Users2,
   LogOut, BookOpen, Building2, PanelLeftClose, PanelLeft,
   ChevronsLeft, ChevronsRight, Plus, Minus, Maximize2, Edit2, Trash2, Check,
-  Moon, Sun, Monitor, Sparkles, MessageSquare, Bot
+  Moon, Sun, Monitor, Sparkles, MessageSquare, Bot, CircleHelp
 } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { CURRENT_USER_KEY } from '@/store/types';
@@ -52,7 +51,7 @@ import { DemoShell } from '@/components/demoLayout/DemoShell';
 export type DensityMode = 'comfortable' | 'compact';
 export const DensityContext = React.createContext<DensityMode>('comfortable');
 
-type Page = 'dashboard' | 'goals' | 'projects' | 'tasks' | 'insight' | 'knowledge' | 'admin' | 'health' | 'privacy' | 'biz' | 'agents' | 'partner';
+type Page = 'dashboard' | 'goals' | 'projects' | 'tasks' | 'insight' | 'knowledge' | 'admin' | 'health' | 'privacy' | 'biz' | 'agents' | 'partner' | 'help';
 
 interface LayoutProps {
   currentPage: Page;
@@ -128,7 +127,8 @@ const NotificationDropdown = React.memo(function NotificationDropdown({ notifica
       </div>
       <div className="max-h-80 overflow-y-auto">
         {notifications.slice(0, 8).map(n => {
-          const targetPage = n.relatedType === 'goal' ? 'goals' : n.relatedType === 'project' ? 'projects' : n.relatedType === 'task' ? 'tasks' : n.relatedType === 'note' ? 'knowledge' : null;
+          // 没有关联事项的通知（例如同步失败、成员提交的使用反馈）只标记为已读，不跳转页面
+          const targetPage = n.relatedId ? (n.relatedType === 'goal' ? 'goals' : n.relatedType === 'project' ? 'projects' : n.relatedType === 'task' ? 'tasks' : n.relatedType === 'note' ? 'knowledge' : null) : null;
           return (
             <div key={n.id} className={`px-4 py-3 border-b border-border/50 hover:bg-muted/50 cursor-pointer transition-colors ${!n.read ? 'bg-primary/5' : ''}`}
               onClick={() => { onMarkRead(n.id); if (targetPage) onNavigate(targetPage, n.relatedId, n.relatedType); }}>
@@ -262,12 +262,13 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
   const [showTeamSelector, setShowTeamSelector] = useState(false);
   // 新功能开关：订阅变化，管理员在设置里切换后，侧边栏和成长按钮立即显示或隐藏
   const assistantFeatures = useAssistantFeatures();
+  // 「帮助与更新说明」：所有角色都能用，入口受同名开关控制
+  const helpOn = assistantFeatures.master && assistantFeatures.on.help;
   const [offlineWrites, setOfflineWrites] = useState(0);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [quickCreateType, setQuickCreateType] = useState<'task' | 'goal' | 'project' | 'note'>('task');
-  const [showOnboarding, setShowOnboarding] = useState(() => shouldShowOnboarding());
   const [density, setDensity] = useState<DensityMode>(() => {
     try { const d = localStorage.getItem('tbh-density'); if (d === 'comfortable' || d === 'compact') return d; } catch {} return 'comfortable';
   });
@@ -728,7 +729,6 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
           }}
         />
         <QuickCreateModal open={quickCreateOpen} onClose={() => setQuickCreateOpen(false)} initialType={quickCreateType} />
-        {showOnboarding && <OnboardingWizard onComplete={() => setShowOnboarding(false)} />}
         <PWAInstallPrompt />
       </>
     );
@@ -831,6 +831,11 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
                 <Settings size={14} /><span>设置</span>
               </button>
             )}
+            {helpOn && (
+              <button onClick={() => handlePageClick('help')} className={`w-full flex items-center gap-2 px-3 py-1.5 text-xs rounded transition-colors ${currentPage === 'help' ? 'bg-sidebar-accent text-sidebar-primary font-medium' : 'text-sidebar-foreground/80 hover:bg-sidebar-accent'}`} data-testid="nav-help" aria-current={currentPage === 'help' ? 'page' : undefined}>
+                <CircleHelp size={14} /><span>帮助与更新说明</span>
+              </button>
+            )}
           </div>
         ); })()}
 
@@ -868,9 +873,16 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
               })()}
             </>
           ) : (
-            <button className="p-2 rounded hover:bg-sidebar-accent transition-colors" onClick={cycleSidebarMode} title="展开侧边栏">
-              <ChevronsRight size={16} className="text-sidebar-foreground/50" />
-            </button>
+            <>
+              {helpOn && (
+                <button className="p-2.5 rounded hover:bg-sidebar-accent transition-colors" onClick={() => handlePageClick('help')} title="帮助与更新说明" aria-label="帮助与更新说明" data-testid="nav-help">
+                  <CircleHelp size={16} className="text-sidebar-foreground/50" />
+                </button>
+              )}
+              <button className="p-2 rounded hover:bg-sidebar-accent transition-colors" onClick={cycleSidebarMode} title="展开侧边栏">
+                <ChevronsRight size={16} className="text-sidebar-foreground/50" />
+              </button>
+            </>
           )}
         </div>
 
@@ -1074,7 +1086,6 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
       {/* Mobile long-press context menu */}
       {contextMenu && <MobileContextMenu x={contextMenu.x} y={contextMenu.y} items={contextMenuItems} onClose={() => setContextMenu(null)} onAction={handleContextAction} />}
       {showGrowth && <Suspense fallback={null}><GrowthDrawer onClose={() => setShowGrowth(false)} /></Suspense>}
-      {showOnboarding && <OnboardingWizard onComplete={() => setShowOnboarding(false)} />}
       <MobileMoreSheet
         open={moreSheetOpen}
         onClose={() => setMoreSheetOpen(false)}

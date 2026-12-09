@@ -3,6 +3,8 @@ import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { useStore } from '@/store/useStore';
 import { noteVisibleTo } from '@/store/hooks';
 import { isNoteDeleted } from '@/store/noteMeta';
+import { useAssistantFeatures } from '@/lib/assistant/core';
+import { ordinaryNotes } from '@/lib/noteList';
 import { Search, Target, FolderKanban, CheckSquare, Settings, LayoutDashboard, X, Plus, Zap, BarChart3, GitBranch, Users, Command, ArrowRight, StickyNote } from 'lucide-react';
 
 // ===== 增强命令定义 =====
@@ -77,18 +79,21 @@ export function CommandPalette({ open, onClose, onNavigate, onPageChange, onNavi
   // 点击任务→导航到任务中心并打开详情（tbh-open-detail，Tasks/Goals 已监听）；
   // 笔记→知识库；成员→管理中心（团队页）
   const { state } = useStore();
+  // 质量问题库的记录也是笔记：开关打开时只在质量问题库里显示，搜索笔记时不再出现
+  const features = useAssistantFeatures();
+  const qualityCaseOn = features.master && features.on.qcase;
   const searchResults = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (q.length < 1) return { tasks: [] as typeof state.tasks, notes: [] as typeof state.notes, members: [] as typeof state.members };
     const uid = state.currentUser?.id;
     const tasks = state.tasks.filter(t => !t.deletedAt && (t.title || '').toLowerCase().includes(q)).slice(0, 3);
-    const notes = state.notes
+    const notes = ordinaryNotes(state.notes, qualityCaseOn)
       .filter(n => noteVisibleTo(n, uid) && !isNoteDeleted(n.tags))
       .filter(n => (n.title || '').toLowerCase().includes(q) || (n.content || '').toLowerCase().includes(q))
       .slice(0, 3);
     const members = state.members.filter(m => m.status === 'active' && (m.name || '').toLowerCase().includes(q)).slice(0, 3);
     return { tasks, notes, members };
-  }, [query, state.tasks, state.notes, state.members, state.currentUser?.id]);
+  }, [query, state.tasks, state.notes, state.members, state.currentUser?.id, qualityCaseOn]);
   const hasSearchResults = searchResults.tasks.length + searchResults.notes.length + searchResults.members.length > 0;
 
   const openSearchTarget = useCallback((kind: 'task' | 'note' | 'member', id: string) => {

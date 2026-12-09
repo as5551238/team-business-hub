@@ -147,3 +147,17 @@ export function isOnboarded(): boolean {
 export function markOnboarded() {
   try { localStorage.setItem('tbh-onboarded', 'true'); } catch {}
 }
+
+/** 工作台里「新手引导」卡片的关闭标记（原来的键，工作台页面继续使用） */
+export const DASHBOARD_ONBOARDING_DONE_KEY = 'tbh-onboarding-done';
+
+/**
+ * 用户同意隐私声明时调用：两处新手引导（引导向导、工作台里的新手引导卡片）都记为已完成。
+ * 2026-12 登录提速：首次使用时只保留隐私同意这一个弹窗，同意后直接进入应用；
+ * 新手引导不再自动出现，需要时可以从「帮助与更新说明」里重新打开。
+ * 存储不可用时静默忽略（与 markOnboarded 一致）。
+ */
+export function completeOnboardingOnConsent(): void {
+  markOnboarded();
+  try { localStorage.setItem(DASHBOARD_ONBOARDING_DONE_KEY, '1'); } catch { /* 存储不可用时忽略 */ }
+}

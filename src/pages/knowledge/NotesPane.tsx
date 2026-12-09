@@ -23,6 +23,8 @@ import { aiNoteAnalysis, isNoteAiThrottled, type NoteAiResult } from '@/lib/note
 import { buildShareText, buildMailtoUrl, buildSharePayload, canUseWebShare } from '@/lib/noteShare';
 import type { Note } from '@/types';
 import { canSeeAllNotes } from '@/lib/assistant/scope';
+import { useAssistantFeatures } from '@/lib/assistant/core';
+import { ordinaryNotes } from '@/lib/noteList';
 
 /**
  * 统一笔记面板（Phase1-P1 合并 NotesView/NotesTab，消除~95%重复代码）
@@ -44,7 +46,16 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
   const members = state.members;
   // 可见范围（规则在 lib/assistant/scope.ts）：「工作」文件夹全员可见，其他文件夹只有创建者本人可见，列表、搜索、按文件夹筛选都经过它。
   // 管理员的全量视图只在「个人聚焦与可见范围」开关关闭时保留；开关打开后管理员也不能查看他人的私人笔记
-  const { notes, visibleNotes, trashNotes, addNote, updateNote, deleteNote, restoreNote, purgeNote } = useNotes(undefined, { all: isAdmin && canSeeAllNotes(currentUser) });
+  const rawNotes = useNotes(undefined, { all: isAdmin && canSeeAllNotes(currentUser) });
+  const { addNote, updateNote, deleteNote, restoreNote, purgeNote } = rawNotes;
+  // 质量问题库的记录也是一条笔记。质量问题库开关打开时，它们只在那个页签里显示，
+  // 这里按普通笔记处理时全部去掉：列表、搜索、按文件夹筛选、分类、回收站和数量统计都不再出现；开关关闭时与原来完全一样
+  // （判断方式与知识库页面的「质量问题库」页签一致：总开关和质量问题库开关都打开才排除）
+  const features = useAssistantFeatures();
+  const qualityCaseOn = features.master && features.on.qcase;
+  const notes = ordinaryNotes(rawNotes.notes, qualityCaseOn);
+  const visibleNotes = ordinaryNotes(rawNotes.visibleNotes, qualityCaseOn);
+  const trashNotes = ordinaryNotes(rawNotes.trashNotes, qualityCaseOn);
   const [folderFilter, setFolderFilter] = useState('全部');
   const [noteSearch, setNoteSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('全部分类');
@@ -109,7 +120,8 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
   useEffect(() => {
     if (purgeRanRef.current) return;
     purgeRanRef.current = true;
-    const expired = visibleNotes.filter(n => isTrashExpired(n.tags));
+    // 已删除的质量问题记录不显示在笔记回收站里，但和普通笔记一样只保留 30 天，到期后在这里一并清理
+    const expired = rawNotes.visibleNotes.filter(n => isTrashExpired(n.tags));
     if (expired.length > 0) expired.forEach(n => purgeNote(n.id));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

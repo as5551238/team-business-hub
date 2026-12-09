@@ -8,6 +8,7 @@
  * 演示的样式在 demo.css 里，这里只引入一次。
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { CircleHelp } from 'lucide-react';
 import { NAV_LAYOUT_PARALLEL_UNTIL, useNavLayout, type NavLayout } from '@/lib/navLayout';
 import { requestDashboardTab } from '@/lib/dashboardTab';
 import type { CollabUser } from '@/lib/collab';
@@ -15,6 +16,7 @@ import { useStore } from '@/store/useStore';
 import { useViewingMember } from '@/store/hooks';
 import { isManagerRole } from '@/lib/roleUtils';
 import { ADMIN_ONLY_PAGES, canOpenPage, canUseTeamFeatures } from '@/lib/assistant/scope';
+import { useAssistantFeatures } from '@/lib/assistant/core';
 import { recordAction } from '@/lib/progressiveDisclosure';
 import { TabErrorBoundary } from '@/components/TabErrorBoundary';
 import { AdminOnlyNotice } from '@/components/assistant/AdminOnlyNotice';
@@ -50,6 +52,9 @@ const DEMO_PAGE_TITLE: Record<string, string> = {
 /** 先显示演示样式的列表页、可以打开完整页面的三个页面 */
 const LIST_PAGES = new Set(['tasks', 'knowledge', 'insight']);
 
+/** 「帮助与更新说明」：所有角色都能用的页面，入口受同名开关控制 */
+const HELP_ITEM = { page: 'help', label: '帮助与更新说明', icon: <CircleHelp size={20} /> };
+
 interface DemoShellProps {
   currentPage: string;
   onPageChange: (page: string) => void;
@@ -61,6 +66,8 @@ interface DemoShellProps {
 export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: DemoShellProps) {
   const { state } = useStore();
   const [layout, toggleLayout] = useNavLayout();
+  const features = useAssistantFeatures();
+  const helpOn = features.master && features.on.help;
   const { viewingMemberId, isTeamView, setViewingMember } = useViewingMember();
   const me = state.currentUser;
   // 任务中心、知识库、报告：默认显示演示样式的列表页，点「打开完整页面」后才显示应用原有的页面
@@ -213,6 +220,17 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
               >
                 <span>⚙</span>设置
               </button>}
+              {/* 帮助与更新说明：所有角色都能用，放在侧边栏底部；没有「设置」时由它占住底部 */}
+              {helpOn && <button
+                type="button"
+                className={'nav-btn' + (currentPage === 'help' ? ' active' : '')}
+                style={hiddenPages.includes('admin') ? { marginTop: 'auto' } : undefined}
+                aria-current={currentPage === 'help' ? 'page' : undefined}
+                data-testid="nav-help"
+                onClick={() => go('help')}
+              >
+                <span>帮</span>帮助与更新说明
+              </button>}
             </div>
             <div style={{ marginTop: 'auto', fontSize: 11, color: 'var(--mute)', padding: '8px 8px 0' }}>{sideNote}</div>
           </aside>
@@ -226,6 +244,7 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
           onQuickAction={quickAction}
           viewSwitch={viewSwitch}
           hiddenPages={hiddenPages}
+          extraItems={helpOn ? [HELP_ITEM] : []}
           note={sideNote}
         />
       )}

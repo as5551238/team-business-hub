@@ -6,6 +6,7 @@
  * - 中间一个凸起的「＋」：打开快捷操作面板（记一条 / 新建项目 / 写进展）；
  * - 「更多」是从底部弹出的抽屉，收着其余入口（任务中心、知识库、报告、设置）
  *   和「我的视角 / 管理者视角」（只有管理层角色显示，判断与左侧栏相同）。
+ *   外壳可以通过 extraItems 往里加入口（例如所有角色都能用的「帮助与更新说明」）。
  * 当前页面对应的入口高亮。可点区域都不小于 44 × 44 像素（样式在 DemoShellBase.css）。
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -97,9 +98,11 @@ interface DemoMobileNavProps {
   note?: string;
   /** 不显示的入口（例如只对管理员开放的「设置」） */
   hiddenPages?: readonly string[];
+  /** 追加到「更多」里的入口，例如「帮助与更新说明」 */
+  extraItems?: ReadonlyArray<{ page: string; label: string; icon: ReactNode }>;
 }
 
-export function DemoMobileNav({ currentPage, onNavigate, onQuickAction, viewSwitch, hiddenPages = [], note }: DemoMobileNavProps) {
+export function DemoMobileNav({ currentPage, onNavigate, onQuickAction, viewSwitch, hiddenPages = [], extraItems = [], note }: DemoMobileNavProps) {
   /** 当前打开的面板：没有、「＋」的面板、「更多」抽屉 */
   const [panel, setPanel] = useState<'none' | 'quick' | 'more'>('none');
   /** 打开面板的按钮：面板关闭后把焦点还给它 */
@@ -128,7 +131,7 @@ export function DemoMobileNav({ currentPage, onNavigate, onQuickAction, viewSwit
     };
   }, [panel]);
 
-  const moreItems = MORE.filter(item => !hiddenPages.includes(item.page));
+  const moreItems = [...MORE, ...extraItems].filter(item => !hiddenPages.includes(item.page));
   const moreActive = moreItems.some(item => item.page === currentPage);
 
   return (
@@ -198,7 +201,7 @@ export function DemoMobileNav({ currentPage, onNavigate, onQuickAction, viewSwit
               type="button"
               className="dm-row"
               aria-current={currentPage === page ? 'page' : undefined}
-              data-testid={page === 'admin' ? 'nav-settings' : undefined}
+                data-testid={page === 'admin' ? 'nav-settings' : page === 'help' ? 'nav-help' : undefined}
               onClick={() => {
                 close();
                 onNavigate(page);

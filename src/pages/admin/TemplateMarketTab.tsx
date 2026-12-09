@@ -18,172 +18,19 @@ import {
   Lightbulb,
   Rocket,
   CheckCircle2,
-  Eye,
-  Clock,
   Star,
-  Tag,
   FileText,
   Share2,
-  Link2,
-  Copy,
   Check,
 } from 'lucide-react';
-import { EmptyState } from '@/components/ui/EmptyState';
+import { TEMPLATE_CATALOG, deployProjectTemplate, type BuiltinProjectTemplate } from '@/lib/templateDeploy';
 
 // ===== 类型定义 =====
 
 type TemplateCategory = 'business' | 'education' | 'personal' | 'startup' | 'all';
 
-interface ProjectTemplate {
-  id: string;
-  name: string;
-  description: string;
-  category: TemplateCategory;
-  industry?: string;
-  author: string;
-  rating: number;
-  useCount: number;
-  tags: string[];
-  goals: Array<{ title: string; keyResults: string[] }>;
-  projects: Array<{ title: string; taskCount: number }>;
-  preview: string;
-}
-
-// ===== 模板目录 =====
-
-const TEMPLATE_CATALOG: ProjectTemplate[] = [
-  {
-    id: 'tpl-okr-quarterly',
-    name: '季度OKR管理',
-    description: '标准季度OKR管理模板，包含目标设定、KR追踪、周报汇总标准流程',
-    category: 'business',
-    industry: 'IT',
-    author: 'TBH Team',
-    rating: 4.7,
-    useCount: 342,
-    tags: ['OKR', '季度', '目标管理', '标准流程'],
-    goals: [
-      { title: 'Q3 产品增长目标', keyResults: ['月活用户增长30%', '付费转化率提升至5%', 'NPS评分达到45+'] },
-      { title: 'Q3 技术架构升级', keyResults: ['核心接口P99<200ms', '系统可用性99.9%', '技术债减少50%'] },
-    ],
-    projects: [{ title: '增长实验', taskCount: 12 }, { title: '架构优化', taskCount: 8 }],
-    preview: '季度OKR标准模板，3个目标×3个KR，配套周报和复盘流程',
-  },
-  {
-    id: 'tpl-product-launch',
-    name: '产品发布管理',
-    description: '新产品发布全流程管理模板，从需求确认到上线监控',
-    category: 'startup',
-    industry: 'IT',
-    author: 'TBH Team',
-    rating: 4.5,
-    useCount: 198,
-    tags: ['产品发布', '项目管理', '上线', '新功能'],
-    goals: [
-      { title: 'V2.0 成功发布', keyResults: ['0个P0bug', '发布当天稳定性99.5%', '用户满意度4.0+'] },
-    ],
-    projects: [{ title: '需求确认', taskCount: 6 }, { title: '开发冲刺', taskCount: 15 }, { title: '测试验收', taskCount: 10 }, { title: '上线监控', taskCount: 4 }],
-    preview: '产品发布全流程，4个项目阶段，35个标准任务，0个P0bug目标',
-  },
-  {
-    id: 'tpl-team-onboarding',
-    name: '新人入职引导',
-    description: '新成员入职标准化模板，覆盖环境配置、培训、试用评估',
-    category: 'business',
-    industry: 'IT',
-    author: 'TBH Team',
-    rating: 4.3,
-    useCount: 156,
-    tags: ['入职', '培训', '新人', '标准化'],
-    goals: [
-      { title: '新人30天独立上手', keyResults: ['7天内完成环境配置', '14天内独立完成首个任务', '30天通过试用期评估'] },
-    ],
-    projects: [{ title: '第1周：环境与认知', taskCount: 8 }, { title: '第2周：实践任务', taskCount: 6 }, { title: '第3-4周：独立贡献', taskCount: 5 }],
-    preview: '30天新人入职引导，3个项目阶段，19个标准任务',
-  },
-  {
-    id: 'tpl-course-project',
-    name: '课程项目管理',
-    description: '教育场景项目管理模板，适用于课程作业、毕业设计、小组项目',
-    category: 'education',
-    industry: '教育',
-    author: 'Community',
-    rating: 4.0,
-    useCount: 89,
-    tags: ['教育', '课程', '毕业设计', '团队协作'],
-    goals: [
-      { title: '课程项目完成', keyResults: ['按时提交中期报告', '最终答辩评分≥85', '团队贡献度均衡'] },
-    ],
-    projects: [{ title: '选题与规划', taskCount: 4 }, { title: '开发与实现', taskCount: 10 }, { title: '文档与答辩', taskCount: 5 }],
-    preview: '课程项目模板，3个阶段，19个任务，含中期检查和答辩准备',
-  },
-  {
-    id: 'tpl-personal-growth',
-    name: '个人成长计划',
-    description: '个人技能提升和习惯养成模板，覆盖学习、健身、阅读等维度',
-    category: 'personal',
-    industry: '通用',
-    author: 'Community',
-    rating: 4.2,
-    useCount: 215,
-    tags: ['个人', '习惯', '成长', '学习'],
-    goals: [
-      { title: '年度技能提升', keyResults: ['掌握2项新技能', '获得1项认证', '完成3个实战项目'] },
-      { title: '健康习惯养成', keyResults: ['每周运动3次', '每日睡眠7小时+', '体重维持目标范围'] },
-    ],
-    projects: [{ title: '技能学习', taskCount: 8 }, { title: '健康习惯', taskCount: 6 }],
-    preview: '个人成长双维度模板：技能提升+健康习惯，14个跟踪任务',
-  },
-  {
-    id: 'tpl-startup-mvp',
-    name: 'MVP 快速验证',
-    description: '初创产品MVP验证模板，快速验证想法、收集反馈、迭代决策',
-    category: 'startup',
-    industry: '初创',
-    author: 'TBH Team',
-    rating: 4.6,
-    useCount: 127,
-    tags: ['创业', 'MVP', '验证', '精益'],
-    goals: [
-      { title: 'MVP 验证通过', keyResults: ['2周内完成MVP', '获得50个种子用户', '核心假设验证率≥60%'] },
-    ],
-    projects: [{ title: '假设定义', taskCount: 3 }, { title: '最小开发', taskCount: 8 }, { title: '用户验证', taskCount: 5 }, { title: '复盘决策', taskCount: 3 }],
-    preview: '精益创业MVP模板，4阶段19任务，核心假设→最小开发→用户验证→决策',
-  },
-  {
-    id: 'tpl-manufacturing-qc',
-    name: '制造业品质管理',
-    description: '制造业品质管控全流程模板，覆盖来料检验、制程管控、出货检验和持续改善',
-    category: 'business',
-    industry: '制造',
-    author: 'TBH Team',
-    rating: 4.4,
-    useCount: 88,
-    tags: ['制造业', '品质管理', 'QC', '持续改善', '流程管控'],
-    goals: [
-      { title: '产品良率提升至98%', keyResults: ['来料合格率≥99%', '制程直通率≥97%', '客户投诉降低50%'] },
-      { title: '质量体系有效运行', keyResults: ['ISO审核0个重大不符合', '8D报告按时关闭率100%', 'SPC关键工序全覆盖'] },
-    ],
-    projects: [{ title: '来料检验改善', taskCount: 6 }, { title: '制程管控优化', taskCount: 8 }, { title: '客诉根因分析', taskCount: 5 }],
-    preview: '制造业品质管理模板，3个项目19个任务，覆盖IQC/IPQC/OQC全流程和8D闭环',
-  },
-  {
-    id: 'tpl-finance-risk',
-    name: '金融风控项目',
-    description: '金融行业风控项目管理模板，覆盖风险评估、合规检查、审计追踪和监管报送',
-    category: 'business',
-    industry: '金融',
-    author: 'TBH Team',
-    rating: 4.5,
-    useCount: 73,
-    tags: ['金融', '风控', '合规', '审计', '监管'],
-    goals: [
-      { title: '年度风控体系达标', keyResults: ['风险评估覆盖率100%', '监管处罚事件0起', '合规培训完成率100%'] },
-    ],
-    projects: [{ title: '风险评估', taskCount: 7 }, { title: '合规检查', taskCount: 6 }, { title: '审计整改', taskCount: 5 }, { title: '监管报送', taskCount: 4 }],
-    preview: '金融风控模板，4个项目22个任务，覆盖风险评估→合规检查→审计整改→监管报送全链路',
-  },
-];
+/** 内置项目模板的目录在 lib/templateDeploy.ts，与知识库的「模版」子模块共用同一份 */
+type ProjectTemplate = BuiltinProjectTemplate;
 
 const CATEGORY_CONFIG: Record<TemplateCategory, { label: string; icon: typeof Briefcase; color: string }> = {
   business: { label: '企业管理', icon: Briefcase, color: 'text-blue-600 bg-blue-100' },
@@ -347,74 +194,8 @@ export function TemplateMarketTab() {
   const handleDeploy = useCallback((templateId: string) => {
     const template = TEMPLATE_CATALOG.find(t => t.id === templateId);
     if (!template) return;
-
-    // 创建目标
-    for (const goalDef of template.goals) {
-      dispatch({
-        type: 'ADD_GOAL',
-        payload: {
-          title: goalDef.title,
-          description: `来自模板: ${template.name}`,
-          status: 'todo',
-          priority: 'medium',
-          type: 'okr',
-          keyResults: goalDef.keyResults.map((kr, i) => ({
-            id: `kr-${Date.now()}-${i}`,
-            title: kr,
-            currentValue: 0,
-            targetValue: 100,
-            unit: '%',
-            selected: true,
-          })),
-          selectedKRIds: [],
-          tags: [],
-          category: template.category || '',
-          parentId: null,
-          level: 0,
-          appType: 'personal',
-          startDate: new Date().toISOString().split('T')[0],
-          endDate: new Date(Date.now() + 90 * 86400000).toISOString().split('T')[0],
-          leaderId: '',
-          supporterIds: [],
-          attachments: [],
-          trackingRecords: [],
-          repeatCycle: 'none',
-          discussionThreadId: null,
-          summary: '',
-          teamId: '__default__',
-        },
-      });
-    }
-
-    // 创建项目
-    for (const projDef of template.projects) {
-      dispatch({
-        type: 'ADD_PROJECT',
-        payload: {
-          title: projDef.title,
-          description: `来自模板: ${template.name}`,
-          status: 'todo',
-          priority: 'medium',
-          category: template.category || '',
-          parentId: null,
-          goalId: null,
-          appType: 'personal',
-          startDate: new Date().toISOString().split('T')[0],
-          endDate: new Date(Date.now() + 90 * 86400000).toISOString().split('T')[0],
-          leaderId: '',
-          supporterIds: [],
-          tags: [],
-          attachments: [],
-          trackingRecords: [],
-          repeatCycle: 'none',
-          discussionThreadId: null,
-          summary: '',
-          teamId: '__default__',
-          taskCount: 0,
-        },
-      });
-    }
-
+    // 与知识库「模版」子模块的一键部署是同一个函数
+    deployProjectTemplate(template, dispatch);
     setDeployedIds(prev => new Set([...prev, templateId]));
   }, [dispatch]);
 

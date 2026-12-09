@@ -1,0 +1,120 @@
+/**
+ * 现有布局的侧边栏：「帮助与更新说明」入口
+ * 所有角色都能用，放在侧边栏底部；入口受同名开关控制，关闭后不显示
+ */
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import type { AppState, Member } from '@/types';
+import { ensureAppStateDefaults } from '@/store/types';
+import { setFeature, setMaster } from '@/lib/assistant/core';
+
+// jsdom 没有 matchMedia：侧边栏宽度、主题和「是否已安装」的检测会用到，这里替换成空实现
+Object.defineProperty(window, 'matchMedia', {
+  writable: true, configurable: true,
+  value: vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
+});
+
+let mockState: AppState;
+vi.mock('@/store/useStore', () => ({
+  useStore: () => ({
+    state: mockState, dispatch: vi.fn(), connectSupabase: vi.fn(), connectionMode: 'local', stateRef: { current: mockState },
+    undoInfo: { canUndo: false, canRedo: false, undoLabel: null, redoLabel: null },
+  }),
+}));
+// 在线协作需要网络通道，这里替换成空实现
+vi.mock('@/lib/collab', () => ({
+  useCollabPresence: () => ({ onlineUsers: [], updateCursor: () => {} }),
+}));
+
+import Layout from './Layout';
+
+const MEMBER: Member = {
+  id: 'li', name: '李聪', nickname: '', wechatId: '', phone: '', email: '', role: 'member', department: '', avatar: '李',
+  status: 'active', joinDate: '2026-01-01', permissions: [], teamId: '__default__',
+};
+
+type LayoutProps = Parameters<typeof Layout>[0];
+
+function renderLayout(page: LayoutProps['currentPage'], onPageChange = vi.fn()) {
+  return render(<Layout currentPage={page} onPageChange={onPageChange} currentUser={MEMBER}>页面内容</Layout>);
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  setMaster(true);
+  setFeature('help', true);
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1280 });
+  mockState = ensureAppStateDefaults({ members: [MEMBER], currentUser: MEMBER, viewingMemberId: 'li', currentTeamId: '__default__' } as AppState);
+});
+afterEach(() => { cleanup(); localStorage.clear(); });
+
+/** 打开右上角的通知列表 */
+function openNotifications() {
+  fireEvent.click(screen.getByRole('button', { name: '通知' }));
+  return screen.getByRole('region', { name: '通知列表' });
+}
+
+describe('现有布局的侧边栏：帮助与更新说明的入口', () => {
+  it('入口在侧边栏底部，点击后跳转到帮助页面', () => {
+    const onPageChange = vi.fn();
+    const view = renderLayout('dashboard', onPageChange);
+    const sidebar = view.container.querySelector('aside') as HTMLElement;
+    const entry = within(sidebar).getByTestId('nav-help');
+    expect(entry.textContent).toContain('帮助与更新说明');
+    fireEvent.click(entry);
+    expect(onPageChange).toHaveBeenCalledWith('help');
+  });
+
+  it('打开帮助页面时入口显示为当前页面，页面名称是「帮助与更新说明」', () => {
+    const view = renderLayout('help');
+    const sidebar = view.container.querySelector('aside') as HTMLElement;
+    expect(within(sidebar).getByTestId('nav-help').getAttribute('aria-current')).toBe('page');
+  });
+
+  it('帮助开关关闭时没有入口', () => {
+    setFeature('help', false);
+    const view = renderLayout('dashboard');
+    const sidebar = view.container.querySelector('aside') as HTMLElement;
+    expect(within(sidebar).queryByTestId('nav-help')).toBeNull();
+  });
+
+  it('正在使用时切换开关，入口立即出现或消失', () => {
+    setFeature('help', false);
+    renderLayout('dashboard');
+    expect(screen.queryByTestId('nav-help')).toBeNull();
+    act(() => { setFeature('help', true); });
+    expect(screen.getByTestId('nav-help')).toBeTruthy();
+    act(() => { setFeature('help', false); });
+    expect(screen.queryByTestId('nav-help')).toBeNull();
+  });
+
+  it('新手引导不再自动弹出：首次使用（没有完成标记）时侧边栏里也没有引导向导', () => {
+    localStorage.removeItem('tbh-onboarded');
+    renderLayout('dashboard');
+    expect(screen.queryByRole('dialog', { name: '引导向导' })).toBeNull();
+  });
+});
+
+describe('现有布局的通知列表：没有关联事项的通知', () => {
+  it('成员提交的使用反馈没有关联事项：点一下只标记为已读，不跳转页面', () => {
+    const onPageChange = vi.fn();
+    mockState = ensureAppStateDefaults({
+      members: [MEMBER], currentUser: MEMBER, viewingMemberId: 'li', currentTeamId: '__default__',
+      notifications: [{ id: 'nfb_f1_boss', type: 'assigned', title: '收到一条使用反馈', message: '李聪 在「帮助与更新说明」里提交了反馈：导出时少了一列', relatedId: '', relatedType: 'note', memberId: 'li', read: false, createdAt: '2026-12-09T08:00:00.000Z' }],
+    } as AppState);
+    renderLayout('dashboard', onPageChange);
+    fireEvent.click(within(openNotifications()).getByText('收到一条使用反馈'));
+    expect(onPageChange).not.toHaveBeenCalled();
+  });
+
+  it('有关联事项的通知照常跳转到对应的页面', () => {
+    const onPageChange = vi.fn();
+    mockState = ensureAppStateDefaults({
+      members: [MEMBER], currentUser: MEMBER, viewingMemberId: 'li', currentTeamId: '__default__',
+      notifications: [{ id: 'n1', type: 'assigned', title: '你被指派了新事项', message: '有一条新任务', relatedId: 't1', relatedType: 'task', memberId: 'li', read: false, createdAt: '2026-12-09T08:00:00.000Z' }],
+    } as AppState);
+    renderLayout('dashboard', onPageChange);
+    fireEvent.click(within(openNotifications()).getByText('你被指派了新事项'));
+    expect(onPageChange).toHaveBeenCalledWith('tasks');
+  });
+});

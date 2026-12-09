@@ -2,20 +2,26 @@
  * H5Layout — 微信/飞书/鸿蒙内嵌 H5 页面的完整布局
  * 特性：底部导航栏（含知识库）、FAB快速创建、通知权限引导、safe-area适配
  * 对齐主 Layout 核心功能；项目/报告/管理入口提示在浏览器打开后可用
+ * 「帮助与更新说明」可以从「我的」打开（入口受同名开关控制），其他页面仍提示在浏览器打开后可用
  */
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
 import { getRoleLabel } from '@/lib/roleUtils';
 import { useStore } from '@/store/useStore';
 import { noteVisibleTo } from '@/store/hooks';
 import { isNoteDeleted } from '@/store/noteMeta';
+import { useAssistantFeatures } from '@/lib/assistant/core';
 import { QuickCreateModal } from '@/components/QuickCreateModal';
 import { PWAInstallPrompt } from '@/components/PWAInstallPrompt';
 import { requestNotificationPermission, isNotificationSupported } from '@/lib/browserNotify';
 import { useTheme } from '@/hooks/useTheme';
 import { isInWeChat } from '@/lib/pwaInstall';
 import { stripHtml } from '@/lib/h5Mode';
+import { ordinaryNotes } from '@/lib/noteList';
 import DOMPurify from 'dompurify';
-import { Sun, CheckSquare, Target, User, Plus, Bell, BellOff, Settings, Moon, BookOpen, ExternalLink, Smartphone, X, Search } from 'lucide-react';
+import { Sun, CheckSquare, Target, User, Plus, Bell, BellOff, Settings, Moon, BookOpen, ExternalLink, Smartphone, X, Search, ChevronRight, CircleHelp } from 'lucide-react';
+
+// 「帮助与更新说明」按需加载：不打开它的时候不加载这部分代码
+const HelpPage = lazy(() => import('@/pages/HelpPage'));
 
 interface H5LayoutProps {
   children?: React.ReactNode;
@@ -36,6 +42,10 @@ export function H5Layout({ children }: H5LayoutProps) {
   const [notifyPermission, setNotifyPermission] = useState<NotificationPermission | 'default'>('default');
   const [readingNote, setReadingNote] = useState<any | null>(null);
   const { theme, toggleTheme } = useTheme();
+  const features = useAssistantFeatures();
+  // 「帮助与更新说明」：所有角色都能用，入口受同名开关控制
+  const helpOn = features.master && features.on.help;
+  const [helpOpen, setHelpOpen] = useState(false);
 
   const userId = state.currentUser?.id;
   const today = new Date().toISOString().slice(0, 10);
@@ -46,7 +56,8 @@ export function H5Layout({ children }: H5LayoutProps) {
   const dueToday = myTasks.filter(t => t.dueDate === today);
   const overdue = myTasks.filter(t => t.dueDate && t.dueDate < today);
   // 知识库：逐守 noteVisibleTo 权限（共享区全员可见、私人区仅本人）
-  const visibleNotes = state.notes
+  // 质量问题库的记录也是笔记：质量问题库开关打开时只在质量问题库里显示，不混在笔记列表、搜索和数量角标里
+  const visibleNotes = ordinaryNotes(state.notes)
     .filter(n => noteVisibleTo(n, userId))
     .filter(n => !isNoteDeleted(n.tags))
     .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
@@ -81,14 +92,17 @@ export function H5Layout({ children }: H5LayoutProps) {
       <div className="flex-shrink-0 px-4 pt-3 pb-2 border-b border-border safe-area-top">
         <div className="flex items-center justify-between">
           <h1 className="text-base font-semibold">
-            {activeTab === 'today' && '我的今日'}
-            {activeTab === 'tasks' && '我的任务'}
-            {activeTab === 'goals' && '我的目标'}
-            {activeTab === 'knowledge' && '知识库'}
-            {activeTab === 'me' && '个人中心'}
+            {helpOpen ? '帮助与更新说明' : (
+              activeTab === 'today' ? '我的今日' : activeTab === 'tasks' ? '我的任务' : activeTab === 'goals' ? '我的目标' : activeTab === 'knowledge' ? '知识库' : '个人中心'
+            )}
           </h1>
           <div className="flex items-center gap-2">
-            {activeTab === 'me' && (
+            {helpOpen && (
+              <button onClick={() => setHelpOpen(false)} className="px-3 py-2 -mr-3 text-sm text-primary rounded-md hover:bg-muted transition-colors" aria-label="返回">
+                返回
+              </button>
+            )}
+            {activeTab === 'me' && !helpOpen && (
               <>
                 <button onClick={toggleTheme} className="p-1.5 rounded-md hover:bg-muted transition-colors" aria-label="切换主题">
                   {theme === 'dark' ? <Moon size={16} /> : <Sun size={16} />}
@@ -106,22 +120,28 @@ export function H5Layout({ children }: H5LayoutProps) {
 
       {/* Content */}
       <div className="flex-1 overflow-y-auto px-4 py-3 pb-20">
-        {activeTab === 'today' && (
-          <H5TodayView tasks={myTasks} dueToday={dueToday} overdue={overdue} onToggleTask={handleToggleTask} />
-        )}
-        {activeTab === 'tasks' && (
-          <H5TaskList tasks={myTasks} onToggleTask={handleToggleTask} />
-        )}
-        {activeTab === 'goals' && (
-          <H5GoalList goals={userId ? state.goals.filter(g =>
-            g.leaderId === userId || (g.supporterIds ?? []).includes(userId)
-          ) : []} />
-        )}
-        {activeTab === 'knowledge' && (
-          <H5NoteList notes={visibleNotes} onOpen={setReadingNote} />
-        )}
-        {activeTab === 'me' && (
-          <H5MeView notifyPermission={notifyPermission} onRequestNotify={handleRequestNotify} />
+        {helpOpen ? (
+          <Suspense fallback={<div className="py-10 text-center text-sm text-muted-foreground">加载中…</div>}><HelpPage /></Suspense>
+        ) : (
+          <>
+            {activeTab === 'today' && (
+              <H5TodayView tasks={myTasks} dueToday={dueToday} overdue={overdue} onToggleTask={handleToggleTask} />
+            )}
+            {activeTab === 'tasks' && (
+              <H5TaskList tasks={myTasks} onToggleTask={handleToggleTask} />
+            )}
+            {activeTab === 'goals' && (
+              <H5GoalList goals={userId ? state.goals.filter(g =>
+                g.leaderId === userId || (g.supporterIds ?? []).includes(userId)
+              ) : []} />
+            )}
+            {activeTab === 'knowledge' && (
+              <H5NoteList notes={visibleNotes} onOpen={setReadingNote} />
+            )}
+            {activeTab === 'me' && (
+              <H5MeView notifyPermission={notifyPermission} onRequestNotify={handleRequestNotify} onOpenHelp={helpOn ? () => setHelpOpen(true) : undefined} />
+            )}
+          </>
         )}
       </div>
 
@@ -373,7 +393,7 @@ function H5NoteReader({ note, onClose }: { note: any | null; onClose: () => void
   );
 }
 
-function H5MeView({ notifyPermission, onRequestNotify }: { notifyPermission: string; onRequestNotify: () => void }) {
+function H5MeView({ notifyPermission, onRequestNotify, onOpenHelp }: { notifyPermission: string; onRequestNotify: () => void; onOpenHelp?: () => void }) {
   const { state } = useStore();
   const user = state.currentUser;
   if (!user) return null;
@@ -390,6 +410,18 @@ function H5MeView({ notifyPermission, onRequestNotify }: { notifyPermission: str
           <p className="text-xs text-muted-foreground">{getRoleLabel(user.role)}</p>
         </div>
       </div>
+
+      {/* 帮助与更新说明：更新说明、上手指南和反馈入口（新增功能关闭时不显示） */}
+      {onOpenHelp && (
+        <button onClick={onOpenHelp} className="w-full flex items-center gap-3 p-4 rounded-xl bg-card border border-border text-left active:bg-muted transition-colors" data-testid="h5-nav-help">
+          <CircleHelp size={20} className="text-primary shrink-0" />
+          <span className="flex-1 min-w-0">
+            <span className="block text-sm font-medium">帮助与更新说明</span>
+            <span className="block text-xs text-muted-foreground">更新说明、上手指南，可以在这里提交反馈</span>
+          </span>
+          <ChevronRight size={16} className="text-muted-foreground/50 shrink-0" />
+        </button>
+      )}
 
       {/* Notification permission prompt */}
       {isNotificationSupported() && notifyPermission !== 'granted' && (
