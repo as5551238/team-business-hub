@@ -16,6 +16,7 @@ import { viewRegistry } from '@/lib/viewRegistry';
 import '@/pages/tasks/taskViewRegistry';
 import { TASKS_VIEW_NS } from '@/pages/tasks/taskViewRegistry';
 import { useDeferredSearch } from '@/hooks/useDeferredSearch';
+import { DEFAULT_VIEW_MODE, TASKS_VIEW_CHOSEN_KEY, TASKS_VIEW_MODE_KEY, resolveTasksViewMode, saveTasksViewChoice } from '@/lib/defaultViews';
 import {
   STATUS_CONFIG, TIME_OPTIONS,
   getTodayStr, priorityToBP, getQuadrantForPriority, isOverdue, isInTimeRange,
@@ -30,8 +31,11 @@ export default function Tasks() {
   const { onlineUsers } = useCollabPresence(state.currentUser?.id || '', state.currentUser?.name || '');
   const { broadcastOp } = useCollabBroadcast(state.currentUser?.id || '');
   const currentUser = state.currentUser;
-  const VIEW_MODE_LS_KEY = 'tbh-tasks-view-mode';
-  const [viewMode, setViewMode] = useState<ViewMode>(() => { try { return (localStorage.getItem(VIEW_MODE_LS_KEY) || 'board') as ViewMode; } catch { return 'board'; } });
+  // 默认用清单视图。本人主动选过视图的，沿用选的；没有选过的（包括旧版本只要打开过任务中心就存下的「看板」）显示清单
+  const TASKS_VIEW_MODES: readonly string[] = ['board', 'list', 'table', 'matrix', 'timeline'];
+  const [viewMode, setViewMode] = useState<ViewMode>(() => {
+    try { return resolveTasksViewMode(localStorage.getItem(TASKS_VIEW_CHOSEN_KEY), localStorage.getItem(TASKS_VIEW_MODE_KEY), TASKS_VIEW_MODES) as ViewMode; } catch { return DEFAULT_VIEW_MODE as ViewMode; }
+  });
   // 移动端视图降级（P1，对标共识③）：全量/四象限/时间线为桌面宽表格视图，
   // 移动端仅保留看板/清单；桌面偏好持久化不被动改，临时以清单呈现并提示
   const isMobile = useSyncExternalStore(
@@ -41,7 +45,8 @@ export default function Tasks() {
   );
   const MOBILE_SUPPORTED_VIEWS: ViewMode[] = ['board', 'list'];
   const mobileViewFallback = isMobile && !MOBILE_SUPPORTED_VIEWS.includes(viewMode);
-  useEffect(() => { try { localStorage.setItem(VIEW_MODE_LS_KEY, viewMode); } catch {} }, [viewMode]);
+  /** 本人主动选择视图：记下来，下次打开任务中心时沿用（默认值不记录） */
+  const chooseViewMode = useCallback((mode: ViewMode) => { saveTasksViewChoice(mode); setViewMode(mode); }, []);
   const [selectedStatuses, setSelectedStatuses] = useState<Set<string>>(new Set());
   const [selectedPriorities, setSelectedPriorities] = useState<Set<string>>(new Set());
   const [selectedLevels, setSelectedLevels] = useState<Set<string>>(new Set());
@@ -146,7 +151,7 @@ export default function Tasks() {
     const onDelete = () => { if (focusedId && can('tasks_delete')) dispatch({ type: 'DELETE_TASK', payload: focusedId }); };
     const onComplete = () => { if (focusedId) { const task = state.tasks.find(t => t.id === focusedId); if (task) { const oldStatus = task.status; const newStatus = task.status === 'done' ? 'todo' : 'done'; dispatch({ type: 'UPDATE_TASK', payload: { id: focusedId, updates: { status: newStatus } } }); broadcastOp({ type: 'update', entity: 'task', entityId: focusedId, field: 'status', oldValue: oldStatus, newValue: newStatus }); } } };
     const onFilter = () => { const input = document.querySelector<HTMLInputElement>('input[data-search-input]'); if (input) { input.focus(); } };
-    const onViewSwitch = (e: Event) => {     const mode = (e as CustomEvent).detail; if (mode === 'table' || mode === 'board' || mode === 'list' || mode === 'timeline' || mode === 'matrix') startViewTransition(() => setViewMode(mode as ViewMode)); };
+    const onViewSwitch = (e: Event) => {     const mode = (e as CustomEvent).detail; if (mode === 'table' || mode === 'board' || mode === 'list' || mode === 'timeline' || mode === 'matrix') startViewTransition(() => chooseViewMode(mode as ViewMode)); };
     const onToggleBatch = () => { setBatchMode(prev => !prev); setSelectedIds(new Set()); };
     window.addEventListener('tbh-nav-down', onNavDown);
     window.addEventListener('tbh-nav-up', onNavUp);
@@ -168,7 +173,7 @@ export default function Tasks() {
       window.removeEventListener('tbh-switch-view', onViewSwitch);
       window.removeEventListener('tbh-toggle-batch', onToggleBatch);
     };
-  }, [focusedId, filteredTasks, can, dispatch, batchMode]);
+  }, [focusedId, filteredTasks, can, dispatch, batchMode, chooseViewMode]);
 
   const sortedTasks = useMemo(() => {
     const arr = [...filteredTasks];
@@ -296,7 +301,7 @@ export default function Tasks() {
           <div className={cn('flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1 transition-opacity', viewPending && 'opacity-50')}>
             {viewRegistry.getAll(TASKS_VIEW_NS).filter(v => !isMobile || MOBILE_SUPPORTED_VIEWS.includes(v.id as ViewMode)).map(v => {
               const Icon = v.icon;
-              return <button key={v.id} className={cn('px-3 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap flex-shrink-0 flex items-center gap-1.5', (mobileViewFallback ? 'list' : viewMode) === v.id ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80 text-muted-foreground')} onClick={() => startViewTransition(() => setViewMode(v.id as ViewMode))}>{Icon && <Icon size={14} />}{v.label}</button>;
+              return <button key={v.id} className={cn('px-3 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap flex-shrink-0 flex items-center gap-1.5', (mobileViewFallback ? 'list' : viewMode) === v.id ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80 text-muted-foreground')} onClick={() => startViewTransition(() => chooseViewMode(v.id as ViewMode))}>{Icon && <Icon size={14} />}{v.label}</button>;
             })}
           </div>
 

@@ -7,9 +7,9 @@
  */
 import { useSyncExternalStore } from 'react';
 
-export type FeatureKey = 'greet' | 'prio' | 'align' | 'prog' | 'succ' | 'grow' | 'ext' | 'biz' | 'agents' | 'login' | 'greetPlus' | 'layers' | 'rhythm';
+export type FeatureKey = 'greet' | 'prio' | 'align' | 'prog' | 'succ' | 'grow' | 'ext' | 'biz' | 'agents' | 'login' | 'greetPlus' | 'layers' | 'rhythm' | 'focus' | 'qcase' | 'tpl' | 'help';
 
-export const FEATURE_KEYS: readonly FeatureKey[] = ['greet', 'prio', 'align', 'prog', 'succ', 'grow', 'ext', 'biz', 'agents', 'login', 'greetPlus', 'layers', 'rhythm'];
+export const FEATURE_KEYS: readonly FeatureKey[] = ['greet', 'prio', 'align', 'prog', 'succ', 'grow', 'ext', 'biz', 'agents', 'login', 'greetPlus', 'layers', 'rhythm', 'focus', 'qcase', 'tpl', 'help'];
 
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
   greet: '开场问候',
@@ -25,6 +25,10 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   greetPlus: '问候自选',
   layers: '界面分层',
   rhythm: '团队节奏与沟通',
+  focus: '个人聚焦与可见范围',
+  qcase: '质量问题库',
+  tpl: '模版库',
+  help: '帮助与更新说明',
 };
 
 const FLAGS_KEY = 'tbh-assistant-features';

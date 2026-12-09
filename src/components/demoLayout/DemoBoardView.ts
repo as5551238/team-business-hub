@@ -8,6 +8,7 @@ import { useViewingMember } from '@/store/hooks';
 import { isManagerRole } from '@/lib/roleUtils';
 import { dayKey } from '@/lib/interactions';
 import { canViewMember, rangeFromViewing, visibleTasks, type DataRange } from '@/lib/assistant/visibility';
+import { canUseTeamFeatures } from '@/lib/assistant/scope';
 import {
   isoToday, listCountdowns, listGrowthGoals, listHabits, shouldNudge,
   type Countdown, type GrowthGoal, type Habit,
@@ -55,7 +56,8 @@ export function useDemoView(): DemoView {
   const viewerId = me?.id;
   const viewerRole = me?.role;
 
-  const canSwitch = isManagerRole(viewerRole);
+  // 个人聚焦：「我的视角 / 管理者视角」的切换只对管理员开放；其他角色始终按本人处理
+  const canSwitch = isManagerRole(viewerRole) && canUseTeamFeatures(me);
   const mine = !!me && (viewingMemberId ? viewingMemberId === me.id : !canSwitch);
   const viewingOther = !!me && !!viewingMemberId && viewingMemberId !== me.id;
 

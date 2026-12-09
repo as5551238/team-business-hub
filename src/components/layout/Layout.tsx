@@ -27,6 +27,8 @@ import { DataRangeSwitch } from '@/components/assistant/DataRangeSwitch';
 import { clearLoginState, hasDevicePassword } from '@/lib/assistant/loginPrefs';
 import { notify } from '@/lib/assistant/feedback';
 import { recordMemberView } from '@/lib/assistant/visibility';
+import { ADMIN_ONLY_PAGES, canOpenPage, canUseTeamFeatures } from '@/lib/assistant/scope';
+import { PersonalScopePill } from '@/components/assistant/DataRangeSwitch';
 import { OperationToast } from '@/components/OperationToast';
 import { requestNotificationPermission, sendBrowserNotification, isNotificationSupported } from '@/lib/browserNotify';
 import { isWeChatEnabled, sendWeChatMessage } from '@/supabase/wechat';
@@ -783,6 +785,8 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
         <nav aria-label="侧边栏" className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
           {sidebarItems.filter(item => {
             if (!inMainNav(item.page, navLayout)) return false;
+            // 个人聚焦：「管理中心」只对管理员开放（开关关闭时所有人都能看到）
+            if (!canOpenPage(user, item.page)) return false;
             const featureMap: Record<string, string> = { dashboard: 'dashboard', goals: 'goals_basic', projects: 'projects', tasks: 'tasks', knowledge: 'knowledge', insight: 'insight', admin: 'dashboard' };
             return isFeatureVisible(featureMap[item.page] || item.page);
           }).map((item, idx) => (
@@ -812,7 +816,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
               )}
             </button>
           ))}
-        {(() => { const showBiz = assistantFeatures.master && assistantFeatures.on.biz, showAgents = assistantFeatures.master && assistantFeatures.on.agents; if (!showBiz && !showAgents) return null; return (
+        {(() => { const showBiz = assistantFeatures.master && assistantFeatures.on.biz && canOpenPage(user, 'biz'), showAgents = assistantFeatures.master && assistantFeatures.on.agents && canOpenPage(user, 'agents'); if (!showBiz && !showAgents) return null; return (
             <>
               <div className="pt-3 mt-2 border-t border-sidebar-border/40 text-[10px] text-sidebar-foreground/50 px-2" style={{ color: '#c2410c' }}>新增模块</div>
               {showBiz && <button onClick={() => handlePageClick('biz')} className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-xs transition-colors ${currentPage === 'biz' ? 'bg-sidebar-accent text-sidebar-primary font-medium' : 'text-sidebar-foreground/80 hover:bg-sidebar-accent'}`} data-testid="nav-biz"><BarChart3 size={16} />整体业务</button>}
@@ -822,7 +826,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
           </nav>
         {(() => { if (sidebarNarrow || sidebarCollapsed) return null; return (
           <div className="px-3 py-2 border-t border-sidebar-border/40 space-y-1">
-            {navLayout === 'optimized' && (
+            {navLayout === 'optimized' && canOpenPage(user, 'admin') && (
               <button onClick={() => handlePageClick('admin')} className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-sidebar-foreground/80 hover:bg-sidebar-accent rounded transition-colors" data-testid="nav-settings" title="设置与管理中心">
                 <Settings size={14} /><span>设置</span>
               </button>
@@ -920,14 +924,15 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
             </div>
           )}
 
-          {assistantFeatures.master && assistantFeatures.on.layers ? <DataRangeSwitch /> : (
+          {/* 个人聚焦：只使用个人界面的人（员工和经理）没有「团队整体 / 我的」切换，始终是「我的」；管理员不变 */}
+          {assistantFeatures.master && assistantFeatures.on.layers ? <DataRangeSwitch /> : (canUseTeamFeatures(user) ? (
           <div className="relative">
             <button onClick={() => { setShowMemberFilter(!showMemberFilter); setShowUserMenu(false); setShowNotifications(false); }} className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium border transition-colors ${!isTeamView ? 'border-primary bg-primary/5 text-primary' : 'border-border text-muted-foreground hover:bg-muted'}`}>{isTeamView ? <><Eye size={14} /> <span className="hidden sm:inline">团队视图</span></> : <><Users2 size={14} /> <span className="hidden sm:inline">{viewingMember?.name || '个人'}</span></>}<ChevronDown size={12} className="text-muted-foreground" /></button>
             {showMemberFilter && (
               <MemberFilterDropdown isTeamView={isTeamView} viewingMemberId={viewingMemberId} viewingMember={viewingMember} visibleMembers={visibleMembersMemo} setViewingMember={setViewingMember} onClose={closeAllDropdowns} />
             )}
           </div>
-          )}
+          ) : <PersonalScopePill />)}
 
           <div className="flex-1" />
           {/* 移动端搜索/AI 入口 — 与桌面端同名功能对齐（CommandPalette） */}
@@ -1079,6 +1084,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
         onToggleTheme={toggleTheme}
         density={density}
         onToggleDensity={toggleDensity}
+        hiddenPages={ADMIN_ONLY_PAGES.filter(page => !canOpenPage(user, page))}
       />
       <PWAInstallPrompt />
       <OperationToast />

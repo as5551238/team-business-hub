@@ -13,7 +13,10 @@
  */
 import { lazy, Suspense, Component, useState, useMemo, useCallback, type ReactNode } from 'react';
 import { useStore } from '@/store/useStore';
+import { useViewingMember } from '@/store/hooks';
 import { activeGoals, activeTasks } from '@/store/shared';
+import { isFeatureOn } from '@/lib/assistant/core';
+import { itemsInScope } from '@/lib/assistant/scope';
 import { buildGoalProgress, buildYesterdaySummary } from '@/lib/mobileBriefing';
 import { generateWeeklyReportLocal } from '@/lib/ai/aiWeeklyReport';
 import { PRESET_NOTE_TEMPLATES, type NoteTemplate } from '@/lib/noteTemplates';
@@ -53,16 +56,21 @@ const STATUS_LABEL: Record<string, string> = { 'on-track': '正常', 'at-risk': 
 
 export function MobileAssistant({ onOpenDetail, onNavigate }: Props) {
   const { state, dispatch } = useStore();
+  const { viewingMemberId } = useViewingMember();
   const [quickOpen, setQuickOpen] = useState<null | 'task' | 'note'>(null);
   const [noteSheet, setNoteSheet] = useState(false);
   const [card, setCard] = useState<null | 'goals' | 'yesterday'>(null);
 
   const goals = useMemo(() => buildGoalProgress(activeGoals(state.goals), state.currentUser?.id), [state.goals, state.currentUser?.id]);
   const yesterday = useMemo(() => buildYesterdaySummary(activeTasks(state.tasks) as Task[], state.currentUser?.id), [state.tasks, state.currentUser?.id]);
-  // 本周目标推进：复用周报引擎的本地生成（无需 LLM）
+  // 本周目标推进：复用周报引擎的本地生成（无需 LLM）。
+  // 个人聚焦：只使用个人界面的人（员工和经理）只统计自己的目标
   const weekGoalProgress = useMemo(() => {
-    try { return generateWeeklyReportLocal(state).goalProgress.slice(0, 6); } catch { return []; }
-  }, [state]);
+    try {
+      const goals = isFeatureOn('focus') ? itemsInScope(state.goals, state.currentUser, viewingMemberId) : state.goals;
+      return generateWeeklyReportLocal({ ...state, goals }).goalProgress.slice(0, 6);
+    } catch { return []; }
+  }, [state, viewingMemberId]);
 
   // 三个预置质量模板（category 分别为 审核/会议/质量，按 ID 取更稳妥）
   const qualityTemplates = useMemo(() => {

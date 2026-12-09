@@ -14,8 +14,10 @@ import type { CollabUser } from '@/lib/collab';
 import { useStore } from '@/store/useStore';
 import { useViewingMember } from '@/store/hooks';
 import { isManagerRole } from '@/lib/roleUtils';
+import { ADMIN_ONLY_PAGES, canOpenPage, canUseTeamFeatures } from '@/lib/assistant/scope';
 import { recordAction } from '@/lib/progressiveDisclosure';
 import { TabErrorBoundary } from '@/components/TabErrorBoundary';
+import { AdminOnlyNotice } from '@/components/assistant/AdminOnlyNotice';
 import DemoTodayPage from './DemoTodayPage';
 import DemoGoalsPage from './DemoGoalsPage';
 import { DemoProjectsPage } from './DemoProjectsPage';
@@ -115,8 +117,10 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
     setViewingMember(target === 'team' ? null : me?.id ?? null);
   }
 
+  /** 「个人聚焦与可见范围」开关打开后：「我的视角 / 管理者视角」切换和「设置」入口只对管理员开放；关闭时与原来一致 */
+  const hiddenPages = ADMIN_ONLY_PAGES.filter(page => !canOpenPage(me, page));
   /** 「我的视角 / 管理者视角」切换，只有管理层角色（admin / manager / leader）可用；左侧栏和手机版「更多」共用 */
-  const viewSwitch = me && isManagerRole(me.role)
+  const viewSwitch = me && isManagerRole(me.role) && canUseTeamFeatures(me)
     ? { current: isTeamView ? 'team' as const : viewingMemberId === me.id ? 'me' as const : null, onChange: switchView }
     : undefined;
 
@@ -139,7 +143,8 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
   else if (currentPage === 'goals') content = <DemoGoalsPage />;
   else if (currentPage === 'projects') content = <DemoProjectsPage />;
   else if (currentPage === 'partner') content = <DemoPartnerPage />;
-  else if (currentPage === 'admin') content = <DemoSettingsPage />;
+  // 「设置」就是管理中心：只对管理员开放，其他角色直接访问地址时只看到一句说明
+  else if (currentPage === 'admin') content = canOpenPage(me, 'admin') ? <DemoSettingsPage /> : <AdminOnlyNotice />;
   else if (LIST_PAGES.has(currentPage)) content = listPageContent(currentPage, fullPage === currentPage, children, () => setFullPage(currentPage), () => setFullPage(null));
   // 其余页面：应用原有的页面
   else content = <div className="dl-legacy">{children}</div>;
@@ -198,7 +203,7 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
                   <span>{label.charAt(0)}</span>{label}
                 </button>
               ))}
-              <button
+              {!hiddenPages.includes('admin') && <button
                 type="button"
                 className={'nav-btn' + (currentPage === 'admin' ? ' active' : '')}
                 style={{ marginTop: 'auto' }}
@@ -207,7 +212,7 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
                 onClick={() => go('admin')}
               >
                 <span>⚙</span>设置
-              </button>
+              </button>}
             </div>
             <div style={{ marginTop: 'auto', fontSize: 11, color: 'var(--mute)', padding: '8px 8px 0' }}>{sideNote}</div>
           </aside>
@@ -220,6 +225,7 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
           onNavigate={go}
           onQuickAction={quickAction}
           viewSwitch={viewSwitch}
+          hiddenPages={hiddenPages}
           note={sideNote}
         />
       )}

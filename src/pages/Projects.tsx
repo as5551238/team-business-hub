@@ -22,6 +22,7 @@ import { useNavLayout } from '@/lib/navLayout';
 import { METHODS, getMethod } from '@/lib/methods';
 import { applyMethod } from '@/lib/projectMethods';
 import { MethodPanelDock } from '@/components/projects/MethodPanel';
+import { DEFAULT_VIEW_MODE } from '@/lib/defaultViews';
 
 export default function Projects() {
   const { state, dispatch } = useStore();
@@ -51,7 +52,8 @@ export default function Projects() {
     applyMethod(created[created.length - 1].id, pending.methodId);
   }, [state.projects]);
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
-  const [viewMode, setViewMode] = useState<ViewMode>('detail');
+  // 默认用清单视图（已确认的默认值）；仍然可以切换到其他视图
+  const [viewMode, setViewMode] = useState<ViewMode>(DEFAULT_VIEW_MODE);
   // 移动端视图降级（与任务中心同模式）：全量宽表桌面优化，移动端保留详细/清单
   const isMobile = useSyncExternalStore(
     useCallback(cb => { const mql = window.matchMedia('(max-width: 767px)'); mql.addEventListener('change', cb); return () => mql.removeEventListener('change', cb); }, []),

@@ -9,6 +9,7 @@ import { goalReducer } from './goalSlice';
 import { projectReducer } from './projectSlice';
 import { taskReducer } from './taskSlice';
 import { coreReducer } from './coreSlice';
+import { resolveViewingMemberId } from '@/lib/assistant/scope';
 
 // Re-export hasPermission for external consumers
 export { hasPermission } from './shared';
@@ -31,6 +32,17 @@ export { hasPermission } from './shared';
 
 
 let lastSyncNotificationTime = 0;
+
+/**
+ * 个人聚焦：非管理员的查看对象始终是本人（规则在 lib/assistant/scope.ts）。
+ * 所有会改变当前用户或查看对象的操作都经过这里，登录、刷新恢复、切换用户时都不会例外。
+ * 传入的 s 必须是本次操作新产生的状态对象，所以这里直接在上面改。
+ */
+function withViewingScope(s: AppState): AppState {
+  const next = resolveViewingMemberId(s.currentUser, s.viewingMemberId);
+  if (next !== s.viewingMemberId) s.viewingMemberId = next;
+  return s;
+}
 
 // Map DB table names to AppState keys for Realtime events
 const TABLE_TO_STATE_KEY: Record<string, string> = {
@@ -67,7 +79,7 @@ export function reducer(state: AppState, action: Action): AppState {
   if (coreResult !== null) return coreResult;
   switch (action.type) {
     case 'SET_STATE':
-      return ensureAppStateDefaults(action.payload);
+      return withViewingScope(ensureAppStateDefaults(action.payload));
 
     case 'MERGE_STATE': {
       const payloadArrKeys = Object.keys(action.payload).filter(k => Array.isArray((action.payload as Record<string, unknown>)[k])) as (keyof AppState)[];
@@ -143,7 +155,7 @@ export function reducer(state: AppState, action: Action): AppState {
       const conflictType = keyToEntityType[conflictKeys[0]] || 'task';
       s.notifications.unshift({ id: `sync-${Date.now()}-conflict`, type: 'sync', title: '数据同步更新', message: `${desc} 已被其他设备更新`, read: false, createdAt: new Date().toISOString(), relatedId: '', relatedType: conflictType as ItemType, memberId: s.currentUser?.id || '' });
       }
-      return ensureAppStateDefaults(s as Partial<AppState> & { members: Member[] });
+      return withViewingScope(ensureAppStateDefaults(s as Partial<AppState> & { members: Member[] }));
     }
 
     case 'SET_CONNECTION_MODE':
@@ -152,13 +164,13 @@ export function reducer(state: AppState, action: Action): AppState {
     case 'SET_CURRENT_USER': {
       const s = needMutate(state, ['currentUser']);
       s.currentUser = state.members.find(m => m.id === action.payload) || null;
-      return s;
+      return withViewingScope(s);
     }
 
     case 'SET_VIEWING_MEMBER': {
       const s = needMutate(state, ['viewingMemberId']);
       s.viewingMemberId = action.payload;
-      return s;
+      return withViewingScope(s);
     }
 
     case 'SET_CURRENT_TEAM': {
@@ -329,12 +341,12 @@ export function reducer(state: AppState, action: Action): AppState {
         if (imported.teams.length) { supabaseUpsert('teams', imported.teams.map(t => ({ ...t }))); }
         if (imported.teamMembers.length) { supabaseUpsert('team_members', imported.teamMembers.map(m => ({ ...m }))); }
       }
-      return ensureAppStateDefaults(imported);
+      return withViewingScope(ensureAppStateDefaults(imported));
     }
 
     case 'RESET_DATA': {
       if (!state.currentUser || state.currentUser.role !== 'admin') return state;
-      return ensureAppStateDefaults(action.payload);
+      return withViewingScope(ensureAppStateDefaults(action.payload));
     }
 
   }

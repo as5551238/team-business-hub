@@ -96,20 +96,49 @@ function diffDays(from: string, to: string): number {
   return Math.max(0, Math.round((b - a) / 86400000));
 }
 
+/**
+ * 逾期提示点开的那一条任务：未完成、已逾期的任务里，截止日期最早的一件；
+ * 截止日期相同时，更紧急的在前。没有逾期的任务时返回 null。
+ */
+export function mostUrgentOverdue<T extends { status?: string; dueDate?: string | null; priority?: string }>(tasks: readonly T[], today: string = todayISO()): T | null {
+  return tasks
+    .filter(t => t.status !== 'done' && t.status !== 'cancelled' && !!t.dueDate && t.dueDate < today)
+    .sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || '') || (PRIORITY_WEIGHT[b.priority || ''] ?? 0) - (PRIORITY_WEIGHT[a.priority || ''] ?? 0))[0] ?? null;
+}
+
 /* ================= 主业务贴合度 ================= */
 export interface Alignment { pct: number; main: number; total: number; byCategory: Record<string, number> }
 
 /**
- * 本周的工作里，有多少落在团队主业务上。
- * 统计范围：未完成的任务 + 最近 7 天完成的任务。
+ * 贴合度的统计范围：未完成的任务 + 最近 7 天完成的任务（已取消的不算）。
+ * 贴合度的数字和它的构成明细都用这一个范围，保证两者对得上。
  */
-export function computeAlignment(tasks: AssistantTask[], mainCats: string[] = getMainCategories(), today: string = todayISO()): Alignment {
+export function alignmentScope(tasks: AssistantTask[], today: string = todayISO()): AssistantTask[] {
   const since = new Date(today + 'T00:00:00').getTime() - 7 * 86400000;
-  const inScope = tasks.filter(t => {
+  return tasks.filter(t => {
     if (t.status === 'cancelled') return false;
     if (t.status === 'done') { const ts = new Date((t.completedAt || t.updatedAt || '').replace(' ', 'T')).getTime(); return Number.isFinite(ts) && ts >= since; }
     return true;
   });
+}
+
+/** 贴合度构成明细里的一行：某个任务是否属于团队主业务 */
+export interface AlignmentRow { id: string; title: string; category: string; isMain: boolean; status: string }
+
+/** 贴合度的构成明细：统计范围内的每个任务，是否算在团队主业务里 */
+export function alignmentRows(tasks: AssistantTask[], mainCats: string[] = getMainCategories(), today: string = todayISO()): AlignmentRow[] {
+  return alignmentScope(tasks, today).map(t => ({
+    id: t.id, title: t.title, category: normalizeCategory(t.category) || '未分类',
+    isMain: isMainCategory(t.category, mainCats), status: t.status,
+  }));
+}
+
+/**
+ * 本周的工作里，有多少落在团队主业务上。
+ * 统计范围见 alignmentScope。
+ */
+export function computeAlignment(tasks: AssistantTask[], mainCats: string[] = getMainCategories(), today: string = todayISO()): Alignment {
+  const inScope = alignmentScope(tasks, today);
   const byCategory: Record<string, number> = {};
   let main = 0;
   for (const t of inScope) {

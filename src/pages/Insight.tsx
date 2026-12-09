@@ -3,6 +3,7 @@ import { ReportsAssistantCards } from '@/components/assistant/AssistantPanels';
 import { useStore } from '@/store/useStore';
 import { useViewingMember, useReviewList, usePermissions } from '@/store/hooks';
 import { isAdminRole } from '@/lib/roleUtils';
+import { canUseReportTab, canUseTeamFeatures } from '@/lib/assistant/scope';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from 'recharts';
 import { BarChart3, Target, CheckCircle2, Clock, TrendingUp, Users, FolderKanban, FileText, Lightbulb, Save, Calendar, Brain, Sparkles, MoveHorizontal } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -115,7 +116,12 @@ export default function Insight() {
   const { state, dispatch } = useStore();
   const { can } = usePermissions();
   const { viewingMemberId, setViewingMember, viewingMember, isTeamView } = useViewingMember();
-  const [tab, setTab] = useState<InsightTab>('dashboard');
+  const [selectedTab, setTab] = useState<InsightTab>('dashboard');
+  // 个人聚焦：员工和经理只使用个人界面，看到的是本人的报告（本人的任务完成情况、逾期、目标进度）；
+  // 团队汇总类的内容（成员对比、按团队保存的复盘、团队主业务看板等）只对管理员显示。开关关闭时与原来一致
+  const teamFeatures = canUseTeamFeatures(state.currentUser);
+  const reportTabs = tabItems.filter(t => canUseReportTab(state.currentUser, t.key));
+  const tab: InsightTab = canUseReportTab(state.currentUser, selectedTab) ? selectedTab : 'dashboard';
   const [period, setPeriod] = useState<string>('week');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
@@ -250,10 +256,10 @@ export default function Insight() {
   const filteredReviews = useMemo(() => {
     const userId = state.currentUser?.id;
     return [...allReviews]
-      .filter(r => !r.memberId || r.memberId === userId) // only own + team reviews
+      .filter(r => (r.memberId ? r.memberId === userId : teamFeatures)) // only own + team reviews（团队复盘只对管理员显示）
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
       .slice(0, 10);
-  }, [allReviews, state.currentUser?.id]);
+  }, [allReviews, state.currentUser?.id, teamFeatures]);
 
   function handleSave() {
     if (!content.trim()) return;
@@ -270,13 +276,13 @@ export default function Insight() {
     <div className="h-full flex flex-col animate-fade-in">
       {/* 标题行 — 固定不滚动 */}
       <div className="flex-shrink-0 px-4 md:px-6 pt-4 md:pt-6 pb-2">
-        <h1 className="text-xl font-bold">数据洞察</h1>
-        <EmptyState title="多维度分析团队数据，驱动决策优化" compact />
+        <h1 className="text-xl font-bold">{teamFeatures ? '数据洞察' : '我的报告'}</h1>
+        <EmptyState title={teamFeatures ? '多维度分析团队数据，驱动决策优化' : '我的任务完成情况、逾期和目标进度'} compact />
       </div>
       <ReportsAssistantCards />
 
       <div className="flex-shrink-0 px-4 md:px-6 pb-2 flex items-center gap-2 overflow-x-auto">
-        <ViewModeSwitch items={tabItems.map(t => ({ value: t.key, label: t.label, icon: t.icon }))} value={tab} onChange={v => setTab(v as InsightTab)} />
+        <ViewModeSwitch items={reportTabs.map(t => ({ value: t.key, label: t.label, icon: t.icon }))} value={tab} onChange={v => setTab(v as InsightTab)} />
         {tab === 'review' && editingId && <button onClick={() => { setEditingId(null); setContent(''); }} className="px-3 py-1.5 text-sm border border-border rounded-lg hover:bg-muted/50 transition-colors">新建复盘</button>}
         {tab === 'review' && <button onClick={() => setShowAIReview(v => !v)} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium border border-purple-200 text-purple-700 hover:bg-purple-50 rounded-lg transition-colors"><Sparkles size={14} />AI 智能复盘</button>}
         {!isTeamView && viewingMember && (
@@ -401,10 +407,15 @@ export default function Insight() {
                 </select>
               </div>
               <div><label className="block text-sm font-medium text-gray-700 mb-1.5">复盘对象</label>
-                <select value={isTeamView ? '__team__' : (viewingMemberId ?? '')} onChange={(e) => setViewingMember(e.target.value === '__team__' ? null : e.target.value)} className="w-full px-3 py-2 border border-border rounded-lg text-sm bg-card">
-                  <option value="__team__">团队整体</option>
-                  {state.members.filter(m => m.status === 'active').map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
-                </select>
+                {teamFeatures ? (
+                  <select value={isTeamView ? '__team__' : (viewingMemberId ?? '')} onChange={(e) => setViewingMember(e.target.value === '__team__' ? null : e.target.value)} className="w-full px-3 py-2 border border-border rounded-lg text-sm bg-card">
+                    <option value="__team__">团队整体</option>
+                    {state.members.filter(m => m.status === 'active').map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+                  </select>
+                ) : (
+                  /* 只使用个人界面的人始终是本人，没有「团队整体 / 其他成员」可选 */
+                  <div className="w-full px-3 py-2 border border-border rounded-lg text-sm bg-gray-50 text-gray-600" data-testid="review-scope-personal">我的</div>
+                )}
               </div>
               <div><label className="block text-sm font-medium text-gray-700 mb-1.5">时间范围</label>
                 <div className="flex items-center gap-2 px-3 py-2 border border-border rounded-lg bg-gray-50 text-sm text-gray-600"><Calendar size={14} className="text-gray-400 shrink-0" /><span className="truncate">{rangeStart || '--'} ~ {rangeEnd || '--'}</span></div>

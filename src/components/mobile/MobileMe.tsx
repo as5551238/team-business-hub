@@ -16,6 +16,7 @@ import { loadPolicy, savePolicy, type NotifyPolicy } from '@/lib/notificationPol
 import { Target, FolderKanban, BookOpen, BarChart3, Settings, ShieldCheck, Sun, Moon, Bell, BellOff, ChevronRight, Sparkles, Workflow, Bot, Sprout } from 'lucide-react';
 import { useAssistantFeatures } from '@/lib/assistant/core';
 import { GrowthDrawer } from '@/components/assistant/AssistantPanels';
+import { canOpenPage } from '@/lib/assistant/scope';
 
 interface Props {
   onNavigate: (page: string) => void;
@@ -45,11 +46,13 @@ export function MobileMe({ onNavigate, onOpenAssistant }: Props) {
   const features = useAssistantFeatures();
   const [showGrowth, setShowGrowth] = useState(false);
   const user = state.currentUser;
+  // 个人聚焦：「管理中心」「整体业务」「Agent 协作」只对管理员开放；开关关闭时所有人都能看到这些入口
+  const canOpen = (page: string) => canOpenPage(user, page);
 
   // 新增模块入口：跟随「管理中心 › 设置 › 新功能开关」
   const NEW_ENTRIES: Entry[] = [
-    ...(features.master && features.on.biz ? [{ page: 'biz', label: '整体业务', icon: <Workflow size={20} />, accent: 'bg-orange-50 text-orange-600 dark:bg-orange-900/30 dark:text-orange-300' }] : []),
-    ...(features.master && features.on.agents ? [{ page: 'agents', label: 'Agent 协作', icon: <Bot size={20} />, accent: 'bg-violet-50 text-violet-600 dark:bg-violet-900/30 dark:text-violet-300' }] : []),
+    ...(features.master && features.on.biz && canOpen('biz') ? [{ page: 'biz', label: '整体业务', icon: <Workflow size={20} />, accent: 'bg-orange-50 text-orange-600 dark:bg-orange-900/30 dark:text-orange-300' }] : []),
+    ...(features.master && features.on.agents && canOpen('agents') ? [{ page: 'agents', label: 'Agent 协作', icon: <Bot size={20} />, accent: 'bg-violet-50 text-violet-600 dark:bg-violet-900/30 dark:text-violet-300' }] : []),
     ...(features.master && features.on.grow ? [{ page: '__growth', label: '我的成长', icon: <Sprout size={20} />, accent: 'bg-emerald-50 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-300' }] : []),
   ];
 
@@ -110,7 +113,7 @@ export function MobileMe({ onNavigate, onOpenAssistant }: Props) {
       <section aria-label="系统">
         <h3 className="text-xs font-semibold text-muted-foreground mb-2 px-1">系统</h3>
         <div className="rounded-xl bg-card border border-border divide-y divide-border overflow-hidden">
-          {SYSTEM_ENTRIES.map(e => (
+          {SYSTEM_ENTRIES.filter(e => canOpen(e.page)).map(e => (
             <button key={e.page} onClick={() => onNavigate(e.page)} className="w-full flex items-center gap-3 p-3 text-left active:bg-muted transition-colors">
               <span className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${e.accent}`}>{e.icon}</span>
               <span className="text-sm flex-1">{e.label}</span>

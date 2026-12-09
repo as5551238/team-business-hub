@@ -24,6 +24,7 @@ import { KpiTab } from './admin/KpiTab';
 import { DirectionBar } from '@/components/goals/DirectionBar';
 import { PersonalGoalsCard } from '@/components/goals/PersonalGoalsCard';
 import { GoalUpdates, GoalUpdatesPicker } from '@/components/goals/GoalUpdates';
+import { DEFAULT_VIEW_MODE } from '@/lib/defaultViews';
 
 export default function Goals() {
   const { state, dispatch } = useStore();
@@ -43,7 +44,8 @@ export default function Goals() {
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [showAIFlow, setShowAIFlow] = useState(false);
   const [expandedGoals, setExpandedGoals] = useState<Set<string>>(new Set());
-  const [viewMode, setViewMode] = useState<ViewMode>('detail');
+  // 默认用清单视图（已确认的默认值）；仍然可以切换到其他视图
+  const [viewMode, setViewMode] = useState<ViewMode>(DEFAULT_VIEW_MODE);
   // L6: 渐进披露 — 如果当前 viewMode 被过滤掉，回退到 detail
   const allowedGoalModes = filterViewModes('goals', VALID_VIEW_MODES);
   const effectiveViewMode = allowedGoalModes.includes(viewMode) ? viewMode : 'detail';

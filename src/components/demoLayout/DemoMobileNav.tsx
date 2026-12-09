@@ -95,9 +95,11 @@ interface DemoMobileNavProps {
   viewSwitch?: DemoViewSwitch;
   /** 「更多」最下方的说明文字 */
   note?: string;
+  /** 不显示的入口（例如只对管理员开放的「设置」） */
+  hiddenPages?: readonly string[];
 }
 
-export function DemoMobileNav({ currentPage, onNavigate, onQuickAction, viewSwitch, note }: DemoMobileNavProps) {
+export function DemoMobileNav({ currentPage, onNavigate, onQuickAction, viewSwitch, hiddenPages = [], note }: DemoMobileNavProps) {
   /** 当前打开的面板：没有、「＋」的面板、「更多」抽屉 */
   const [panel, setPanel] = useState<'none' | 'quick' | 'more'>('none');
   /** 打开面板的按钮：面板关闭后把焦点还给它 */
@@ -126,7 +128,8 @@ export function DemoMobileNav({ currentPage, onNavigate, onQuickAction, viewSwit
     };
   }, [panel]);
 
-  const moreActive = MORE.some(item => item.page === currentPage);
+  const moreItems = MORE.filter(item => !hiddenPages.includes(item.page));
+  const moreActive = moreItems.some(item => item.page === currentPage);
 
   return (
     <>
@@ -189,7 +192,7 @@ export function DemoMobileNav({ currentPage, onNavigate, onQuickAction, viewSwit
 
       {panel === 'more' && (
         <Sheet label="更多" onClose={close} testId="demo-more-sheet">
-          {MORE.map(({ page, label, icon }) => (
+          {moreItems.map(({ page, label, icon }) => (
             <button
               key={page}
               type="button"

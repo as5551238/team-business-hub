@@ -17,6 +17,9 @@ import ViewModeSwitch from '@/components/ViewModeSwitch';
 import { TrendingUp, AlertTriangle, Calendar, BarChart3, Settings, CheckCircle2, X, Rocket, UserPlus, Sparkles, Target, Zap, ListTodo, Sun, MessageSquare, MoreHorizontal, ChevronDown, Users, Shield, Radio, HeartHandshake } from 'lucide-react';
 import { useNavLayout, getNavLayout, type NavLayout } from '@/lib/navLayout';
 import { isManagerRole } from '@/lib/roleUtils';
+import { useAssistantFeatures, isFeatureOn } from '@/lib/assistant/core';
+import { canUseDashboardTab, defaultDashboardTab, resolveDashboardTab } from '@/lib/assistant/scope';
+import { useOpenDetailRequests } from '@/hooks/useOpenDetailRequests';
 
 // ── 懒加载 Tab 组件 ──
 const MyTodayTab = lazy(() => import('./dashboard/MyTodayTab'));
@@ -84,6 +87,8 @@ interface DashboardProps {
 export default function Dashboard({ onPageChange }: DashboardProps) {
   const { state, dispatch } = useStore();
   const { isTeamView, viewingMember } = useViewingMember();
+  // 订阅功能开关：「个人聚焦与可见范围」切换后，页签和默认页签立即跟着变化
+  useAssistantFeatures();
 
   // 侧栏布局开关。useNavLayout 用来订阅布局变化（在其他窗口切换时触发重新渲染）；
   // 本窗口在侧栏里切换不会触发 storage 事件，所以每次渲染都用 getNavLayout() 读最新值，
@@ -91,27 +96,39 @@ export default function Dashboard({ onPageChange }: DashboardProps) {
   useNavLayout();
   const layout: NavLayout = getNavLayout();
 
-  // 默认标签：优化布局打开「我的今日」；现有布局仍是「AI对话」（与原来一致）
-  const defaultTab: DashboardTab = layout === 'optimized' ? 'myToday' : 'conversational';
-  const [selectedTab, setTab] = useState<DashboardTab>(() => (consumeDashboardTabRequest() as DashboardTab | null) || defaultTab);
+  // 默认标签：优化布局打开「我的今日」；现有布局仍是「AI对话」（与原来一致）。
+  // 个人聚焦：非管理员默认打开「我的今日」；管理员不变
+  const teamDefaultTab: DashboardTab = layout === 'optimized' ? 'myToday' : 'conversational';
+  const defaultTab = defaultDashboardTab(state.currentUser, teamDefaultTab) as DashboardTab;
+  const [selectedTab, setTab] = useState<DashboardTab>(() => resolveDashboardTab(state.currentUser, (consumeDashboardTabRequest() as DashboardTab | null) || defaultTab, defaultTab));
+  // 切换用户后可用的页签可能不同，所以跟着当前用户重新监听
+  const viewer = state.currentUser;
   useEffect(() => {
-    const onRequest = (e: Event) => { const next = (e as CustomEvent).detail as DashboardTab | undefined; if (next) setTab(next); };
+    const onRequest = (e: Event) => {
+      const next = (e as CustomEvent).detail as DashboardTab | undefined;
+      if (!next) return;
+      setTab(resolveDashboardTab(viewer, next, defaultDashboardTab(viewer, teamDefaultTab) as DashboardTab));
+    };
     window.addEventListener(DASHBOARD_TAB_EVENT, onRequest);
     return () => window.removeEventListener(DASHBOARD_TAB_EVENT, onRequest);
-  }, []);
+  }, [viewer, teamDefaultTab]);
   // 「团队」只在优化布局存在。如果切回现有布局时正停在「团队」，按现有布局的默认标签显示
-  const tab: DashboardTab = selectedTab === 'team' && layout !== 'optimized' ? 'conversational' : selectedTab;
+  // 个人聚焦：员工和经理不显示「业务现况」「风险智能」两个页签；请求打开的页签对当前用户不可用时，显示默认页签
+  const requestedTab: DashboardTab = selectedTab === 'team' && layout !== 'optimized' ? 'conversational' : selectedTab;
+  const tab = resolveDashboardTab(state.currentUser, requestedTab, defaultTab);
   // P1 精选化：移动端 3 高频 Tab + 「更多」下拉（对标飞书顶部 Tab 收纳范式）
   const isMobile = useSyncExternalStore(
     useCallback(cb => { const mql = window.matchMedia('(max-width: 767px)'); mql.addEventListener('change', cb); return () => mql.removeEventListener('change', cb); }, []),
     () => window.innerWidth < 768,
     () => false,
   );
-  const MOBILE_QUICK_TABS: DashboardTab[] = ['conversational', 'myToday', 'business'];
+  const QUICK_TABS: DashboardTab[] = ['conversational', 'myToday', 'business'];
   // 「团队」在优化布局下从「更多」里打开；现有布局的「更多」仍是原来的 4 个
-  const MOBILE_MORE_TABS: DashboardTab[] = layout === 'optimized' ? ['riskAI', 'plans', 'gantt', 'other', 'team'] : ['riskAI', 'plans', 'gantt', 'other'];
+  const MORE_TABS: DashboardTab[] = layout === 'optimized' ? ['riskAI', 'plans', 'gantt', 'other', 'team'] : ['riskAI', 'plans', 'gantt', 'other'];
+  const MOBILE_QUICK_TABS = QUICK_TABS.filter(k => canUseDashboardTab(state.currentUser, k));
+  const MOBILE_MORE_TABS = MORE_TABS.filter(k => canUseDashboardTab(state.currentUser, k));
   // 标签栏：「团队」只在优化布局显示
-  const visibleTabItems = layout === 'optimized' ? tabItems : CURRENT_TAB_ITEMS;
+  const visibleTabItems = (layout === 'optimized' ? tabItems : CURRENT_TAB_ITEMS).filter(t => canUseDashboardTab(state.currentUser, t.key));
   const activeInMore = MOBILE_MORE_TABS.includes(tab);
   const [showMoreTabs, setShowMoreTabs] = useState(false);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
@@ -138,7 +155,10 @@ export default function Dashboard({ onPageChange }: DashboardProps) {
     setSelectedItemType(null);
   }, []);
 
-  const openGantt = useCallback(() => setGanttModalOpen(true), []);
+  const openGantt = useCallback(() => setGanttModalOpen(true), [setGanttModalOpen]);
+
+  // 个人聚焦：工作台上的条目（优先级、逾期提示、四象限、贴合度明细等）请求打开详情时，在当前页面打开，不跳转到任务中心
+  useOpenDetailRequests(openDetail, isFeatureOn('focus'));
 
   // 共享回调：每个 Tab 都需要的 3 个函数
   const tabCallbacks = { onOpenDetail: openDetail, onOpenGantt: openGantt, onPageChange };

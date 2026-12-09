@@ -7,8 +7,9 @@
  */
 import { useState, useSyncExternalStore, useCallback, lazy, Suspense, Component, type ReactNode } from 'react';
 import { useStore } from '@/store/useStore';
-import { useAssistantFeatures } from '@/lib/assistant/core';
+import { isFeatureOn, useAssistantFeatures } from '@/lib/assistant/core';
 import { DataRangeSwitch } from '@/components/assistant/DataRangeSwitch';
+import { useOpenDetailRequests } from '@/hooks/useOpenDetailRequests';
 import { QuickCreateModal } from '@/components/QuickCreateModal';
 import { PWAInstallPrompt } from '@/components/PWAInstallPrompt';
 import { isSubPage, pageToTab, pageForDetailType, TAB_LABELS, SUB_PAGE_LABELS, MOBILE_BREAKPOINT, LANDSCAPE_PHONE_QUERY, isMobileViewport, SHELL_SUBPAGE_CONTRACT, type ShellTab } from '@/lib/mobileNav';
@@ -101,6 +102,9 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
       window.dispatchEvent(new CustomEvent('tbh-open-detail', { detail: { itemId: id, itemType: type } }));
     }, needNav ? 260 : 0);
   }, [currentPage, onPageChange]);
+
+  // 个人聚焦：「今日」页里的条目（业务优先级、逾期提示等）请求打开详情时，打开对应的那一条任务，不停留在任务列表
+  useOpenDetailRequests(openDetail, isFeatureOn('focus') && currentPage === 'dashboard');
 
   const headerTitle = subPage ? (SUB_PAGE_LABELS[currentPage] ?? currentPage) : isTasks ? '我的任务' : TAB_LABELS[activeTab];
 

@@ -8,6 +8,7 @@
 import { useMemo } from 'react';
 import type { Knowledge, ReviewEntry, Task } from '@/types';
 import { isFeatureOn } from '@/lib/assistant/core';
+import { canUseTeamFeatures } from '@/lib/assistant/scope';
 import { rangeFromViewing, visibleTasks, type VisibilityTask } from '@/lib/assistant/visibility';
 import { useViewingMember } from '@/store/hooks';
 import { useDemoView } from './DemoBoardView';
@@ -139,12 +140,14 @@ export function DemoNotesPage({ onOpenFull }: DemoListPageProps) {
  */
 export function DemoReportsPage({ onOpenFull }: DemoListPageProps) {
   const { state, me } = useDemoView();
+  // 个人聚焦：只使用个人界面的人只看到本人的报告；按团队汇总的报告只对管理员显示
+  const teamVisible = canUseTeamFeatures(me);
   const reviews = useMemo(() => {
     const uid = me?.id;
     return (state.reviews ?? [])
-      .filter((review: ReviewEntry) => !review.memberId || review.memberId === uid)
+      .filter((review: ReviewEntry) => (review.memberId ? review.memberId === uid : teamVisible))
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
-  }, [state.reviews, me?.id]);
+  }, [state.reviews, me?.id, teamVisible]);
 
   return (
     <ListPage title="报告" sub="页面保持不变。" onOpenFull={onOpenFull}>

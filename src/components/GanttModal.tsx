@@ -5,6 +5,9 @@
 import React, { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import { useStore } from '@/store/useStore';
 import { useMemberLookup, usePermissions } from '@/store/hooks';
+import { isFeatureOn } from '@/lib/assistant/core';
+import { isAdminRole } from '@/lib/roleUtils';
+import { itemsInScope } from '@/lib/assistant/scope';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import type { Task, TaskStatus, TaskPriority } from '@/types';
 import { Plus, Trash2, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Flag, X, Filter, Save, GitCompare, Sparkles, Zap } from 'lucide-react';
@@ -57,16 +60,20 @@ function saveBaselines(bs: BaselineSnapshot[]) {
 interface GanttModalProps {
   open: boolean;
   onClose: () => void;
+  /** 直接嵌在页面里显示（工作台的「甘特图」页签），不用全屏弹窗；此时不看 open */
+  inline?: boolean;
 }
 
-export function GanttModal({ open, onClose }: GanttModalProps) {
+export function GanttModal({ open, onClose, inline = false }: GanttModalProps) {
   const { state, dispatch } = useStore();
   const { getName } = useMemberLookup();
   const { can } = usePermissions();
+  // 个人聚焦：只使用个人界面的人（员工和经理）只看到自己的任务，人员负载里也只有自己
+  const personal = isFeatureOn('focus') && !isAdminRole(state.currentUser?.role);
   const canEditTasks = can('tasks_edit');
   const canDeleteTasks = can('tasks_delete');
   const modalRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(modalRef, open);
+  useFocusTrap(modalRef, open && !inline);
 
   const { zoom, scrollOffset, setScrollOffset, toggleZoom, scrollBy } = useGanttScale('week');
   const [filterProject, setFilterProject] = useState<string>('');
@@ -76,12 +83,13 @@ export function GanttModal({ open, onClose }: GanttModalProps) {
   const [groupBy, setGroupBy] = useState<GroupBy>('none');
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set());
 
+  const viewer = state.currentUser;
   const allTasks = useMemo(() => {
-    let filtered = state.tasks.filter(t => t.status !== 'cancelled' && (t.startDate || t.dueDate));
+    let filtered = (personal ? itemsInScope(state.tasks, viewer, null) : state.tasks).filter(t => t.status !== 'cancelled' && (t.startDate || t.dueDate));
     if (filterProject) filtered = filtered.filter(t => t.projectId === filterProject);
     if (filterStatus) filtered = filtered.filter(t => t.status === filterStatus);
     return filtered;
-  }, [state.tasks, filterProject, filterStatus]);
+  }, [state.tasks, filterProject, filterStatus, personal, viewer]);
 
   // G5: 分组计算
   const taskGroups = useMemo(() => groupTasks(allTasks, groupBy, id => state.projects.find(p => p.id === id)?.title || id, id => getName(id)), [allTasks, groupBy, state.projects]);
@@ -100,6 +108,9 @@ export function GanttModal({ open, onClose }: GanttModalProps) {
   const containerRef = useRef<HTMLDivElement>(null);
 
   const activeMembers = useMemo(() => state.members.filter(m => m.status === 'active'), [state.members]);
+  /** 人员负载一栏里列出的成员 */
+  const meId = state.currentUser?.id;
+  const loadMembers = useMemo(() => (personal ? activeMembers.filter(m => m.id === meId) : activeMembers), [activeMembers, personal, meId]);
 
   const timeRange = useMemo(() => computeTimeRange(allTasks), [allTasks]);
 
@@ -166,11 +177,11 @@ export function GanttModal({ open, onClose }: GanttModalProps) {
   }, [editingTaskId]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || inline) return;
     const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [open, onClose]);
+  }, [open, onClose, inline]);
 
   const handleSaveBaseline = useCallback(() => {
     const name = baselineName.trim() || `基线 ${baselines.length + 1}`;
@@ -260,15 +271,14 @@ export function GanttModal({ open, onClose }: GanttModalProps) {
   const todayOffset = Math.floor((todayTs - timeRange.start) / DAY_MS) * dayWidth;
 
   const memberLoadData = useMemo(() => {
-    const memberIds = activeMembers.map(m => m.id);
+    const memberIds = loadMembers.map(m => m.id);
     return computeMemberLoadHeatmap(allTasks, memberIds, totalDays, timeRange);
-  }, [allTasks, activeMembers, totalDays, timeRange]);
+  }, [allTasks, loadMembers, totalDays, timeRange]);
 
-  if (!open) return null;
+  if (!open && !inline) return null;
 
-  return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40" onClick={onClose}>
-      <div ref={modalRef} role="dialog" aria-modal="true" aria-label="甘特图" className="bg-card rounded-2xl shadow-2xl w-[95vw] max-w-[1400px] h-[85vh] flex flex-col animate-fade-in" onClick={e => e.stopPropagation()}>
+  const body = (
+    <>
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-border">
           <div className="flex items-center gap-3">
@@ -400,7 +410,7 @@ export function GanttModal({ open, onClose }: GanttModalProps) {
                 })}
                 {/* Resource load labels */}
                 <div className="px-3 py-2 border-t-2 border-border text-xs font-semibold text-muted-foreground bg-muted/20">人员负载</div>
-                {activeMembers.map(m => (
+                {loadMembers.map(m => (
                   <div key={m.id} className="flex items-center px-3 border-b border-border/30" style={{ height: 24 }}>
                     <div className="w-5 h-5 rounded-full bg-primary/10 flex items-center justify-center text-[9px] font-bold text-primary flex-shrink-0">{m.avatar || m.name.charAt(0)}</div>
                     <span className="ml-2 text-[10px] text-muted-foreground truncate">{m.name}</span>
@@ -481,7 +491,7 @@ export function GanttModal({ open, onClose }: GanttModalProps) {
                     {/* Resource load heatmap */}
                     <div className="border-t-2 border-border bg-muted/5">
                       <div style={{ height: 24 }} />
-                      {activeMembers.map(m => {
+                      {loadMembers.map(m => {
                         const loads = memberLoadData.get(m.id);
                         return (
                           <div key={m.id} className="flex border-b border-border/10" style={{ height: 24 }}>
@@ -536,6 +546,22 @@ export function GanttModal({ open, onClose }: GanttModalProps) {
             </div>
           </div>
         ); })()}
+    </>
+  );
+
+  // 嵌在页面里：直接显示甘特图本身，外层由放置它的页面决定大小
+  if (inline) {
+    return (
+      <div ref={modalRef} role="region" aria-label="甘特图" className="bg-card w-full h-full flex flex-col overflow-hidden" data-testid="gantt-inline">
+        {body}
+      </div>
+    );
+  }
+
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40" onClick={onClose}>
+      <div ref={modalRef} role="dialog" aria-modal="true" aria-label="甘特图" className="bg-card rounded-2xl shadow-2xl w-[95vw] max-w-[1400px] h-[85vh] flex flex-col animate-fade-in" onClick={e => e.stopPropagation()}>
+        {body}
       </div>
     </div>
   );

@@ -22,6 +22,7 @@ import { saveNoteSnapshot, listNoteVersions } from '@/lib/noteVersioning';
 import { aiNoteAnalysis, isNoteAiThrottled, type NoteAiResult } from '@/lib/noteAi';
 import { buildShareText, buildMailtoUrl, buildSharePayload, canUseWebShare } from '@/lib/noteShare';
 import type { Note } from '@/types';
+import { canSeeAllNotes } from '@/lib/assistant/scope';
 
 /**
  * 统一笔记面板（Phase1-P1 合并 NotesView/NotesTab，消除~95%重复代码）
@@ -41,7 +42,9 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
   const { state, dispatch } = useStore();
   const currentUser = state.currentUser;
   const members = state.members;
-  const { notes, visibleNotes, trashNotes, addNote, updateNote, deleteNote, restoreNote, purgeNote } = useNotes(undefined, { all: isAdmin });
+  // 可见范围（规则在 lib/assistant/scope.ts）：「工作」文件夹全员可见，其他文件夹只有创建者本人可见，列表、搜索、按文件夹筛选都经过它。
+  // 管理员的全量视图只在「个人聚焦与可见范围」开关关闭时保留；开关打开后管理员也不能查看他人的私人笔记
+  const { notes, visibleNotes, trashNotes, addNote, updateNote, deleteNote, restoreNote, purgeNote } = useNotes(undefined, { all: isAdmin && canSeeAllNotes(currentUser) });
   const [folderFilter, setFolderFilter] = useState('全部');
   const [noteSearch, setNoteSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('全部分类');

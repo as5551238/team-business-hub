@@ -12,8 +12,8 @@ import { loadJSON, saveJSON } from './core';
 export interface WinRecord { ts: number; title: string; when: string; goalId: string | null; taskId?: string }
 const WINS_KEY = 'tbh-wins';
 
-/** 「做成的事」在界面上的一条 */
-export interface WinItem { id: string; title: string; when: string; goalId: string | null; kind: 'record' | 'task' | 'goal' }
+/** 「做成的事」在界面上的一条；taskId 是由哪条任务来的（有它的条目可以点开那条任务） */
+export interface WinItem { id: string; title: string; when: string; goalId: string | null; kind: 'record' | 'task' | 'goal'; taskId?: string }
 
 export function loadWins(): WinRecord[] {
   const v = loadJSON<WinRecord[]>(WINS_KEY, []);
@@ -40,7 +40,7 @@ export function whenText(ts: number, now: number = Date.now()): string {
  * 同一件事只显示一次：已记录里按任务编号或标题能对上的，不再重复推算。
  */
 export function mergeWins(stored: WinRecord[], computed: { id: string; title: string; goalId: string | null; when: string }[], now: number = Date.now()): WinItem[] {
-  const out: WinItem[] = stored.map(w => ({ id: `w${w.ts}`, title: w.title, when: whenText(w.ts, now), goalId: w.goalId, kind: 'record' }));
+  const out: WinItem[] = stored.map(w => ({ id: `w${w.ts}`, title: w.title, when: whenText(w.ts, now), goalId: w.goalId, kind: 'record', ...(w.taskId ? { taskId: w.taskId } : {}) }));
   const seenTasks = new Set(stored.map(w => w.taskId).filter(Boolean));
   // 没有记录任务编号的旧条目，按标题判断；时间范围与「从任务推算」的范围一致（最近 3 天）
   const seenTitles = new Set(stored.filter(w => now - w.ts < 3 * 86400000).map(w => w.title));

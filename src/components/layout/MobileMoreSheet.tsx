@@ -19,9 +19,11 @@ export interface MobileMoreSheetProps {
   onToggleTheme: () => void;
   density: 'comfortable' | 'compact';
   onToggleDensity: () => void;
+  /** 不显示的页面入口（例如只对管理员开放的页面） */
+  hiddenPages?: readonly string[];
 }
 
-export function MobileMoreSheet({ open, onClose, currentPage, onNavigate, theme, onToggleTheme, density, onToggleDensity }: MobileMoreSheetProps) {
+export function MobileMoreSheet({ open, onClose, currentPage, onNavigate, theme, onToggleTheme, density, onToggleDensity, hiddenPages = [] }: MobileMoreSheetProps) {
   const [installed, setInstalled] = useState(false);
   const [installing, setInstalling] = useState(false);
   const [platform, setPlatform] = useState<InstallPlatform>('other');
@@ -45,7 +47,7 @@ export function MobileMoreSheet({ open, onClose, currentPage, onNavigate, theme,
     { page: 'insight', label: '数据洞察', desc: '报告与风险雷达', icon: <BarChart3 size={18} /> },
     { page: 'admin', label: '管理中心', desc: '团队·设置·自动化', icon: <SettingsIcon size={18} /> },
     { page: 'privacy', label: '隐私设置', desc: '数据与授权管理', icon: <ShieldCheck size={18} /> },
-  ];
+  ].filter(item => !hiddenPages.includes(item.page));
 
   const guide = getInstallGuide(platform);
 

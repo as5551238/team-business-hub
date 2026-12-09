@@ -17,8 +17,8 @@ import { useStore } from '@/store/useStore';
 import {
   isFeatureOn, useAssistantFeatures, emitAssistant, saveJSON, todayISO,
 } from '@/lib/assistant/core';
-import { getMainCategories, isMainCategory, rankPriorities, tasksToPriorities, computeAlignment, computeWins, computeWeeklyProgress, myTasks, type AssistantTask } from '@/lib/assistant/priorities';
-import { getGreetingSettings, setGreetingSettings, QUOTE_LIBS, mottoShownToday, markMottoShown, inferContext, pickQuote, markGreetingSeen, shouldShowGreeting, teamNewsLine, helloByHour, type GreetingSettings } from '@/lib/assistant/greeting';
+import { getMainCategories, isMainCategory, rankPriorities, tasksToPriorities, computeAlignment, computeWins, computeWeeklyProgress, myTasks, alignmentRows, mostUrgentOverdue, type AssistantTask } from '@/lib/assistant/priorities';
+import { getGreetingSettings, setGreetingSettings, mottoShownToday, markMottoShown, inferContext, pickQuote, markGreetingSeen, shouldShowGreeting, helloByHour, greetingNews, quoteLibsFor, quoteLibsForPick, type GreetingSettings } from '@/lib/assistant/greeting';
 import { loadLoopStore, loopPriorities, gardenLeaves, GARDEN_GOAL } from '@/lib/assistant/loop';
 import { loadGrowth, levelOf, nextLevel, unlockedRewards, XP_RULES } from '@/lib/assistant/growth';
 import { loadInbox, markInboxDone, makeInboxItem, SOURCE_LABEL, OUTBOUND_LABEL, canCollect, type InboxItem } from '@/lib/assistant/inbox';
@@ -27,6 +27,8 @@ import { notify, loadWins, mergeWins } from '@/lib/assistant/feedback';
 import { NOTE_COLORS } from '@/pages/admin/constants';
 import { getPushConfig, pushNotification } from '@/lib/pushConnector';
 import { isManagerRole } from '@/lib/roleUtils';
+import { canUseTeamFeatures } from '@/lib/assistant/scope';
+import { requestOpenDetail } from '@/lib/openDetail';
 
 const New = () => <span style={{ fontSize: 10, background: '#c2410c', color: '#fff', borderRadius: 4, padding: '0 6px', fontWeight: 700, marginLeft: 6 }}>新增</span>;
 const Card = ({ title, extra, children, style }: { title: ReactNode; extra?: ReactNode; children: ReactNode; style?: React.CSSProperties }) => (
@@ -49,6 +51,8 @@ export function GreetingCard({ mobile = false }: { mobile?: boolean } = {}) {
   // 先判断开关：关闭时不做任何新增计算，本机数据异常也不会影响原有页面
   if (!master || !isFeatureOn('greet') || hidden) return null;
   const plus = isFeatureOn('greetPlus');
+  // 个人聚焦：非管理员只使用个人界面，问候里不出现团队喜讯（团队花园的进展）
+  const showTeamNews = canUseTeamFeatures(state.currentUser);
   const uid = state.currentUser?.id;
   const settings = getGreetingSettings(plus ? uid : undefined);
   const today = todayISO();
@@ -58,18 +62,24 @@ export function GreetingCard({ mobile = false }: { mobile?: boolean } = {}) {
   const overdue = mine.filter(t => t.status !== 'done' && t.dueDate && t.dueDate < today).length;
   const wins = computeWins(mine.filter(t => t.leaderId === state.currentUser?.id), 1, today);
   const ctx = inferContext({ overdue, winsToday: wins.length });
-  // 自己的座右铭每天最多出现一次
-  const q = pickQuote(settings, ctx, seed, !plus || !mottoShownToday(uid));
+  // 自己的座右铭每天最多出现一次；个人界面里「团队喜讯」不参与轮换
+  const q = pickQuote({ ...settings, libs: quoteLibsForPick(settings.libs, showTeamNews) }, ctx, seed, !plus || !mottoShownToday(uid));
   if (plus && q && q.lib === 'motto' && !mottoShownToday(uid)) markMottoShown(uid);
-  const teamLine = settings.libs.includes('team') ? teamNewsLine(gardenLeaves(loadLoopStore(), today), GARDEN_GOAL, wins) : '';
+  const news = greetingNews({ showTeamNews, teamNewsWanted: settings.libs.includes('team'), gardenNow: gardenLeaves(loadLoopStore(), today), gardenGoal: GARDEN_GOAL, wins });
+  // 逾期提示可以点开：打开最要紧的那一件逾期任务（个人聚焦打开时）
+  const firstOverdue = isFeatureOn('focus') ? mostUrgentOverdue(mine, today) : null;
   return (
     <div className={mobile ? 'rounded-2xl p-4 border border-border' : 'mx-4 md:mx-6 mt-3 mb-2 rounded-2xl p-4 md:p-5 border border-border'} style={{ background: 'linear-gradient(135deg,#fff7ed,#fdf2f8 55%,#eef2ff)' }} data-testid="greeting-card">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-sm font-semibold">{mobile ? '' : `${helloByHour()}，${state.currentUser?.name}`}<New /><span className="ml-2 text-xs font-normal text-muted-foreground">开场问候</span></div>
-          <div className="mt-2 text-lg md:text-xl font-semibold leading-relaxed" style={{ maxWidth: 680 }}>{teamLine || q?.text}</div>
-          {(q && !teamLine) && <div className="text-sm text-muted-foreground mt-1">{q.more}</div>}
-          <div className="text-xs text-muted-foreground mt-2">{overdue > 0 ? `今天有 ${overdue} 项任务已逾期，先做最要紧的一件就好。` : '今天没有逾期的事。'}</div>
+          <div className="mt-2 text-lg md:text-xl font-semibold leading-relaxed" style={{ maxWidth: 680 }} data-testid="greeting-headline">{news || q?.text}</div>
+          {(q && !news) && <div className="text-sm text-muted-foreground mt-1">{q.more}</div>}
+          {overdue > 0 && firstOverdue ? (
+            <button type="button" className="block text-left text-xs text-muted-foreground mt-2 hover:text-foreground" style={{ textDecoration: 'underline dotted', textUnderlineOffset: 4 }} data-testid="greeting-overdue-link" title="打开最早逾期的那一件任务" onClick={() => requestOpenDetail(firstOverdue.id, 'task')}>今天有 {overdue} 项任务已逾期，先做最要紧的一件就好。</button>
+          ) : (
+            <div className="text-xs text-muted-foreground mt-2">{overdue > 0 ? `今天有 ${overdue} 项任务已逾期，先做最要紧的一件就好。` : '今天没有逾期的事。'}</div>
+          )}
         </div>
         <div className="flex items-center gap-1 shrink-0">
           {plus && <button className="text-xs px-2 py-1 rounded-md border border-border hover:bg-muted" data-testid="greet-settings" onClick={() => { setDraft(getGreetingSettings(uid)); setEditing(e => !e); }}>设置问候内容</button>}
@@ -81,7 +91,7 @@ export function GreetingCard({ mobile = false }: { mobile?: boolean } = {}) {
         <div className="mt-3 pt-3 border-t border-border/60 space-y-2" data-testid="greet-settings-panel">
           <div className="text-xs font-medium">选择你喜欢的内容（可多选）</div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-            {QUOTE_LIBS.map(l => (
+            {quoteLibsFor(showTeamNews).map(l => (
               <label key={l.k} className="flex items-start gap-2 text-xs">
                 <input type="checkbox" data-testid={`greet-lib-${l.k}`} className="mt-0.5" checked={draft.libs.includes(l.k)} onChange={e => setDraft({ ...draft, libs: e.target.checked ? [...draft.libs, l.k] : draft.libs.filter(x => x !== l.k) })} />
                 <span><b>{l.n}</b><span className="block text-muted-foreground">{l.d}</span></span>
@@ -108,6 +118,11 @@ export function GreetingCard({ mobile = false }: { mobile?: boolean } = {}) {
 }
 
 /* ================= 「我的今日」面板 ================= */
+/** 贴合度、最近做的事右上角的「查看明细 / 收起明细」 */
+function DetailToggle({ open, onClick, testId }: { open: boolean; onClick: () => void; testId: string }) {
+  return <button type="button" className="text-xs text-primary shrink-0" aria-expanded={open} data-testid={testId} onClick={onClick}>{open ? '收起明细' : '查看明细'}</button>;
+}
+
 /** mobile=true：在移动端「今日」页内使用（外层已有底部间距） */
 export function AssistantTodayPanels({ mobile = false }: { mobile?: boolean } = {}) {
   const { master } = useAssistantFeatures();
@@ -115,6 +130,8 @@ export function AssistantTodayPanels({ mobile = false }: { mobile?: boolean } = 
   const [loopVersion, setLoopVersion] = useState(0);
   // 只作为「外部信息清单有变化」的刷新信号，不读取值
   const [, setInboxVersion] = useState(0);
+  // 个人聚焦：贴合度、最近做的事点开后在原地展开明细
+  const [detail, setDetail] = useState<'align' | 'succ' | null>(null);
   useEffect(() => {
     const h = () => { setLoopVersion(v => v + 1); setInboxVersion(v => v + 1); };
     window.addEventListener('tbh-assistant-changed', h); window.addEventListener('focus', h);
@@ -126,71 +143,111 @@ export function AssistantTodayPanels({ mobile = false }: { mobile?: boolean } = 
   const tasks = useMemo(() => myTasks(state.tasks as AssistantTask[], me), [state.tasks, me]);
   const goals = state.goals as { id: string; title: string; category?: string; progress: number }[];
   const goalTitle = (id: string) => goals.find(g => g.id === id)?.title ?? '业务';
+  // 个人聚焦：员工和经理只使用个人界面。业务闭环属于「整体业务」，团队层面的卡片也只对管理员显示
+  const teamForMe = canUseTeamFeatures(state.currentUser);
+  const bizOn = isFeatureOn('biz') && teamForMe;
+  const focus = isFeatureOn('focus');
 
   const priorities = useMemo(() => {
     if (!master || !isFeatureOn('prio')) return [];
-    const loopItems = isFeatureOn('biz') ? loopPriorities(loadLoopStore(), goalTitle, today) : [];
+    const loopItems = bizOn ? loopPriorities(loadLoopStore(), goalTitle, today) : [];
     const taskItems = rankPriorities(tasksToPriorities(tasks, getMainCategories()), today).slice(0, 3).map(x => ({ ...x, when: '' }));
     return [...loopItems, ...taskItems];
-  }, [tasks, loopVersion, today, master]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tasks, loopVersion, today, master, bizOn]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 先判断开关：全部关闭时不做任何新增计算，本机数据异常也不会影响原有页面
-  if (!master || (!isFeatureOn('prio') && !isFeatureOn('align') && !isFeatureOn('succ') && !isFeatureOn('ext') && !isFeatureOn('biz'))) return null;
+  if (!master || (!isFeatureOn('prio') && !isFeatureOn('align') && !isFeatureOn('succ') && !isFeatureOn('ext') && !bizOn)) return null;
   const loopStore = loadLoopStore();
   const mainCats = getMainCategories();
   const alignment = isFeatureOn('align') ? computeAlignment(tasks, mainCats, today) : null;
+  // 贴合度的构成明细：统计范围内的每个任务是否属于团队主业务（与上面的数字用同一个范围）
+  const alignRows = focus && detail === 'align' && isFeatureOn('align') ? alignmentRows(tasks, mainCats, today) : [];
   // 「做成的事」只算本人负责的任务，并且和已记录的条目合并去重
-  const wins = isFeatureOn('succ') ? mergeWins(loadWins(), computeWins(tasks.filter(t => t.leaderId === me), 3, today)).slice(0, 5) : [];
+  const allWins = isFeatureOn('succ') ? mergeWins(loadWins(), computeWins(tasks.filter(t => t.leaderId === me), 3, today)) : [];
+  const wins = focus && detail === 'succ' ? allWins : allWins.slice(0, 5);
   const inbox = isFeatureOn('ext') ? loadInbox().filter(x => !x.done) : [];
   const leaves = gardenLeaves(loopStore, today);
-  const open = isFeatureOn('biz') ? loopPriorities(loopStore, goalTitle, today) : [];
-  const allDone = isFeatureOn('biz') && open.length === 0;
+  const open = bizOn ? loopPriorities(loopStore, goalTitle, today) : [];
+  const allDone = bizOn && open.length === 0;
 
   return (
     <div className={mobile ? 'space-y-3' : 'space-y-3 mb-4'} data-testid="assistant-today-panels">
-      {allDone && isFeatureOn('biz') && Object.keys(loopStore).length > 0 && (
+      {allDone && bizOn && Object.keys(loopStore).length > 0 && (
         <div className="rounded-xl p-3 text-sm" style={{ background: '#ecfdf5', border: '1px solid #a7f3d0' }}><b>需要你处理的闭环事项都完成了。</b><div className="text-muted-foreground">剩下的交给明天。</div></div>
       )}
       {isFeatureOn('prio') && (
         <Card title={<>我的业务优先级<New /></>} extra={<span className="text-xs text-muted-foreground">自动排序</span>}>
           {priorities.length === 0 && <div className="text-xs text-muted-foreground">现在没有要紧的事。</div>}
-          {priorities.map((p, i) => (
-            <div key={p.id + p.kind} className="flex items-center gap-3 py-2 border-b border-border/60 last:border-0" style={p.isMain ? { boxShadow: 'inset 3px 0 0 #1d4ed8' } : undefined} data-testid="priority-item">
-              <span className="w-6 h-6 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0" style={{ background: p.kind === 'loop' ? '#1d4ed8' : '#94a3b8' }}>{i + 1}</span>
-              <div className="flex-1 min-w-0">
-                <div className="text-sm font-medium truncate">{p.title}</div>
-                <div className="flex flex-wrap gap-1 mt-0.5">
-                  {p.reasons.map(r => <span key={r} className="text-[11px] px-1.5 py-0 rounded" style={{ background: r.includes('逾期') ? '#fef2f2' : r.includes('今天') ? '#fffbeb' : '#f1f5f9', color: r.includes('逾期') ? '#b91c1c' : r.includes('今天') ? '#b45309' : '#475569' }}>{r}</span>)}
+          {priorities.map((p, i) => {
+            const body = (
+              <>
+                <span className="w-6 h-6 rounded-full text-white text-xs font-bold flex items-center justify-center shrink-0" style={{ background: p.kind === 'loop' ? '#1d4ed8' : '#94a3b8' }}>{i + 1}</span>
+                <div className="flex-1 min-w-0">
+                  <div className="text-sm font-medium truncate">{p.title}</div>
+                  <div className="flex flex-wrap gap-1 mt-0.5">
+                    {p.reasons.map(r => <span key={r} className="text-[11px] px-1.5 py-0 rounded" style={{ background: r.includes('逾期') ? '#fef2f2' : r.includes('今天') ? '#fffbeb' : '#f1f5f9', color: r.includes('逾期') ? '#b91c1c' : r.includes('今天') ? '#b45309' : '#475569' }}>{r}</span>)}
+                  </div>
                 </div>
-              </div>
-              {p.kind === 'loop' && <a href="#/biz" className="text-xs text-primary shrink-0">去处理</a>}
-            </div>
-          ))}
+                {p.kind === 'loop' && <a href="#/biz" className="text-xs text-primary shrink-0">去处理</a>}
+              </>
+            );
+            const cls = 'flex items-center gap-3 py-2 border-b border-border/60 last:border-0';
+            const style = p.isMain ? { boxShadow: 'inset 3px 0 0 #1d4ed8' } : undefined;
+            // 开关关闭时保持原样（只展示，不能点）
+            if (!focus) return <div key={p.id + p.kind} className={cls} style={style} data-testid="priority-item">{body}</div>;
+            // 任务：在当前页面打开这条任务的详情
+            if (p.kind === 'task') return <button key={p.id + p.kind} type="button" className={`${cls} w-full text-left hover:bg-muted/40 transition-colors`} style={style} data-testid="priority-item" data-kind="task" onClick={() => requestOpenDetail(p.id, 'task')}>{body}</button>;
+            // 业务闭环的事项：跳到整体业务页处理
+            return <div key={p.id + p.kind} role="button" tabIndex={0} className={`${cls} cursor-pointer hover:bg-muted/40 transition-colors`} style={style} data-testid="priority-item" data-kind="loop" onClick={() => { window.location.hash = '#/biz'; }} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); window.location.hash = '#/biz'; } }}>{body}</div>;
+          })}
         </Card>
       )}
       {isFeatureOn('ext') && (
-        <Card title={<>来自外部渠道的信息<New /></>} extra={<a href={isManagerRole(state.currentUser?.role) ? '#/admin' : '#/privacy'} className="text-xs text-primary" data-testid="manage-connections">管理连接</a>}>
+        <Card title={<>来自外部渠道的信息<New /></>} extra={<a href={isManagerRole(state.currentUser?.role) && teamForMe ? '#/admin' : '#/privacy'} className="text-xs text-primary" data-testid="manage-connections">管理连接</a>}>
           {inbox.length === 0 && <div className="text-xs text-muted-foreground">外部信息都已处理完。可以在任务中心或知识库导入。</div>}
           {inbox.slice(0, 4).map(x => <InboxRow key={x.id} item={x} onChanged={() => setInboxVersion(v => v + 1)} />)}
         </Card>
       )}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {isFeatureOn('align') && (
-          <Card title={<>我的工作与团队主业务的贴合度<New /></>}>
+          <Card title={<>我的工作与团队主业务的贴合度<New /></>} extra={focus ? <DetailToggle open={detail === 'align'} onClick={() => setDetail(d => d === 'align' ? null : 'align')} testId="align-detail-toggle" /> : undefined}>
             <div className="flex items-end gap-3"><div className="text-3xl font-bold" style={{ color: '#1d4ed8' }}>{alignment?.pct ?? 0}%</div><div className="text-xs text-muted-foreground pb-1">本周的工作落在团队主业务上</div></div>
             <div className="flex h-3 rounded-full overflow-hidden mt-2">{Object.entries(alignment?.byCategory ?? {}).map(([k, n]) => <i key={k} style={{ width: `${Math.round(n / Math.max(alignment?.total ?? 0, 1) * 100)}%`, background: isMainCategory(k, mainCats) ? '#1d4ed8' : '#cbd5e1', display: 'block', height: '100%' }} title={`${k} ${n}`} />)}</div>
             <div className="flex flex-wrap gap-2 mt-2 text-[11px] text-muted-foreground">{Object.entries(alignment?.byCategory ?? {}).map(([k, n]) => <span key={k}>{k} {n}</span>)}</div>
+            {focus && detail === 'align' && (
+              <div className="mt-3 pt-2 border-t border-border/60" data-testid="align-detail">
+                <div className="text-xs text-muted-foreground mb-1">{alignRows.length === 0 ? '本周还没有可以统计的任务。' : `本周 ${alignRows.length} 项工作，其中 ${alignRows.filter(r => r.isMain).length} 项属于团队主业务。点一条可以打开任务。`}</div>
+                <ul className="m-0 p-0 list-none">
+                  {alignRows.map(r => (
+                    <li key={r.id}>
+                      <button type="button" className="w-full flex items-center gap-2 py-1.5 px-1 text-left text-sm rounded hover:bg-muted/40 transition-colors" data-testid="align-row" data-main={r.isMain ? '1' : '0'} onClick={() => requestOpenDetail(r.id, 'task')}>
+                        <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ background: r.isMain ? '#1d4ed8' : '#cbd5e1' }} />
+                        <span className="flex-1 min-w-0 truncate">{r.title}</span>
+                        <span className="text-xs shrink-0" style={{ color: r.isMain ? '#1d4ed8' : '#6b7280' }}>{r.isMain ? '属于团队主业务' : '不属于团队主业务'} · {r.category}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </Card>
         )}
         {isFeatureOn('succ') && (
-          <Card title={<>最近我做成的事<New /></>}>
+          <Card title={<>最近我做成的事<New /></>} extra={focus ? <DetailToggle open={detail === 'succ'} onClick={() => setDetail(d => d === 'succ' ? null : 'succ')} testId="wins-detail-toggle" /> : undefined}>
             {wins.length === 0 && <div className="text-xs text-muted-foreground">完成任务、确认有效或关闭业务后，会出现在这里。</div>}
-            {wins.map(w => <div key={w.id} className="flex items-start gap-2 py-1 text-sm"><span style={{ color: '#047857' }}>✓</span><span className="flex-1 truncate">{w.title}</span><span className="text-xs text-muted-foreground shrink-0">{w.when}</span></div>)}
+            {focus && detail === 'succ' && wins.length > 0 && <div className="text-xs text-muted-foreground mb-1" data-testid="wins-detail">最近 3 天做成的 {wins.length} 件事。点任务可以打开详情。</div>}
+            {wins.map(w => {
+              const inner = <><span style={{ color: '#047857' }}>✓</span><span className="flex-1 truncate">{w.title}</span><span className="text-xs text-muted-foreground shrink-0">{w.when}</span></>;
+              // 由任务推算出来的条目可以点开对应的任务；开关关闭时保持原样
+              const taskId = w.kind === 'task' ? w.id : w.taskId;
+              if (!focus || !taskId) return <div key={w.id} className="flex items-start gap-2 py-1 text-sm">{inner}</div>;
+              return <button key={w.id} type="button" className="w-full flex items-start gap-2 py-1 px-1 text-left text-sm rounded hover:bg-muted/40 transition-colors" data-testid="win-row" onClick={() => requestOpenDetail(taskId, 'task')}>{inner}</button>;
+            })}
           </Card>
         )}
       </div>
-      {/* 团队花园的数据来自业务闭环，随「整体业务」开关一起显示或隐藏 */}
-      {isFeatureOn('biz') && (
+      {/* 团队花园的数据来自业务闭环，随「整体业务」开关一起显示或隐藏；它是团队层面的内容，个人界面上不显示 */}
+      {bizOn && (
         <Card title={<>🌳 团队花园<New /></>} extra={<a href="#/insight" className="text-xs text-primary">查看花园</a>}>
           <div className="flex items-center gap-3"><div className="flex-1 h-2.5 rounded-full overflow-hidden bg-muted"><div className="h-full rounded-full" style={{ width: `${Math.min(100, Math.round(leaves / GARDEN_GOAL * 100))}%`, background: '#16a34a' }} /></div><span className="text-xs text-muted-foreground">{leaves} / {GARDEN_GOAL}</span></div>
           <div className="text-xs text-muted-foreground mt-1">团队每推进一个闭环节点，长出一片叶子。只有团队总进度；目前只统计本机记录的闭环进展，团队共享开放后合并显示。</div>
@@ -202,21 +259,42 @@ export function AssistantTodayPanels({ mobile = false }: { mobile?: boolean } = 
 
 /* ================= 外部信息行 ================= */
 const ACTION_TEXT: Record<InboxItem['suggestion']['action'], string> = { task: '转为任务', note: '存为笔记', todos: '提取待办为任务', reminder: '设提醒' };
+const ROW_BTN = 'text-xs px-2 py-1 rounded-md transition-colors';
 export function InboxRow({ item, onChanged }: { item: InboxItem; onChanged: () => void }) {
   const { state, dispatch } = useStore();
   const goals = state.goals as { id: string; title: string }[];
   const goalId = item.suggestion.goalId && goals.some(g => g.id === item.suggestion.goalId) ? item.suggestion.goalId : null;
-  function confirm() {
-    const leader = state.currentUser?.id || '';
-    const base = { projectId: null, parentId: null, status: 'todo' as const, priority: 'high' as const, leaderId: leader, supporterIds: [], tags: [], category: item.category || '', startDate: null, reminderDate: null, completedAt: null, subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none' as const, summary: '', description: item.text.slice(0, 500), appType: 'personal' as const, discussionThreadId: null, teamId: '__default__', blockedBy: [], sprintId: null };
-    const a = item.suggestion.action;
-    if (a === 'note') dispatch({ type: 'ADD_NOTE', payload: { title: item.title, content: `<p>${item.text.replace(/</g, '&lt;')}</p>`, folder: '工作', color: NOTE_COLORS[0], isPinned: false, category: item.category || '', tags: ['外部导入'], linkedItemId: goalId, linkedItemType: goalId ? 'goal' : null, createdBy: leader, updatedBy: leader } });
-    else if (a === 'todos' && item.suggestion.todos?.length) item.suggestion.todos.forEach(t => dispatch({ type: 'ADD_TASK', payload: { ...base, title: t, goalId, dueDate: todayISO() } }));
-    else dispatch({ type: 'ADD_TASK', payload: { ...base, title: a === 'reminder' ? `提醒：${item.title}` : item.title, goalId, dueDate: a === 'reminder' ? todayISO() : null } });
+  // 个人聚焦打开时：在原地提供「转为任务」「存为笔记」「忽略」三个明确的按钮，不用离开页面；
+  // 关闭时保持原来的「确认处理」（按建议处理）和「忽略」。存为笔记时，打开状态下放到「个人」文件夹
+  const focus = isFeatureOn('focus');
+  const leader = state.currentUser?.id || '';
+  const base = { projectId: null, parentId: null, status: 'todo' as const, priority: 'high' as const, leaderId: leader, supporterIds: [], tags: [], category: item.category || '', startDate: null, reminderDate: null, completedAt: null, subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none' as const, summary: '', description: item.text.slice(0, 500), appType: 'personal' as const, discussionThreadId: null, teamId: '__default__', blockedBy: [], sprintId: null };
+  function finish(msg: string) {
     markInboxDone(item.id);
     emitAssistant({ type: 'inbox.processed', itemId: item.id, title: item.title });
     window.dispatchEvent(new CustomEvent('tbh-assistant-changed'));
-    notify(`已处理：${ACTION_TEXT[a]}`); onChanged();
+    notify(msg); onChanged();
+  }
+  function addTask(title: string, dueDate: string | null) { dispatch({ type: 'ADD_TASK', payload: { ...base, title, goalId, dueDate } }); }
+  function addNote() {
+    dispatch({ type: 'ADD_NOTE', payload: { title: item.title, content: `<p>${item.text.replace(/</g, '&lt;')}</p>`, folder: focus ? '个人' : '工作', color: NOTE_COLORS[0], isPinned: false, category: item.category || '', tags: ['外部导入'], linkedItemId: goalId, linkedItemType: goalId ? 'goal' : null, createdBy: leader, updatedBy: leader } });
+  }
+  /** 转为任务：按这条信息的建议来——会议内容拆成几句待办，涉及时间安排的设为今天到期 */
+  function toTask() {
+    const a = item.suggestion.action;
+    const todos = a === 'todos' ? item.suggestion.todos ?? [] : [];
+    if (todos.length > 0) { todos.forEach(t => addTask(t, todayISO())); finish(`已转为 ${todos.length} 项任务`); return; }
+    addTask(a === 'reminder' ? `提醒：${item.title}` : item.title, a === 'reminder' ? todayISO() : null);
+    finish('已转为任务');
+  }
+  function ignore() { markInboxDone(item.id); window.dispatchEvent(new CustomEvent('tbh-assistant-changed')); onChanged(); }
+  /** 原来的做法：按建议的动作处理 */
+  function confirm() {
+    const a = item.suggestion.action;
+    if (a === 'note') addNote();
+    else if (a === 'todos' && item.suggestion.todos?.length) item.suggestion.todos.forEach(t => addTask(t, todayISO()));
+    else addTask(a === 'reminder' ? `提醒：${item.title}` : item.title, a === 'reminder' ? todayISO() : null);
+    finish(`已处理：${ACTION_TEXT[a]}`);
   }
   return (
     <div className="flex items-start gap-2 py-2 border-b border-border/60 last:border-0" data-testid="inbox-item">
@@ -226,10 +304,18 @@ export function InboxRow({ item, onChanged }: { item: InboxItem; onChanged: () =
         <div className="text-xs text-muted-foreground line-clamp-2">{item.text}</div>
         <div className="text-xs mt-0.5" style={{ color: '#1e40af' }}>建议：{ACTION_TEXT[item.suggestion.action]}{item.suggestion.goalName ? ` · 关联「${item.suggestion.goalName}」` : ''}<span className="text-muted-foreground">（{item.suggestion.reason}）</span></div>
       </div>
-      <div className="flex flex-col gap-1 shrink-0">
-        <button className="text-xs px-2 py-1 rounded-md text-white" style={{ background: '#1e40af' }} onClick={confirm}>确认处理</button>
-        <button className="text-xs px-2 py-1 rounded-md border border-border" onClick={() => { markInboxDone(item.id); window.dispatchEvent(new CustomEvent('tbh-assistant-changed')); onChanged(); }}>忽略</button>
-      </div>
+      {focus ? (
+        <div className="flex flex-col sm:flex-row sm:justify-end gap-1 shrink-0" data-testid="inbox-actions">
+          <button type="button" className={`${ROW_BTN} text-white hover:opacity-90`} style={{ background: '#1e40af', minHeight: 36 }} data-testid="inbox-to-task" onClick={toTask}>转为任务</button>
+          <button type="button" className={`${ROW_BTN} border border-border hover:bg-muted`} style={{ minHeight: 36 }} data-testid="inbox-to-note" onClick={() => { addNote(); finish('已存为笔记，放在「个人」文件夹'); }}>存为笔记</button>
+          <button type="button" className={`${ROW_BTN} border border-border text-muted-foreground hover:bg-muted`} style={{ minHeight: 36 }} data-testid="inbox-ignore" onClick={ignore}>忽略</button>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-1 shrink-0">
+          <button className="text-xs px-2 py-1 rounded-md text-white" style={{ background: '#1e40af' }} onClick={confirm}>确认处理</button>
+          <button className="text-xs px-2 py-1 rounded-md border border-border" onClick={ignore}>忽略</button>
+        </div>
+      )}
     </div>
   );
 }
@@ -329,10 +415,15 @@ export function WeeklyProgressCard() {
   const p = computeWeeklyProgress(tasks);
   const a = computeAlignment(tasks);
   const leaves = gardenLeaves(loadLoopStore());
-  const rows: [string, string, string][] = [['完成任务', String(p.completedThisWeek), `${p.completedThisWeek - p.completedLastWeek >= 0 ? '+' : ''}${p.completedThisWeek - p.completedLastWeek}`], ['主业务贴合度', `${a.pct}%`, ''], ['团队花园', `${leaves} 片`, '']];
+  // 个人聚焦：「团队花园」是团队层面的内容，个人界面上不显示这一项
+  const rows: [string, string, string][] = [
+    ['完成任务', String(p.completedThisWeek), `${p.completedThisWeek - p.completedLastWeek >= 0 ? '+' : ''}${p.completedThisWeek - p.completedLastWeek}`],
+    ['主业务贴合度', `${a.pct}%`, ''],
+    ...(canUseTeamFeatures(state.currentUser) ? [['团队花园', `${leaves} 片`, ''] as [string, string, string]] : []),
+  ];
   return (
     <Card title={<>本周我的进步<New /></>} style={{ marginBottom: 12 }}>
-      <div className="grid grid-cols-3 gap-3">{rows.map(r => <div key={r[0]}><div className="text-xs text-muted-foreground">{r[0]}</div><div className="text-xl font-bold">{r[1]} {r[2] && <span className="text-xs font-semibold" style={{ color: r[2].startsWith('-') ? '#b91c1c' : '#047857' }}>{r[2]}</span>}</div></div>)}</div>
+      <div className={`grid gap-3 ${rows.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`} data-testid="weekly-progress-rows">{rows.map(r => <div key={r[0]}><div className="text-xs text-muted-foreground">{r[0]}</div><div className="text-xl font-bold">{r[1]} {r[2] && <span className="text-xs font-semibold" style={{ color: r[2].startsWith('-') ? '#b91c1c' : '#047857' }}>{r[2]}</span>}</div></div>)}</div>
       <div className="text-[11px] text-muted-foreground mt-1">和自己的上周比，不和别人比。</div>
     </Card>
   );
@@ -343,6 +434,8 @@ export function ReportsAssistantCards() {
   const { master } = useAssistantFeatures();
   const { state } = useStore();
   if (!master || (!isFeatureOn('align') && !isFeatureOn('biz'))) return null;
+  // 这两张卡片（团队主业务看板、团队花园）都是团队层面的内容：个人聚焦打开后只对管理员显示
+  if (!canUseTeamFeatures(state.currentUser)) return null;
   // 进度快照：每周第一次打开报告页时记一次，用来显示「较上次记录」的变化
   const snap = isFeatureOn('align') ? ensureSnapshot(state.goals as { id: string; progress: number }[]) : null;
   const board = isFeatureOn('align') ? mainBusinessBoard(state.goals, snap) : [];

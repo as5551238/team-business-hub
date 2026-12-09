@@ -15,12 +15,22 @@ import NoteOverlay from '@/components/NoteOverlay';
 import { NOTE_COLORS } from './admin/constants';
 import { cn } from '@/lib/utils';
 import ViewModeSwitch from '@/components/ViewModeSwitch';
-import { LayoutGrid, List, Table2, Columns3, Sparkles, Check, Share2, Image as ImageIcon, Folder, MessageCircle, Loader2 } from 'lucide-react';
+import { LayoutGrid, List, Table2, Columns3, Sparkles, Check, Share2, Image as ImageIcon, Folder, MessageCircle, Loader2, AlertTriangle } from 'lucide-react';
 import { analyzeKnowledge, shouldAutoApply, type KnowledgeSuggestion } from '@/lib/ai/knowledgeRules';
 import KnowledgeGraph from '@/pages/knowledge/KnowledgeGraph';
+import QualityCasePane from '@/pages/knowledge/QualityCasePane';
+import { isFeatureOn, useAssistantFeatures } from '@/lib/assistant/core';
 
 export default function KnowledgePage() {
-  const [activeTab, setActiveTab] = useState<'entries' | 'notes'>('notes');
+  const [activeTab, setActiveTab] = useState<'entries' | 'notes' | 'qcase'>('notes');
+  // 质量问题库子模块受功能开关 qcase 控制（判断方式与上方「信息连接」开关一致）；关闭时本页与原来完全相同
+  const { master } = useAssistantFeatures();
+  const qcaseOn = master && isFeatureOn('qcase');
+  const tabs = [
+    { value: 'entries', label: '条目', icon: BookOpen },
+    { value: 'notes', label: '笔记', icon: StickyNote },
+    ...(qcaseOn ? [{ value: 'qcase', label: '质量问题库', icon: AlertTriangle }] : []),
+  ];
   return (
     <div className="h-full flex flex-col animate-fade-in">
       {/* 页头：移动端压缩为单行（壳层顶部已显示"知识库"标题，此处不再重复），桌面端保留原标题+副标题 */}
@@ -30,13 +40,13 @@ export default function KnowledgePage() {
           <EmptyState title="条目与笔记统一管理，可关联事项" compact />
         </div>
         <div className="flex items-center gap-1">
-          <ViewModeSwitch items={[{ value: 'entries', label: '条目', icon: BookOpen }, { value: 'notes', label: '笔记', icon: StickyNote }]} value={activeTab} onChange={v => setActiveTab(v as 'entries' | 'notes')} />
+          <ViewModeSwitch items={tabs} value={activeTab} onChange={v => setActiveTab(v as 'entries' | 'notes' | 'qcase')} />
         </div>
       </div>
       <div className="px-4 sm:px-6"><ExternalBar /></div>
       <div className="flex-1 min-h-0 px-3 sm:px-6 pb-3 sm:pb-6">
         <div className="bg-card rounded-xl border border-border shadow-sm h-full flex flex-col">
-          {activeTab === 'entries' ? <EntriesView /> : <NotesPane />}
+          {activeTab === 'entries' ? <EntriesView /> : activeTab === 'qcase' && qcaseOn ? <QualityCasePane /> : <NotesPane />}
         </div>
       </div>
     </div>

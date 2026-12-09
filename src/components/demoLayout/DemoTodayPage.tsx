@@ -13,6 +13,7 @@ import {
   RECOGNITION_TYPES, buildRecognitionNotifications, claimHelpRequest, dayKey, helpContent,
   isClaimedHelpRequest, isHelpRequest, openHelpRequests, recentRecognitions, type RecognitionType,
 } from '@/lib/interactions';
+import { canUseDashboardTab, resolveDashboardTab } from '@/lib/assistant/scope';
 import { DemoMask, DemoModal, DemoToast, Pbar } from './DemoUi';
 import { demoToast } from './DemoShared';
 import { useDemoView, useEscapeClose, useKpis } from './DemoBoardView';
@@ -49,27 +50,32 @@ interface DemoTodayPageProps {
 }
 
 export default function DemoTodayPage({ onPageChange, onlineUsers }: DemoTodayPageProps) {
-  const currentId = useStore().state.currentUser?.id ?? '';
+  const { state } = useStore();
+  const viewer = state.currentUser;
+  const currentId = viewer?.id ?? '';
+  // 个人聚焦：「业务现况」「风险智能」只对管理员开放；请求打开的标签对当前用户不可用时，显示「我的今日」
   const [tab, setTab] = useState<Tab>(() => {
     const requested = consumeDashboardTabRequest();
-    return requested ? REQUEST_TAB[requested] ?? 'my' : 'my';
+    const initial = requested ? REQUEST_TAB[requested] ?? 'my' : 'my';
+    return resolveDashboardTab(viewer, initial, 'my' as Tab);
   });
 
   useEffect(() => {
     const onRequest = (event: Event) => {
       const next = (event as CustomEvent).detail as string | undefined;
-      if (next && REQUEST_TAB[next]) setTab(REQUEST_TAB[next]);
+      if (next && REQUEST_TAB[next]) setTab(resolveDashboardTab(viewer, REQUEST_TAB[next], 'my' as Tab));
     };
     window.addEventListener(DASHBOARD_TAB_EVENT, onRequest);
     return () => window.removeEventListener(DASHBOARD_TAB_EVENT, onRequest);
-  }, []);
+    // 切换用户后可用的标签可能不同，所以跟着当前用户重新监听
+  }, [viewer]);
 
   return (
     <>
       <h1>工作台</h1>
       <p className="sub">优化布局：「我的今日」是工作台的主要部分。原有的概览内容作为标签保留。</p>
       <div className="tabs">
-        {TABS.map(([key, label]) => (
+        {TABS.filter(([key]) => canUseDashboardTab(viewer, key)).map(([key, label]) => (
           <button key={key} type="button" className={tab === key ? 'on' : undefined} onClick={() => setTab(key)}>
             {label}{key === 'my' ? ' · 主要部分' : ''}
           </button>

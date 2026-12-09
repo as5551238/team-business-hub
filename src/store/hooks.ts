@@ -9,6 +9,7 @@ import { ensureAppStateDefaults } from './types';
 import { useStore } from './useStore';
 import { hasPermission } from './reducer';
 import { isNoteDeleted } from './noteMeta';
+import { isNoteVisibleTo, resolveViewingMemberId } from '@/lib/assistant/scope';
 
 // --- Dashboard statistics hook ---
 
@@ -189,16 +190,14 @@ export function useScheduleEvents(memberId?: string) {
 /**
  * 笔记可见性规则（PERM-01，2026-11-30 用户需求）：
  * - 「工作」文件夹 = 团队共享区：全员可见（含他人创建的）
- * - 其余文件夹（个人/学习/其他/自建文件夹）= 私人区：仅创建者本人可见
+ * - 其余文件夹（个人/学习/其他/文档/自建文件夹）= 私人区：仅创建者本人可见
  * - 未登录（无 currentUser）时仅可见「工作」共享区
- * - 管理端（all:true）保留全量视图，不做过滤
+ * - 管理端（all:true）保留全量视图，不做过滤（「个人聚焦与可见范围」开关打开后不再允许，见 canSeeAllNotes）
+ *
+ * 规则本身集中写在 lib/assistant/scope.ts，这里只保留原来的函数名供各处调用。
  */
-const SHARED_NOTE_FOLDERS = new Set(['工作']);
-
 export function noteVisibleTo(note: Note, currentUserId: string | undefined): boolean {
-  if (SHARED_NOTE_FOLDERS.has(note.folder)) return true;      // 共享区：全员可见
-  if (!currentUserId) return false;                          // 未登录：仅共享区
-  return note.createdBy === currentUserId;                   // 私人区：仅本人
+  return isNoteVisibleTo(note, currentUserId);
 }
 
 export function useNotes(folder?: string, opts?: { all?: boolean }) {
@@ -253,9 +252,11 @@ export function useBookmarks() {
 // --- Viewing member hook ---
 
 export function useViewingMember() {
-  const viewingMemberId = useStore().state.viewingMemberId;
-  const members = useStore().state.members;
-  const dispatch = useStore().dispatch;
+  const { state, dispatch } = useStore();
+  const members = state.members;
+  // 个人聚焦：非管理员的查看对象始终是本人。规则在 lib/assistant/scope.ts，状态容器里写入查看对象时也会按同一条规则校正；
+  // 这里再读一次，是为了覆盖「从本地数据恢复、还没来得及校正」的那一小段时间
+  const viewingMemberId = resolveViewingMemberId(state.currentUser, state.viewingMemberId);
   const viewingMember = viewingMemberId ? members.find(m => m.id === viewingMemberId) || null : null;
   const isTeamView = viewingMemberId === null;
   const setViewingMember = useCallback((id: string | null) => {

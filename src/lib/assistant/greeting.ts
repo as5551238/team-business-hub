@@ -147,8 +147,41 @@ export function shouldShowGreeting(settings: GreetingSettings, today: string = t
 }
 export function markGreetingSeen(today: string = todayISO()): void { saveJSON(SEEN_KEY, today); }
 
-/** 根据今天做成的事生成一句团队喜讯 */
-export function teamNewsLine(gardenNow: number, gardenGoal: number, wins: WinItem[]): string {
-  if (wins.length) return `今天已经做成了 ${wins.length} 件事，最近的一件是「${wins[0].title}」。`;
+/** 根据今天做成的事生成一句个人喜讯（只与本人有关）；今天还没有做成的事时返回空字符串 */
+export function winsNewsLine(wins: WinItem[]): string {
+  if (!wins.length) return '';
+  return `今天已经做成了 ${wins.length} 件事，最近的一件是「${wins[0].title}」。`;
+}
+
+/** 团队花园的进展。这是团队层面的内容，只对管理员显示 */
+export function gardenNewsLine(gardenNow: number, gardenGoal: number): string {
   return `团队花园已经长出 ${gardenNow} 片叶子（目前只统计本机的记录），本月目标 ${gardenGoal} 片。`;
+}
+
+/** 根据今天做成的事生成一句团队喜讯：优先说做成的事，没有时说团队花园的进展 */
+export function teamNewsLine(gardenNow: number, gardenGoal: number, wins: WinItem[]): string {
+  return winsNewsLine(wins) || gardenNewsLine(gardenNow, gardenGoal);
+}
+
+/**
+ * 开场问候里的一句喜讯。
+ * - 可以显示团队内容时（showTeamNews 为 true）：与原来一样，本人选择了「团队喜讯」才显示 teamNewsLine。
+ * - 只使用个人界面时：不显示团队花园，改为本人今天做成的事；没有做成的事时返回空字符串，
+ *   由界面显示本人所选内容库里的一句话。
+ */
+export function greetingNews(input: { showTeamNews: boolean; teamNewsWanted: boolean; gardenNow: number; gardenGoal: number; wins: WinItem[] }): string {
+  if (input.showTeamNews) return input.teamNewsWanted ? teamNewsLine(input.gardenNow, input.gardenGoal, input.wins) : '';
+  return winsNewsLine(input.wins);
+}
+
+/** 个人界面里可以选择的问候内容：不含「团队喜讯」（它来自业务闭环和团队的进展） */
+export function quoteLibsFor(showTeamNews: boolean): { k: QuoteLib; n: string; d: string }[] {
+  return QUOTE_LIBS.filter(l => showTeamNews || l.k !== 'team');
+}
+
+/** 个人界面里实际参与轮换的内容库：去掉「团队喜讯」后，如果本人没有别的选择，用默认的几类 */
+export function quoteLibsForPick(libs: QuoteLib[], showTeamNews: boolean): QuoteLib[] {
+  if (showTeamNews) return libs;
+  const own = libs.filter(lib => lib !== 'team');
+  return own.length ? own : DEFAULTS.libs.filter(lib => lib !== 'team');
 }

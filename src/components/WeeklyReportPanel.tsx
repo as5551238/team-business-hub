@@ -1,8 +1,9 @@
 /**
- * 周报面板 — 展示 AI 生成的周报，支持编辑和导出
+ * 周报面板 — 展示周报，支持编辑和导出
  *
- * 三种模式：
- * - 实时生成：从当前 store 数据生成本地周报
+ * 几种模式：
+ * - 自动生成：打开时直接显示不依赖 AI 服务的内容（本周完成的任务数、逾期数等），不需要点「刷新」
+ * - 实时生成：从当前 store 数据生成本地周报（「刷新」按钮）
  * - AI增强：DeepSeek 增强下周建议
  * - 推送模式：从 push_notifications 读取服务端推送的周报
  *
@@ -13,6 +14,8 @@
 import React, { useState, useCallback, useRef } from 'react';
 import { useStore } from '@/store/useStore';
 import { Button } from '@/components/ui/button';
+import type { AppState } from '@/types';
+import { isFeatureOn } from '@/lib/assistant/core';
 import {
   generateWeeklyReportLocal,
   generateWeeklyReportDeep,
@@ -46,11 +49,21 @@ import { cn } from '@/lib/utils';
 
 export interface WeeklyReportPanelProps {
   className?: string;
+  /** 打开时自动生成不依赖 AI 服务的内容；只在「个人聚焦与可见范围」开关打开时生效 */
+  auto?: boolean;
+  /** 只使用个人界面的人：说明文字按个人口径显示 */
+  personal?: boolean;
+  /** 用来生成内容的数据；不传时使用全部数据 */
+  source?: AppState;
 }
 
-export function WeeklyReportPanel({ className }: WeeklyReportPanelProps) {
-  const { state } = useStore();
-  const [report, setReport] = useState<WeeklyReport | null>(null);
+export function WeeklyReportPanel({ className, auto = false, personal = false, source }: WeeklyReportPanelProps) {
+  const { state: fullState } = useStore();
+  const state = source ?? fullState;
+  // 自动准备内容属于新增行为，受「个人聚焦与可见范围」开关控制；开关关闭时与原来一样，需要点「刷新」
+  const autoOn = auto && isFeatureOn('focus');
+  // 打开时就生成好；之后本人改过的内容不会被覆盖，需要更新时点「刷新」
+  const [report, setReport] = useState<WeeklyReport | null>(() => (autoOn ? generateWeeklyReportLocal(state) : null));
   const [isLoading, setIsLoading] = useState(false);
   const [useLLM, setUseLLM] = useState(false);
 
@@ -189,7 +202,7 @@ export function WeeklyReportPanel({ className }: WeeklyReportPanelProps) {
       <div className="flex items-center justify-between px-4 py-3 border-b border-border">
         <div className="flex items-center gap-2">
           <BarChart3 className="w-4 h-4 text-primary" />
-          <h2 className="text-sm font-semibold">周报</h2>
+          <h2 className="text-sm font-semibold">{personal ? '我的报告' : '周报'}</h2>
           {report && (
             <span className="text-[10px] text-muted-foreground">
               {report.periodStart} ~ {report.periodEnd}
@@ -228,7 +241,7 @@ export function WeeklyReportPanel({ className }: WeeklyReportPanelProps) {
 
       {/* Content */}
       <div className="flex-1 overflow-y-auto min-h-0">
-        {!report && !isLoading && (
+        {!report && !isLoading && !autoOn && (
           <div className="text-center py-12 text-muted-foreground">
             <BarChart3 className="w-8 h-8 mx-auto mb-3 opacity-40" />
             <p className="text-sm">点击刷新生成本周周报</p>
@@ -312,7 +325,7 @@ export function WeeklyReportPanel({ className }: WeeklyReportPanelProps) {
 
             {/* Member Contributions */}
             {report.memberContributions.length > 0 && (
-              <Section title="团队贡献" icon={<Users className="w-3 h-3" />}>
+              <Section title={personal ? '我的贡献' : '团队贡献'} icon={<Users className="w-3 h-3" />}>
                 <div className="space-y-1">
                   {report.memberContributions.slice(0, 5).map(m => (
                     <div key={m.memberId} className="flex items-center gap-2 text-xs">

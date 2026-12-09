@@ -2,6 +2,8 @@ import { useState, useEffect, useRef, useCallback, lazy, Suspense, Component, us
 // 新增层的全局监听：按需加载，首屏只多加载功能开关
 const AssistantBridge = lazy(() => import('@/components/assistant/AssistantBridge').then(m => ({ default: m.AssistantBridge })));
 import { isFeatureOn } from '@/lib/assistant/core';
+import { canOpenPage } from '@/lib/assistant/scope';
+import { AdminOnlyNotice } from '@/components/assistant/AdminOnlyNotice';
 import { KEEP_OPTIONS, readLoginState, isLoginValid, persistLogin, clearLoginState, hasDevicePassword, verifyDevicePassword, getKeepChoice, type KeepChoice } from '@/lib/assistant/loginPrefs';
 const BusinessLoopPage = lazy(() => import('@/pages/BusinessLoopPage'));
 const AgentHubPage = lazy(() => import('@/pages/AgentHubPage'));
@@ -633,6 +635,14 @@ function AppInner({ loggedIn }: { loggedIn: string }) {
   // Admin/manager default to team view (viewingMemberId = null), set during login
   // Member users default to personal view (viewingMemberId = own ID), set during login
 
+  /**
+   * 只对管理员开放的页面（管理中心、整体业务、Agent 协作）。
+   * 「个人聚焦与可见范围」开关打开后，其他角色直接访问地址时只看到一句说明，不加载页面内容，所以不会报错。
+   */
+  function adminOnlyPage(page: 'admin' | 'biz' | 'agents', pageElement: ReactNode) {
+    return canOpenPage(state.currentUser, page) ? pageElement : <AdminOnlyNotice />;
+  }
+
   function renderPage() {
     switch (currentPage) {
       case 'dashboard': return <Dashboard onPageChange={(p: string) => navigateTo(p as Page)} />;
@@ -641,11 +651,11 @@ function AppInner({ loggedIn }: { loggedIn: string }) {
       case 'tasks': return <Tasks />;
       case 'insight': return <Insight />;
       case 'knowledge': return <Knowledge />;
-      case 'admin': return <Admin />;
+      case 'admin': return adminOnlyPage('admin', <Admin />);
       case 'health': return <Health />;
       case 'privacy': return <PrivacyPage onBack={() => navigateTo('dashboard')} />;
-      case 'biz': return <BusinessLoopPage />;
-      case 'agents': return <AgentHubPage />;
+      case 'biz': return adminOnlyPage('biz', <BusinessLoopPage />);
+      case 'agents': return adminOnlyPage('agents', <AgentHubPage />);
       // 「伙伴」只在优化布局渲染；现有布局下万一地址是 #/partner，按工作台显示
       case 'partner': return getNavLayout() === 'optimized' ? <Partner /> : <Dashboard onPageChange={(p: string) => navigateTo(p as Page)} />;
       default: return <Dashboard onPageChange={(p: string) => navigateTo(p as Page)} />;
