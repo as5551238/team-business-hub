@@ -726,8 +726,12 @@ describe('与我相关（界面）', () => {
   });
 
   it('按时间倒序显示，每条写明谁、做了什么、针对哪条事项、什么时候；默认 6 条，可以展开', () => {
+    // 用真实的三天前：界面把今天显示为时刻、昨天显示为「昨天」，所以取更早的日期；
+    // 不写死具体日期，避免测试恰好在当天运行时失败
+    const earlier = new Date();
+    earlier.setDate(earlier.getDate() - 3);
     const comments = Array.from({ length: 8 }, (_, index) =>
-      comment({ id: `c${index}`, itemId: 't1', content: `第 ${index + 1} 条评论`, createdAt: new Date(2026, 11, 9, 8, index).toISOString() }));
+      comment({ id: `c${index}`, itemId: 't1', content: `第 ${index + 1} 条评论`, createdAt: new Date(earlier.getFullYear(), earlier.getMonth(), earlier.getDate(), 8, index).toISOString() }));
     setStore({ tasks: [task({ id: 't1', title: '核对报价单' })], comments });
     render(createElement(RelatedStream));
 
@@ -737,7 +741,7 @@ describe('与我相关（界面）', () => {
     expect(items[0].textContent).toContain('任务「核对报价单」');
     expect(items[0].textContent).toContain('第 8 条评论');
     // 时间的写法只到日期（这一天不是今天）
-    expect(items[0].textContent).toContain('12月9日');
+    expect(items[0].textContent).toContain(`${earlier.getMonth() + 1}月${earlier.getDate()}日`);
 
     fireEvent.click(screen.getByTestId('related-toggle'));
     items = screen.getAllByTestId('related-item');

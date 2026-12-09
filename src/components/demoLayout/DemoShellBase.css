@@ -1,7 +1,9 @@
 /*
  * 演示界面放进真实应用后，需要抵消的全局样式影响。
- * 这里不包含任何新的设计：只是把应用的全局样式（Tailwind preflight、主题变量）对 .dl 的影响，
+ * 前一部分不包含任何新的设计：只是把应用的全局样式（Tailwind preflight、主题变量）对 .dl 的影响，
  * 还原成演示网页单独打开时的样子。演示本身的样式全部在 demo.css 里。
+ * 后面两部分是手机版：先是手机版外壳（顶部标题栏、底部导航栏、面板）的样式，
+ * 再是屏幕宽度小于 768 像素时页面内容的补充规则（demo.css 不能改，所以写在这里）。
  */
 
 /* Tailwind preflight 把标题的字重设为「继承」；演示网页里标题是浏览器默认的粗体 */
@@ -32,4 +34,287 @@
   background: hsl(var(--background));
   color: hsl(var(--foreground));
   border-radius: 12px;
+}
+
+/* ======================================================================
+ * 手机版外壳
+ * 屏幕宽度小于 768 像素时，DemoShell 在最外层加上 dl-mobile，不再渲染左侧栏（.side），
+ * 改为渲染顶部标题栏（DemoMobileTopbar）和底部导航栏（DemoMobileNav）。
+ * 下面的规则都限定在 .dl.dl-mobile 里，宽屏不受影响。
+ * 颜色、圆角沿用演示的变量（demo.css），与优化布局的页面一致。
+ * 层级：页面内容 < 顶部标题栏和底部导航栏（40）< 页面里弹层的遮罩（演示：45）< 面板的遮罩（80）< 面板（81）。
+ * ====================================================================== */
+
+/* ── 顶部标题栏：高约 56 像素，滚动时固定在顶部；有刘海或挖孔的手机加上顶部的安全区 ── */
+.dl.dl-mobile .dm-top {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: calc(56px + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) 8px 0 12px;
+  background: var(--card);
+  border-bottom: 1px solid var(--line);
+}
+.dl.dl-mobile .dm-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.dl.dl-mobile .dm-brand b {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 12px;
+}
+.dl.dl-mobile .dm-top-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* ── 底部导航栏：固定在底部，6 格等宽（工作台 / 目标 / 项目中心 / ＋ / 伙伴 / 更多） ── */
+.dl.dl-mobile .dm-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  align-items: stretch;
+  column-gap: 2px;
+  min-height: calc(56px + env(safe-area-inset-bottom, 0px));
+  padding: 0 4px env(safe-area-inset-bottom, 0px);
+  background: var(--card);
+  border-top: 1px solid var(--line);
+}
+.dl.dl-mobile .dm-nav-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 44px;
+  min-height: 56px;
+  padding: 4px 0;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--mute);
+  font-size: 11px;
+  line-height: 1.2;
+}
+.dl.dl-mobile .dm-nav-btn:active { background: #f6f5f1; }
+.dl.dl-mobile .dm-nav-btn[aria-current="page"] { color: var(--accent); font-weight: 600; }
+.dl.dl-mobile .dm-nav-ico {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+}
+.dl.dl-mobile .dm-nav-btn[aria-current="page"] .dm-nav-ico { background: var(--accent-soft); }
+
+/* 凸起的「＋」：按钮本身向上延伸 20 像素，凸出导航栏的那部分圆钮仍在可点范围里 */
+.dl.dl-mobile .dm-create { margin-top: -20px; min-height: 76px; }
+.dl.dl-mobile .dm-fab {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  box-shadow: 0 0 0 4px var(--card), 0 6px 14px rgba(15, 118, 110, 0.3);
+}
+
+/* ── 面板后面的遮罩：点一下关闭 ── */
+.dl.dl-mobile .dm-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(31, 35, 40, 0.32);
+}
+
+/* ── 面板：从底部弹出的快捷操作和「更多」抽屉，以及标题栏下方的「布局」小面板 ── */
+.dl.dl-mobile .dm-sheet,
+.dl.dl-mobile .dm-pop {
+  position: fixed;
+  z-index: 81;
+  background: var(--card);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  box-shadow: 0 12px 32px rgba(31, 35, 40, 0.16);
+}
+.dl.dl-mobile .dm-sheet {
+  left: 0;
+  right: 0;
+  bottom: 0;
+  /* 最长到顶部标题栏的下沿。先写 vh 作为回退，再写 dvh 覆盖（与 index.css 的做法相同） */
+  max-height: calc(100vh - 56px - env(safe-area-inset-top, 0px));
+  max-height: calc(100dvh - 56px - env(safe-area-inset-top, 0px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 8px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  border-width: 1px 0 0;
+  border-radius: 16px 16px 0 0;
+  animation: dm-sheet-in 0.18s ease-out;
+}
+.dl.dl-mobile .dm-pop {
+  top: calc(56px + env(safe-area-inset-top, 0px) + 6px);
+  right: 8px;
+  width: min(280px, calc(100vw - 16px));
+  padding: 12px;
+  border-radius: 14px;
+  animation: dm-pop-in 0.14s ease-out;
+}
+@keyframes dm-sheet-in {
+  from { transform: translateY(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@keyframes dm-pop-in {
+  from { transform: translateY(-6px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dl.dl-mobile .dm-sheet,
+  .dl.dl-mobile .dm-pop { animation: none; }
+}
+
+.dl.dl-mobile .dm-sheet-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 0 4px 4px;
+}
+.dl.dl-mobile .dm-sheet-h h2 { font-size: 15px; margin: 0; }
+.dl.dl-mobile .dm-close {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: #f0eee8;
+  color: var(--mute);
+}
+
+/* 面板里的每一行：左边图标，右边文字；整行不小于 44 像素高 */
+.dl.dl-mobile .dm-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 500;
+  text-align: left;
+}
+.dl.dl-mobile .dm-row:active { background: #f0eee8; }
+.dl.dl-mobile .dm-row[aria-current="page"] { background: var(--accent-soft); color: var(--accent); }
+.dl.dl-mobile .dm-row-ico {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: #f0eee8;
+  color: var(--ink);
+}
+.dl.dl-mobile .dm-row[aria-current="page"] .dm-row-ico { background: #fff; }
+.dl.dl-mobile .dm-row-text { flex: 1; min-width: 0; }
+.dl.dl-mobile .dm-row-desc { display: block; font-size: 12px; font-weight: 400; color: var(--mute); }
+.dl.dl-mobile .dm-sec { margin-top: 8px; padding: 0 4px; }
+.dl.dl-mobile .dm-sec-title {
+  padding: 8px 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--mute);
+}
+/* 「我的视角 / 管理者视角」和「布局」沿用演示的 .seg，按钮加高到 44 像素 */
+.dl.dl-mobile .dm-seg { margin: 0; }
+.dl.dl-mobile .dm-seg button { min-height: 44px; font-size: 13px; }
+.dl.dl-mobile .dm-note {
+  padding: 12px 4px 0;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--mute);
+}
+
+/* ======================================================================
+ * 屏幕宽度小于 768 像素时，页面内容的补充规则
+ * demo.css 的窄屏规则在 960 像素那一档，已经把多列网格改成单列（g-today、g-align、g-team、
+ * g-buddy、dir、g-2col），四个数字和 grid4 改成两列。下面补的是更窄的屏幕还缺的部分。
+ * ====================================================================== */
+@media (max-width: 767px) {
+  /* 手机版：内容区底部留出底部导航栏的高度和安全区；页面区域的最小高度按顶部标题栏以下计算 */
+  .dl.dl-mobile .main { padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px) + 16px); }
+  .dl.dl-mobile .app {
+    min-height: calc(100vh - 56px - env(safe-area-inset-top, 0px));
+    min-height: calc(100dvh - 56px - env(safe-area-inset-top, 0px));
+  }
+  /* 提示条（toast）原来贴着屏幕底部，会被底部导航栏挡住 */
+  .dl.dl-mobile .toast { bottom: calc(56px + env(safe-area-inset-bottom, 0px) + 12px); }
+
+  /* 多列网格改为单列 */
+  .dl .win-flow { grid-template-columns: 1fr; }
+  .dl .win-flow .ar { text-align: center; transform: rotate(90deg); }
+
+  /* 横向排列的行在窄屏下允许换行，放不下时折到下一行，不撑破页面 */
+  .dl .card-h, .dl .kv, .dl .prow, .dl .ag, .dl .cond, .dl .load .top { flex-wrap: wrap; }
+  .dl .kv { gap: 2px 10px; }
+  .dl .prow .pbar { flex: none; }
+
+  /* 列表行：demo.css 在 960 像素以下把列表行改成三列，行里第四个空格子会掉到第二行并多出一段行距，
+     这里去掉；标题太长时换成多行显示，而不是截断成省略号 */
+  .dl .it { row-gap: 0; }
+  .dl .it .ttl { white-space: normal; overflow-wrap: anywhere; }
+
+  /* 很长的词（网址、编号）可以断行，不撑破页面 */
+  .dl .main { overflow-wrap: anywhere; }
+
+  /* 带表格的卡片：表格太宽时卡片自己横向滚动，不撑破页面 */
+  .dl .card:has(> table) { overflow-x: auto; }
+
+  /* 应用原有的页面：容器宽度 100%，内容过宽时在容器里横向滚动 */
+  .dl .dl-legacy { width: 100%; max-width: 100%; overflow-x: auto; }
+
+  /* 页面里可点区域偏小的控件补到 36 像素以上（与现有布局手机版的标准相同）；
+     外壳自己的入口和按钮在上面已经是不小于 44 像素 */
+  .dl .btn, .dl .btn.sm, .dl .chip, .dl .src, .dl .node, .dl .switch { min-height: 36px; }
+  /* 页面内的标签切换按钮，以及「习惯与生活」里每一天的打卡圆点，同样补到 36 像素 */
+  .dl .tabs button, .dl .dot { min-height: 36px; min-width: 36px; }
+  .dl .x { width: 36px; height: 36px; }
+  /* 「今天的焦点」的完成框：大小不变，可点范围向四周扩大 */
+  .dl .focus .chk { position: relative; }
+  .dl .focus .chk::after { content: ""; position: absolute; inset: -11px; border-radius: 12px; }
 }

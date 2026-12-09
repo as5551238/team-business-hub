@@ -4,10 +4,12 @@
  * 左侧栏：品牌、布局切换、视角切换、导航入口、底部说明；右侧是页面内容。
  * 工作台、目标、项目中心、伙伴、设置显示按演示做的页面；任务中心、知识库、报告先显示按演示做的列表页，
  * 点「打开完整页面」后显示应用原有的页面。其余页面显示应用原有的页面。
+ * 屏幕宽度小于 768 像素时不渲染左侧栏，改用手机版结构：顶部标题栏（DemoMobileTopbar）加底部导航栏（DemoMobileNav）。
  * 演示的样式在 demo.css 里，这里只引入一次。
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { NAV_LAYOUT_PARALLEL_UNTIL, useNavLayout, type NavLayout } from '@/lib/navLayout';
+import { requestDashboardTab } from '@/lib/dashboardTab';
 import type { CollabUser } from '@/lib/collab';
 import { useStore } from '@/store/useStore';
 import { useViewingMember } from '@/store/hooks';
@@ -20,6 +22,9 @@ import { DemoProjectsPage } from './DemoProjectsPage';
 import { DemoPartnerPage } from './DemoPartnerPage';
 import { DemoSettingsPage } from './DemoSettingsPage';
 import { DemoTasksPage, DemoNotesPage, DemoReportsPage } from './DemoListPages';
+import { useDemoNarrowScreen, type DemoQuickAction } from './DemoMobileShell';
+import { DemoMobileTopbar } from './DemoMobileTopbar';
+import { DemoMobileNav } from './DemoMobileNav';
 import './demo.css';
 import './DemoShellBase.css';
 
@@ -58,6 +63,24 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
   const me = state.currentUser;
   // 任务中心、知识库、报告：默认显示演示样式的列表页，点「打开完整页面」后才显示应用原有的页面
   const [fullPage, setFullPage] = useState<string | null>(null);
+  const narrow = useDemoNarrowScreen();
+  const rootRef = useRef<HTMLDivElement>(null);
+  /** 手机版点了「记一条」之后，是否还要把光标放进「收进任何东西」的输入框 */
+  const [captureFocus, setCaptureFocus] = useState(false);
+
+  // 「记一条」：等页面渲染出来后，把光标放进「收进任何东西」的输入框。
+  // 页面切换要等地址栏的 hash 变化后才生效，所以这里跟着 currentPage 再试一次；找不到就不再聚焦。
+  useEffect(() => {
+    if (!captureFocus) return;
+    const textarea = rootRef.current?.querySelector<HTMLTextAreaElement>('.capture textarea');
+    if (textarea) {
+      textarea.focus();
+      setCaptureFocus(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setCaptureFocus(false), 1000);
+    return () => window.clearTimeout(timer);
+  }, [captureFocus, currentPage]);
 
   // 同目录的其他演示页面通过 tbh-demo-nav 事件请求跳转（见 DemoShared 里的 demoNav）
   useEffect(() => {
@@ -92,6 +115,22 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
     setViewingMember(target === 'team' ? null : me?.id ?? null);
   }
 
+  /** 「我的视角 / 管理者视角」切换，只有管理层角色（admin / manager / leader）可用；左侧栏和手机版「更多」共用 */
+  const viewSwitch = me && isManagerRole(me.role)
+    ? { current: isTeamView ? 'team' as const : viewingMemberId === me.id ? 'me' as const : null, onChange: switchView }
+    : undefined;
+
+  /** 手机版底部「＋」里的三个动作 */
+  function quickAction(action: DemoQuickAction) {
+    if (action === 'capture') {
+      // 「收进任何东西」在工作台的「我的今日」里：先请工作台切到这个标签，再把光标放进去
+      requestDashboardTab('myToday');
+      go('dashboard');
+      setCaptureFocus(true);
+    } else if (action === 'project') go('projects');
+    else go('goals');
+  }
+
   const [year, month, day] = NAV_LAYOUT_PARALLEL_UNTIL.split('-').map(Number);
   const sideNote = `两种布局并行到 ${year} 年 ${month} 月 ${day} 日，每个人可以自选。现在看到的是优化后的界面。`;
 
@@ -107,67 +146,83 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
 
   const isDemoPage = currentPage in DEMO_PAGE_TITLE;
 
+  const main = (
+    <main id="main-content" tabIndex={-1} className="main">
+      {isDemoPage ? <TabErrorBoundary key={currentPage} name={DEMO_PAGE_TITLE[currentPage]}>{content}</TabErrorBoundary> : content}
+    </main>
+  );
+
   return (
-    <div className="dl">
+    <div className={narrow ? 'dl dl-mobile' : 'dl'} ref={rootRef}>
       {/* 进入优化布局时默认用「我的视角」 */}
       {me && <DemoDefaultView myId={me.id} />}
+      {narrow && <DemoMobileTopbar layout={layout} onLayoutChange={switchLayout} />}
       <div className="app">
-        <aside className="side">
-          <div className="brand"><b>T</b>TBH</div>
-          <div className="seg" style={{ margin: 0 }}>
-            <button
-              type="button"
-              data-testid="nav-layout-toggle-current"
-              className={layout === 'current' ? 'on' : undefined}
-              onClick={() => switchLayout('current')}
-            >
-              现有布局
-            </button>
-            <button
-              type="button"
-              data-testid="nav-layout-toggle"
-              className={layout === 'optimized' ? 'on' : undefined}
-              onClick={() => switchLayout('optimized')}
-            >
-              优化布局
-            </button>
-          </div>
-          {isManagerRole(me?.role) && (
-            <div className="seg" style={{ margin: '8px 0 0' }}>
-              <button type="button" className={viewingMemberId === me?.id ? 'on' : undefined} onClick={() => switchView('me')}>我的视角</button>
-              <button type="button" className={isTeamView ? 'on' : undefined} onClick={() => switchView('team')}>管理者视角</button>
-            </div>
-          )}
-          <div id="nav">
-            {NAV.map(([page, label]) => (
+        {/* 手机版不渲染左侧栏：这里保留一个空位，页面内容（main）在两种结构里位置不变，跨过断点时不会重新挂载 */}
+        {narrow ? null : (
+          <aside className="side">
+            <div className="brand"><b>T</b>TBH</div>
+            <div className="seg" style={{ margin: 0 }}>
               <button
-                key={page}
                 type="button"
-                className={'nav-btn' + (currentPage === page ? ' active' : '')}
-                aria-current={currentPage === page ? 'page' : undefined}
-                onClick={() => go(page)}
+                data-testid="nav-layout-toggle-current"
+                className={layout === 'current' ? 'on' : undefined}
+                onClick={() => switchLayout('current')}
               >
-                <span>{label.charAt(0)}</span>{label}
+                现有布局
               </button>
-            ))}
-            <button
-              type="button"
-              className={'nav-btn' + (currentPage === 'admin' ? ' active' : '')}
-              style={{ marginTop: 'auto' }}
-              aria-current={currentPage === 'admin' ? 'page' : undefined}
-              data-testid="nav-settings"
-              onClick={() => go('admin')}
-            >
-              <span>⚙</span>设置
-            </button>
-          </div>
-          <div style={{ marginTop: 'auto', fontSize: 11, color: 'var(--mute)', padding: '8px 8px 0' }}>{sideNote}</div>
-        </aside>
-
-        <main id="main-content" tabIndex={-1} className="main">
-          {isDemoPage ? <TabErrorBoundary key={currentPage} name={DEMO_PAGE_TITLE[currentPage]}>{content}</TabErrorBoundary> : content}
-        </main>
+              <button
+                type="button"
+                data-testid="nav-layout-toggle"
+                className={layout === 'optimized' ? 'on' : undefined}
+                onClick={() => switchLayout('optimized')}
+              >
+                优化布局
+              </button>
+            </div>
+            {viewSwitch && (
+              <div className="seg" style={{ margin: '8px 0 0' }}>
+                <button type="button" className={viewSwitch.current === 'me' ? 'on' : undefined} onClick={() => viewSwitch.onChange('me')}>我的视角</button>
+                <button type="button" className={viewSwitch.current === 'team' ? 'on' : undefined} onClick={() => viewSwitch.onChange('team')}>管理者视角</button>
+              </div>
+            )}
+            <div id="nav">
+              {NAV.map(([page, label]) => (
+                <button
+                  key={page}
+                  type="button"
+                  className={'nav-btn' + (currentPage === page ? ' active' : '')}
+                  aria-current={currentPage === page ? 'page' : undefined}
+                  onClick={() => go(page)}
+                >
+                  <span>{label.charAt(0)}</span>{label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className={'nav-btn' + (currentPage === 'admin' ? ' active' : '')}
+                style={{ marginTop: 'auto' }}
+                aria-current={currentPage === 'admin' ? 'page' : undefined}
+                data-testid="nav-settings"
+                onClick={() => go('admin')}
+              >
+                <span>⚙</span>设置
+              </button>
+            </div>
+            <div style={{ marginTop: 'auto', fontSize: 11, color: 'var(--mute)', padding: '8px 8px 0' }}>{sideNote}</div>
+          </aside>
+        )}
+        {main}
       </div>
+      {narrow && (
+        <DemoMobileNav
+          currentPage={currentPage}
+          onNavigate={go}
+          onQuickAction={quickAction}
+          viewSwitch={viewSwitch}
+          note={sideNote}
+        />
+      )}
     </div>
   );
 }
