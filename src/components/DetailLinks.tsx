@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { Link2, Plus, Trash2, Target, FolderKanban, CheckSquare, AlertTriangle, Clock, BookOpen } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from './detail-shared';
+import { itemsVisibleTo } from '@/lib/assistant/scope';
 
 interface DetailLinksProps {
   itemId: string;
@@ -112,14 +113,16 @@ export function DetailLinks({ itemId, itemType, canEdit }: DetailLinksProps) {
     return result;
   }, [links, state.goals, state.projects, state.tasks, indexMaps, today, itemId, itemType]);
 
+  const viewer = state.currentUser;
+  // 个人聚焦：目标、项目、任务只列本人负责或参与的（管理员看全部）；知识条目不变
   const linkTargets = useMemo(() => {
     const targets: { id: string; title: string; type: ItemType }[] = [];
-    state.goals.forEach(g => { if (g.id !== itemId) targets.push({ id: g.id, title: g.title, type: 'goal' }); });
-    state.projects.forEach(p => { if (p.id !== itemId) targets.push({ id: p.id, title: p.title, type: 'project' }); });
-    state.tasks.forEach(t => { if (t.id !== itemId) targets.push({ id: t.id, title: t.title, type: 'task' }); });
+    itemsVisibleTo(state.goals, viewer).forEach(g => { if (g.id !== itemId) targets.push({ id: g.id, title: g.title, type: 'goal' }); });
+    itemsVisibleTo(state.projects, viewer).forEach(p => { if (p.id !== itemId) targets.push({ id: p.id, title: p.title, type: 'project' }); });
+    itemsVisibleTo(state.tasks, viewer).forEach(t => { if (t.id !== itemId) targets.push({ id: t.id, title: t.title, type: 'task' }); });
     state.knowledge.forEach(k => { if (k.id !== itemId) targets.push({ id: k.id, title: k.title, type: 'knowledge' }); });
     return targets;
-  }, [state.goals, state.projects, state.tasks, state.knowledge, itemId]);
+  }, [state.goals, state.projects, state.tasks, state.knowledge, itemId, viewer]);
 
   function getItemTitle(id: string, type: ItemType) {
     if (type === 'goal') return state.goals.find(g => g.id === id)?.title || id;

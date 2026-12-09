@@ -4,7 +4,7 @@ import { setFeature, setMaster } from './core';
 import {
   canUseTeamFeatures, canOpenPage, visibleNavPages,
   canUseDashboardTab, resolveDashboardTab, defaultDashboardTab, canUseReportTab,
-  resolveViewingMemberId, isPersonalScope, itemsInScope, itemsVisibleTo, canViewItem,
+  resolveViewingMemberId, isPersonalScope, itemsInScope, itemsVisibleTo, visibleOptions, canViewItem,
   isNoteVisibleTo, visibleNotes, canSeeAllNotes,
 } from './scope';
 
@@ -182,6 +182,38 @@ describe('搜索结果、下拉框、图谱里看到的目标、项目、任务'
   it('没有数据时返回空列表', () => {
     expect(itemsVisibleTo(null, admin)).toEqual([]);
     expect(itemsVisibleTo(undefined, member)).toEqual([]);
+  });
+});
+
+describe('下拉框的选项', () => {
+  const rows = [
+    { id: 'a', leaderId: 'e1', supporterIds: [] },
+    { id: 'b', leaderId: 'a1', supporterIds: ['e1'] },
+    { id: 'c', leaderId: 'a1', supporterIds: [] },
+    { id: 'd', leaderId: 'e1', supporterIds: [], deletedAt: '2026-12-01T00:00:00Z' },
+  ];
+  it('只列本人看得到的，顺序不变；已经选中的那一项在列表里时不重复', () => {
+    expect(visibleOptions(rows, member, null).map(r => r.id)).toEqual(['a', 'b']);
+    expect(visibleOptions(rows, member, 'a').map(r => r.id)).toEqual(['a', 'b']);
+  });
+  it('已经选中、但本人看不到的那一项也保留在选项里（放在最后）', () => {
+    expect(visibleOptions(rows, member, 'c').map(r => r.id)).toEqual(['a', 'b', 'c']);
+  });
+  it('已经选中的那一项已删除时同样保留；编号找不到的不加', () => {
+    expect(visibleOptions(rows, member, 'd').map(r => r.id)).toEqual(['a', 'b', 'd']);
+    expect(visibleOptions(rows, member, 'zzz').map(r => r.id)).toEqual(['a', 'b']);
+  });
+  it('只从传进来的选项里找已选中的那一项：传进来的已经去掉的（如下级）不会加回来', () => {
+    const candidates = rows.filter(r => r.id !== 'c');
+    expect(visibleOptions(candidates, member, 'c').map(r => r.id)).toEqual(['a', 'b']);
+  });
+  it('管理员和开关关闭时：列出全部（已删除的除外）', () => {
+    expect(visibleOptions(rows, admin, null).map(r => r.id)).toEqual(['a', 'b', 'c']);
+    setFeature('focus', false);
+    expect(visibleOptions(rows, member, null).map(r => r.id)).toEqual(['a', 'b', 'c']);
+  });
+  it('没有数据时返回空列表', () => {
+    expect(visibleOptions(null, member, 'a')).toEqual([]);
   });
 });
 

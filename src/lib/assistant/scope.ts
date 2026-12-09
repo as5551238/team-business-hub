@@ -146,6 +146,21 @@ export function itemsVisibleTo<T extends ScopeItem>(rows: readonly T[] | null | 
 }
 
 /**
+ * 下拉框的选项。candidates 是这个下拉框原来列出的全部选项（例如已经去掉本条和下级的），
+ * 这里只留这个人看得到的，规则与 itemsVisibleTo 相同。已经选中的那一项即使不在本人范围内、或已删除，
+ * 也照常留在选项里——否则下拉框会显示成第一项（如「无」），看起来像没有设置。
+ * 原本就不在 candidates 里的（本条、下级）不会因为被选中而加回来。
+ */
+export function visibleOptions<T extends ScopeItem>(
+  candidates: readonly T[] | null | undefined, viewer: ScopeViewer | null | undefined, selectedId: string | null | undefined,
+): T[] {
+  const visible = itemsVisibleTo(candidates, viewer);
+  if (!selectedId || visible.some(row => row.id === selectedId)) return visible;
+  const selected = (candidates ?? []).find(row => row && row.id === selectedId);
+  return selected ? [...visible, selected] : visible;
+}
+
+/**
  * 某人能否查看某一条目标、项目、任务：管理员可以查看任何一条；其他成员只能查看本人负责或参与的。
  * 开关关闭时所有人都可以（与原来一致）。打开详情之前用它判断——别人发来的链接、通知可能指向与自己无关的事项。
  */

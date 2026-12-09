@@ -7,7 +7,7 @@ import { useStore } from '@/store/useStore';
 import { useMemberLookup, usePermissions } from '@/store/hooks';
 import { isFeatureOn } from '@/lib/assistant/core';
 import { isAdminRole } from '@/lib/roleUtils';
-import { itemsInScope } from '@/lib/assistant/scope';
+import { itemsInScope, visibleOptions } from '@/lib/assistant/scope';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import type { Task, TaskStatus, TaskPriority } from '@/types';
 import { Plus, Trash2, ChevronLeft, ChevronRight, ZoomIn, ZoomOut, Flag, X, Filter, Save, GitCompare, Sparkles, Zap } from 'lucide-react';
@@ -90,6 +90,9 @@ export function GanttModal({ open, onClose, inline = false }: GanttModalProps) {
     if (filterStatus) filtered = filtered.filter(t => t.status === filterStatus);
     return filtered;
   }, [state.tasks, filterProject, filterStatus, personal, viewer]);
+
+  // 项目筛选：只使用个人界面的人只看到本人负责或参与的项目，管理员看全部；已经选中的项目照常显示
+  const projectOptions = useMemo(() => visibleOptions(state.projects, viewer, filterProject), [state.projects, viewer, filterProject]);
 
   // G5: 分组计算
   const taskGroups = useMemo(() => groupTasks(allTasks, groupBy, id => state.projects.find(p => p.id === id)?.title || id, id => getName(id)), [allTasks, groupBy, state.projects]);
@@ -297,7 +300,7 @@ export function GanttModal({ open, onClose, inline = false }: GanttModalProps) {
             <Filter size={13} className="text-muted-foreground" />
             <select className="border border-input rounded-lg px-2 py-1 text-xs bg-card" value={filterProject} onChange={e => setFilterProject(e.target.value)}>
               <option value="">全部项目</option>
-              {state.projects.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
+              {projectOptions.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
             </select>
             <select className="border border-input rounded-lg px-2 py-1 text-xs bg-card" value={groupBy} onChange={e => setGroupBy(e.target.value as GroupBy)}>
               <option value="none">不分组</option>

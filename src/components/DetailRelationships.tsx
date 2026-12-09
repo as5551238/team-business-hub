@@ -2,8 +2,8 @@ import React, { useMemo } from 'react';
 import { useStore } from '@/store/useStore';
 import type { Goal, Project, Task, ItemType } from '@/types';
 import { Target, FolderKanban, CheckSquare } from 'lucide-react';
-import { Section } from './detail-shared';
-import { collectDescendantIds } from './detail-shared';
+import { Section, collectDescendantIds } from './detail-shared';
+import { visibleOptions } from '@/lib/assistant/scope';
 
 interface DetailRelationshipsProps {
   itemType: ItemType;
@@ -17,17 +17,23 @@ interface DetailRelationshipsProps {
 
 export function DetailRelationships({ itemType, itemId, goal, project, task, canEdit, updateItem }: DetailRelationshipsProps) {
   const { state } = useStore();
+  const viewer = state.currentUser;
+  const linkedGoalId = (project as Project)?.goalId || (task as Task)?.goalId || null;
 
-  const { availableParentGoals, availableParentProjects, availableParentTasks } = useMemo(() => {
+  // 个人聚焦：这些下拉框只列本人负责或参与的目标、项目、任务（管理员看全部）；
+  // 已经选中的那一项不在本人范围内时也照常显示（见 lib/assistant/scope.ts 的 visibleOptions）
+  const { availableParentGoals, availableParentProjects, availableParentTasks, goalOptions, projectOptions } = useMemo(() => {
     const goalD = goal ? collectDescendantIds(state.goals, itemId) : new Set<string>();
     const projectD = project ? collectDescendantIds(state.projects, itemId) : new Set<string>();
     const taskD = task ? collectDescendantIds(state.tasks, itemId) : new Set<string>();
     return {
-      availableParentGoals: state.goals.filter(g => g.id !== itemId && !goalD.has(g.id)),
-      availableParentProjects: state.projects.filter(p => p.id !== itemId && !projectD.has(p.id)),
-      availableParentTasks: state.tasks.filter(t => t.id !== itemId && !taskD.has(t.id)),
+      availableParentGoals: visibleOptions(state.goals.filter(g => g.id !== itemId && !goalD.has(g.id)), viewer, (goal as Goal)?.parentId),
+      availableParentProjects: visibleOptions(state.projects.filter(p => p.id !== itemId && !projectD.has(p.id)), viewer, (project as Project)?.parentId),
+      availableParentTasks: visibleOptions(state.tasks.filter(t => t.id !== itemId && !taskD.has(t.id)), viewer, (task as Task)?.parentId),
+      goalOptions: visibleOptions(state.goals, viewer, linkedGoalId),
+      projectOptions: visibleOptions(state.projects, viewer, (task as Task)?.projectId),
     };
-  }, [state.goals, state.projects, state.tasks, itemId, goal, project, task]);
+  }, [state.goals, state.projects, state.tasks, itemId, goal, project, task, viewer, linkedGoalId]);
 
   function handleParentChange(field: string, value: string | null) {
     if (field === 'parentId') updateItem({ parentId: value });
@@ -65,7 +71,7 @@ export function DetailRelationships({ itemType, itemId, goal, project, task, can
             <label className="text-xs text-muted-foreground">关联目标</label>
             <select className="w-full text-sm border border-input rounded px-2 py-1.5 bg-card mt-1" value={(project as Project)?.goalId || ''} onChange={e => handleParentChange('goalId', e.target.value || null)}>
               <option value="">无</option>
-              {state.goals.map(g => <option key={g.id} value={g.id}>{g.title}</option>)}
+              {goalOptions.map(g => <option key={g.id} value={g.id}>{g.title}</option>)}
             </select>
           </div>
           {(project as Project)?.goalId && (
@@ -89,14 +95,14 @@ export function DetailRelationships({ itemType, itemId, goal, project, task, can
             <label className="text-xs text-muted-foreground">所属项目</label>
             <select className="w-full text-sm border border-input rounded px-2 py-1.5 bg-card mt-1" value={(task as Task)?.projectId || ''} onChange={e => handleParentChange('projectId', e.target.value || null)}>
               <option value="">无</option>
-              {state.projects.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
+              {projectOptions.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
             </select>
           </div>
           <div>
             <label className="text-xs text-muted-foreground">关联目标</label>
             <select className="w-full text-sm border border-input rounded px-2 py-1.5 bg-card mt-1" value={(task as Task)?.goalId || ''} onChange={e => { handleParentChange('goalId', e.target.value || null); if (!e.target.value) updateItem({ krId: undefined }); }}>
               <option value="">无</option>
-              {state.goals.map(g => <option key={g.id} value={g.id}>{g.title}</option>)}
+              {goalOptions.map(g => <option key={g.id} value={g.id}>{g.title}</option>)}
             </select>
           </div>
           {(task as Task)?.goalId && (() => {
