@@ -32,6 +32,7 @@ import { OperationToast } from '@/components/OperationToast';
 import { requestNotificationPermission, sendBrowserNotification, isNotificationSupported } from '@/lib/browserNotify';
 import { isWeChatEnabled, sendWeChatMessage } from '@/supabase/wechat';
 import { setWeChatNotify, fireAutomationRules } from '@/store/shared';
+import { isHelpFeedbackNotice } from '@/lib/helpFeedback';
 
 // H5 嵌入模式判定已抽至 @/lib/h5Mode（微信/飞书内嵌 或 ?h5=1）。
 // 注意：鸿蒙/华为浏览器是独立浏览器，不再降级为 H5 布局，直接走主布局的移动端适配。
@@ -127,11 +128,12 @@ const NotificationDropdown = React.memo(function NotificationDropdown({ notifica
       </div>
       <div className="max-h-80 overflow-y-auto">
         {notifications.slice(0, 8).map(n => {
-          // 没有关联事项的通知（例如同步失败、成员提交的使用反馈）只标记为已读，不跳转页面
-          const targetPage = n.relatedId ? (n.relatedType === 'goal' ? 'goals' : n.relatedType === 'project' ? 'projects' : n.relatedType === 'task' ? 'tasks' : n.relatedType === 'note' ? 'knowledge' : null) : null;
+          // 与原来相同：按关联类型跳转到对应的页面（没有关联事项的通知也会跳转，例如同步失败）。
+          // 只有「成员提交的使用反馈」没有关联事项，点一下只标记为已读、不跳转
+          const targetPage = n.relatedType === 'goal' ? 'goals' : n.relatedType === 'project' ? 'projects' : n.relatedType === 'task' ? 'tasks' : n.relatedType === 'note' ? 'knowledge' : null;
           return (
             <div key={n.id} className={`px-4 py-3 border-b border-border/50 hover:bg-muted/50 cursor-pointer transition-colors ${!n.read ? 'bg-primary/5' : ''}`}
-              onClick={() => { onMarkRead(n.id); if (targetPage) onNavigate(targetPage, n.relatedId, n.relatedType); }}>
+              onClick={() => { onMarkRead(n.id); if (targetPage && !isHelpFeedbackNotice(n)) onNavigate(targetPage, n.relatedId, n.relatedType); }}>
               <div className="flex items-start gap-2">
                 {!n.read && <div className="w-1.5 h-1.5 rounded-full bg-primary mt-1.5 flex-shrink-0" />}
                 <div className={!n.read ? '' : 'pl-3.5'}>

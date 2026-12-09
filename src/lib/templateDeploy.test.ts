@@ -4,6 +4,7 @@ import type { Action } from '@/store/types';
 import {
   TEMPLATE_CATALOG, deployProjectTemplate, getBuiltinTemplate, goalDraftFromTemplate, goalPayloadFromDraft, noteHtmlFromContent, plannedTaskCount,
   projectDraftFromTemplate, projectPayloadFromDraft, readTemplateContent, taskPayloadFromTemplate, taskPayloadFromText,
+  type BuiltinProjectTemplate,
 } from './templateDeploy';
 
 const DAY = 86400000;
@@ -39,16 +40,19 @@ describe('内置项目模板：目录', () => {
 });
 
 describe('一键部署：与模板市场原来的做法相同', () => {
+  // 执行部署的人（模板市场和模版库都会把当前登录的人传给部署函数）
+  const OPERATOR = 'li';
+
   it('按模板创建目标和项目，不创建任务', () => {
     const { actions, dispatch } = record();
-    const result = deployProjectTemplate(getBuiltinTemplate('tpl-okr-quarterly')!, dispatch);
+    const result = deployProjectTemplate(getBuiltinTemplate('tpl-okr-quarterly')!, dispatch, OPERATOR);
     expect(result).toEqual({ templateId: 'tpl-okr-quarterly', goals: 2, projects: 2 });
     expect(actions.map(a => a.type)).toEqual(['ADD_GOAL', 'ADD_GOAL', 'ADD_PROJECT', 'ADD_PROJECT']);
   });
 
   it('目标的内容：名称和关键结果来自模板，其余是新建时的默认值', () => {
     const { actions, dispatch } = record();
-    deployProjectTemplate(getBuiltinTemplate('tpl-okr-quarterly')!, dispatch);
+    deployProjectTemplate(getBuiltinTemplate('tpl-okr-quarterly')!, dispatch, OPERATOR);
     const goal = actions[0];
     if (goal.type !== 'ADD_GOAL') throw new Error('第一条应该是创建目标');
     expect(goal.payload).toMatchObject({
@@ -63,7 +67,7 @@ describe('一键部署：与模板市场原来的做法相同', () => {
       parentId: null,
       level: 0,
       appType: 'personal',
-      leaderId: '',
+      leaderId: OPERATOR,
       supporterIds: [],
       attachments: [],
       trackingRecords: [],
@@ -84,14 +88,14 @@ describe('一键部署：与模板市场原来的做法相同', () => {
 
   it('项目的内容：名称来自模板，不挂在目标下，任务数为 0', () => {
     const { actions, dispatch } = record();
-    deployProjectTemplate(getBuiltinTemplate('tpl-finance-risk')!, dispatch);
+    deployProjectTemplate(getBuiltinTemplate('tpl-finance-risk')!, dispatch, OPERATOR);
     const projects = actions.filter(a => a.type === 'ADD_PROJECT');
     expect(projects.map(a => (a.type === 'ADD_PROJECT' ? a.payload.title : ''))).toEqual(['风险评估', '合规检查', '审计整改', '监管报送']);
     expect(actions.filter(a => a.type === 'ADD_GOAL')).toHaveLength(1);
     if (projects[0].type !== 'ADD_PROJECT') throw new Error('应该是创建项目');
     expect(projects[0].payload).toMatchObject({
       description: '来自模板: 金融风控项目', status: 'todo', priority: 'medium', category: 'business', parentId: null, goalId: null,
-      appType: 'personal', leaderId: '', supporterIds: [], tags: [], attachments: [], trackingRecords: [], repeatCycle: 'none',
+      appType: 'personal', leaderId: OPERATOR, supporterIds: [], tags: [], attachments: [], trackingRecords: [], repeatCycle: 'none',
       discussionThreadId: null, summary: '', teamId: '__default__', taskCount: 0,
     });
     expect(projects[0].payload.endDate).toBe(isoDate(Date.now() + 90 * DAY));
@@ -100,12 +104,49 @@ describe('一键部署：与模板市场原来的做法相同', () => {
   it('8 个模板都能部署，生成的目标和项目数量与目录一致', () => {
     for (const t of TEMPLATE_CATALOG) {
       const { actions, dispatch } = record();
-      const r = deployProjectTemplate(t, dispatch);
+      const r = deployProjectTemplate(t, dispatch, OPERATOR);
       expect(r.goals).toBe(t.goals.length);
       expect(r.projects).toBe(t.projects.length);
       expect(actions.filter(a => a.type === 'ADD_GOAL')).toHaveLength(t.goals.length);
       expect(actions.filter(a => a.type === 'ADD_PROJECT')).toHaveLength(t.projects.length);
       expect(actions.some(a => a.type === 'ADD_TASK')).toBe(false);
+    }
+  });
+});
+
+/** 部署时生成的目标、项目 */
+function createdItems(actions: Action[]): Array<{ leaderId: string }> {
+  return actions
+    .filter((a): a is Extract<Action, { type: 'ADD_GOAL' }> | Extract<Action, { type: 'ADD_PROJECT' }> => a.type === 'ADD_GOAL' || a.type === 'ADD_PROJECT')
+    .map(a => ({ leaderId: a.payload.leaderId }));
+}
+
+describe('一键部署：负责人', () => {
+  it('模板没有指定负责人时，生成的目标和项目的负责人是执行部署的人', () => {
+    const { actions, dispatch } = record();
+    deployProjectTemplate(getBuiltinTemplate('tpl-okr-quarterly')!, dispatch, 'li');
+    expect(createdItems(actions).map(item => item.leaderId)).toEqual(['li', 'li', 'li', 'li']);
+  });
+
+  it('模板指定了负责人的，沿用模板指定的；没有指定的仍是执行部署的人', () => {
+    const base = getBuiltinTemplate('tpl-okr-quarterly')!;
+    const template: BuiltinProjectTemplate = {
+      ...base,
+      goals: base.goals.map((g, i) => ({ ...g, leaderId: i === 0 ? 'boss' : undefined })),
+      projects: base.projects.map((p, i) => ({ ...p, leaderId: i === 0 ? 'boss' : undefined })),
+    };
+    const { actions, dispatch } = record();
+    deployProjectTemplate(template, dispatch, 'li');
+    expect(createdItems(actions).map(item => item.leaderId)).toEqual(['boss', 'li', 'boss', 'li']);
+  });
+
+  it('8 个内置模板都没有指定负责人：部署后每一条目标和项目的负责人都是执行部署的人', () => {
+    for (const t of TEMPLATE_CATALOG) {
+      const { actions, dispatch } = record();
+      deployProjectTemplate(t, dispatch, 'li');
+      const items = createdItems(actions);
+      expect(items).toHaveLength(t.goals.length + t.projects.length);
+      for (const item of items) expect(item.leaderId).toBe('li');
     }
   });
 });

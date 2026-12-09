@@ -4,7 +4,7 @@ import { setFeature, setMaster } from './core';
 import {
   canUseTeamFeatures, canOpenPage, visibleNavPages,
   canUseDashboardTab, resolveDashboardTab, defaultDashboardTab, canUseReportTab,
-  resolveViewingMemberId, isPersonalScope, itemsInScope,
+  resolveViewingMemberId, isPersonalScope, itemsInScope, itemsVisibleTo, canViewItem,
   isNoteVisibleTo, visibleNotes, canSeeAllNotes,
 } from './scope';
 
@@ -151,6 +151,67 @@ describe('界面上的目标、项目、任务', () => {
   it('没有数据时返回空列表', () => {
     expect(itemsInScope(null, member, null)).toEqual([]);
     expect(itemsInScope(undefined, admin, null)).toEqual([]);
+  });
+});
+
+describe('搜索结果、下拉框、图谱里看到的目标、项目、任务', () => {
+  const rows = [
+    { id: 'a', leaderId: 'e1', supporterIds: [] },
+    { id: 'b', leaderId: 'a1', supporterIds: ['e1'] },
+    { id: 'c', leaderId: 'a1', supporterIds: [] },
+    { id: 'm', leaderId: 'm1', supporterIds: ['l1'] },
+    { id: 'd', leaderId: 'e1', supporterIds: [], deletedAt: '2026-12-01T00:00:00Z' },
+  ];
+  it('员工、负责人和经理相同：只看本人负责或参与的，已删除的不出现', () => {
+    expect(itemsVisibleTo(rows, member).map(r => r.id)).toEqual(['a', 'b']);
+    expect(itemsVisibleTo(rows, manager).map(r => r.id)).toEqual(['m']);
+    expect(itemsVisibleTo(rows, leader).map(r => r.id)).toEqual(['m']);
+  });
+  it('管理员看全部（已删除的除外）', () => {
+    expect(itemsVisibleTo(rows, admin).map(r => r.id)).toEqual(['a', 'b', 'c', 'm']);
+  });
+  it('开关关闭：所有人看全部，与原来一致', () => {
+    setFeature('focus', false);
+    expect(itemsVisibleTo(rows, member).map(r => r.id)).toEqual(['a', 'b', 'c', 'm']);
+  });
+  it('没有登录用户时，开关打开的情况下一条也不显示', () => {
+    expect(itemsVisibleTo(rows, null)).toEqual([]);
+    expect(itemsVisibleTo(rows, undefined)).toEqual([]);
+    expect(itemsVisibleTo(rows, { id: undefined, role: 'member' })).toEqual([]);
+  });
+  it('没有数据时返回空列表', () => {
+    expect(itemsVisibleTo(null, admin)).toEqual([]);
+    expect(itemsVisibleTo(undefined, member)).toEqual([]);
+  });
+});
+
+describe('能否查看某一条目标、项目、任务', () => {
+  const mine = { leaderId: 'e1', supporterIds: [] };
+  const joined = { leaderId: 'a1', supporterIds: ['e1'] };
+  const others = { leaderId: 'a1', supporterIds: [] };
+  it('非管理员只能查看本人负责或参与的（员工、负责人、经理相同）', () => {
+    expect(canViewItem(member, mine)).toBe(true);
+    expect(canViewItem(member, joined)).toBe(true);
+    expect(canViewItem(member, others)).toBe(false);
+    for (const who of [manager, leader]) {
+      expect(canViewItem(who, mine)).toBe(false);
+      expect(canViewItem(who, { leaderId: who.id, supporterIds: [] })).toBe(true);
+      expect(canViewItem(who, { leaderId: 'a1', supporterIds: [who.id] })).toBe(true);
+      expect(canViewItem(who, others)).toBe(false);
+    }
+  });
+  it('管理员可以查看任何一条', () => {
+    expect(canViewItem(admin, mine)).toBe(true);
+    expect(canViewItem(admin, others)).toBe(true);
+  });
+  it('没有登录用户时不能查看', () => {
+    expect(canViewItem(null, mine)).toBe(false);
+    expect(canViewItem(undefined, others)).toBe(false);
+  });
+  it('开关关闭：所有人都可以查看，与原来一致', () => {
+    setFeature('focus', false);
+    expect(canViewItem(member, others)).toBe(true);
+    expect(canViewItem(null, others)).toBe(true);
   });
 });
 

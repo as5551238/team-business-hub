@@ -14,10 +14,11 @@ Object.defineProperty(window, 'matchMedia', {
   value: vi.fn().mockReturnValue({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }),
 });
 
+const mocks = vi.hoisted(() => ({ dispatch: vi.fn() }));
 let mockState: AppState;
 vi.mock('@/store/useStore', () => ({
   useStore: () => ({
-    state: mockState, dispatch: vi.fn(), connectSupabase: vi.fn(), connectionMode: 'local', stateRef: { current: mockState },
+    state: mockState, dispatch: mocks.dispatch, connectSupabase: vi.fn(), connectionMode: 'local', stateRef: { current: mockState },
     undoInfo: { canUndo: false, canRedo: false, undoLabel: null, redoLabel: null },
   }),
 }));
@@ -40,6 +41,7 @@ function renderLayout(page: LayoutProps['currentPage'], onPageChange = vi.fn()) 
 }
 
 beforeEach(() => {
+  mocks.dispatch.mockReset();
   localStorage.clear();
   setMaster(true);
   setFeature('help', true);
@@ -105,6 +107,8 @@ describe('现有布局的通知列表：没有关联事项的通知', () => {
     renderLayout('dashboard', onPageChange);
     fireEvent.click(within(openNotifications()).getByText('收到一条使用反馈'));
     expect(onPageChange).not.toHaveBeenCalled();
+    // 只标记为已读
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'MARK_NOTIFICATION_READ', payload: 'nfb_f1_boss' });
   });
 
   it('有关联事项的通知照常跳转到对应的页面', () => {
@@ -116,5 +120,28 @@ describe('现有布局的通知列表：没有关联事项的通知', () => {
     renderLayout('dashboard', onPageChange);
     fireEvent.click(within(openNotifications()).getByText('你被指派了新事项'));
     expect(onPageChange).toHaveBeenCalledWith('tasks');
+  });
+
+  it('原有类型的通知里没有关联事项的（例如同步失败），点击后与原来一样跳转到对应的页面', () => {
+    const onPageChange = vi.fn();
+    mockState = ensureAppStateDefaults({
+      members: [MEMBER], currentUser: MEMBER, viewingMemberId: 'li', currentTeamId: '__default__',
+      notifications: [{ id: 'err-1700000000000', type: 'error', title: '同步失败', message: '数据同步失败，已自动重试。请检查网络后刷新页面。', relatedId: '', relatedType: 'note', memberId: '', read: false, createdAt: '2026-12-09T08:00:00.000Z' }],
+    } as AppState);
+    renderLayout('dashboard', onPageChange);
+    fireEvent.click(within(openNotifications()).getByText('同步失败'));
+    expect(onPageChange).toHaveBeenCalledWith('knowledge');
+  });
+
+  it('管理员查看记录这类通知（同样没有关联事项）点击后也照常跳转，并标记为已读', () => {
+    const onPageChange = vi.fn();
+    mockState = ensureAppStateDefaults({
+      members: [MEMBER], currentUser: MEMBER, viewingMemberId: 'li', currentTeamId: '__default__',
+      notifications: [{ id: 'view-abc123', type: 'mentioned', title: '管理员查看了你的个人界面', message: '张明 查看了你的个人界面。管理员查看会留下记录。', relatedId: '', relatedType: 'note', memberId: 'li', read: false, createdAt: '2026-12-09T08:00:00.000Z' }],
+    } as AppState);
+    renderLayout('dashboard', onPageChange);
+    fireEvent.click(within(openNotifications()).getByText('管理员查看了你的个人界面'));
+    expect(onPageChange).toHaveBeenCalledWith('knowledge');
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'MARK_NOTIFICATION_READ', payload: 'view-abc123' });
   });
 });

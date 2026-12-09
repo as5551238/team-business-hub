@@ -21,6 +21,7 @@ import KnowledgeGraph from '@/pages/knowledge/KnowledgeGraph';
 import QualityCasePane from '@/pages/knowledge/QualityCasePane';
 import TemplatePane from '@/pages/knowledge/TemplatePane';
 import { isFeatureOn, useAssistantFeatures } from '@/lib/assistant/core';
+import { itemsVisibleTo } from '@/lib/assistant/scope';
 import { LayoutTemplate } from 'lucide-react';
 
 export default function KnowledgePage() {
@@ -140,16 +141,24 @@ function EntriesView() {
 
   const selectedItem = selectedId ? state.knowledge.find(k => k.id === selectedId) : null;
 
-  const goals = state.goals;
-  const projects = state.projects;
-  const tasks = state.tasks;
+  // 个人聚焦：目标、项目、任务只取本人范围内的（管理员看全部）。图谱、关联事项的名称和「关联」下拉框都用这三份
+  const goals = useMemo(() => itemsVisibleTo(state.goals, currentUser), [state.goals, currentUser]);
+  const projects = useMemo(() => itemsVisibleTo(state.projects, currentUser), [state.projects, currentUser]);
+  const tasks = useMemo(() => itemsVisibleTo(state.tasks, currentUser), [state.tasks, currentUser]);
 
   const viewMembers = useMemo(() => state.members.filter(m => m.status === 'active').map(m => ({ id: m.id, name: m.name })), [state.members]);
 
+  /**
+   * 关联事项的名称。事项还在、只是不在本人范围内的，不显示名称，只说明情况；
+   * 已删除的（或找不到的）与原来一样提示已删除
+   */
   function getItemTitle(itemId: string, itemType: ItemType): string {
-    if (itemType === 'goal') return goals.find(g => g.id === itemId)?.title || '(已删除目标)';
-    if (itemType === 'project') return projects.find(p => p.id === itemId)?.title || '(已删除项目)';
-    return tasks.find(t => t.id === itemId)?.title || '(已删除任务)';
+    const kind = itemType === 'goal' ? '目标' : itemType === 'project' ? '项目' : '任务';
+    const visible = itemType === 'goal' ? goals : itemType === 'project' ? projects : tasks;
+    const all = itemType === 'goal' ? state.goals : itemType === 'project' ? state.projects : state.tasks;
+    const title = visible.find(x => x.id === itemId)?.title;
+    if (title) return title;
+    return all.some(x => x.id === itemId && !x.deletedAt) ? `（与你不相关的${kind}）` : `(已删除${kind})`;
   }
 
   function startCreate() {

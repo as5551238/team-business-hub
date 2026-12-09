@@ -169,7 +169,7 @@ function TemplateCard({
 // ===== 主组件 =====
 
 export function TemplateMarketTab() {
-  const { dispatch } = useStore();
+  const { state, dispatch } = useStore();
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<TemplateCategory>('all');
@@ -194,10 +194,10 @@ export function TemplateMarketTab() {
   const handleDeploy = useCallback((templateId: string) => {
     const template = TEMPLATE_CATALOG.find(t => t.id === templateId);
     if (!template) return;
-    // 与知识库「模版」子模块的一键部署是同一个函数
-    deployProjectTemplate(template, dispatch);
+    // 与知识库「模版」子模块的一键部署是同一个函数；没有指定负责人的目标和项目，负责人是执行部署的这位管理员
+    deployProjectTemplate(template, dispatch, state.currentUser?.id ?? '');
     setDeployedIds(prev => new Set([...prev, templateId]));
-  }, [dispatch]);
+  }, [dispatch, state.currentUser?.id]);
 
   return (
     <div className="space-y-4">

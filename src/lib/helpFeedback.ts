@@ -16,6 +16,9 @@ export const FEEDBACK_NOTICE_MAX_LENGTH = 200;
 /** 本机最多保存多少条 */
 const HELP_FEEDBACK_KEEP = 100;
 
+/** 给管理员的通知（反馈通知）的编号前缀 */
+export const FEEDBACK_NOTICE_ID_PREFIX = 'nfb_';
+
 export interface HelpFeedbackRecord {
   id: string;
   /** 反馈的原文（已去掉首尾空格） */
@@ -28,6 +31,14 @@ export type StorageLike = Pick<Storage, 'getItem' | 'setItem'>;
 
 /** 给管理员的通知（与 ADD_NOTIFICATION 的内容一致） */
 export type FeedbackNotification = Omit<Notification, 'read'> & { read?: boolean };
+
+/**
+ * 这条通知是不是「成员提交的使用反馈」。反馈通知没有关联事项：在通知列表里点一下只标记为已读，不跳转页面。
+ * 其他通知（包括同样没有关联事项的同步失败、管理员查看记录等）点击后与原来一样处理。
+ */
+export function isHelpFeedbackNotice(notice: Pick<Notification, 'id'>): boolean {
+  return notice.id.startsWith(FEEDBACK_NOTICE_ID_PREFIX);
+}
 
 function safeStorage(): StorageLike | null {
   try {
@@ -111,8 +122,8 @@ export function feedbackNotifications(
     ? `${record.text.slice(0, FEEDBACK_NOTICE_MAX_LENGTH)}…`
     : record.text;
   return feedbackAdminTargets(members, submitter.id).map(admin => ({
-    // 编号里带上管理员的编号：通知按编号去重，几位管理员不能共用同一个编号
-    id: `nfb_${record.id}_${admin.id}`,
+    // 编号里带上管理员的编号：通知按编号去重，几位管理员不能共用同一个编号。前缀用来识别这类通知（见 isHelpFeedbackNotice）
+    id: `${FEEDBACK_NOTICE_ID_PREFIX}${record.id}_${admin.id}`,
     type: 'assigned',
     title: '收到一条使用反馈',
     message: `${who} 在「帮助与更新说明」里提交了反馈：${shown}`,

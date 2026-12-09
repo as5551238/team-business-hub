@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
-  FEEDBACK_NOTICE_MAX_LENGTH, HELP_FEEDBACK_KEY, HELP_FEEDBACK_MAX_LENGTH,
-  feedbackAdminTargets, feedbackNotifications, loadHelpFeedback, submitHelpFeedback,
+  FEEDBACK_NOTICE_ID_PREFIX, FEEDBACK_NOTICE_MAX_LENGTH, HELP_FEEDBACK_KEY, HELP_FEEDBACK_MAX_LENGTH,
+  feedbackAdminTargets, feedbackNotifications, isHelpFeedbackNotice, loadHelpFeedback, submitHelpFeedback,
   type HelpFeedbackRecord, type StorageLike,
 } from './helpFeedback';
 
@@ -106,6 +106,17 @@ describe('提交反馈：通知管理员', () => {
     });
     const ids = feedbackNotifications(record, MEMBERS, { id: 'li', name: '李聪' }).map(n => n.id);
     expect(new Set(ids).size).toBe(ids.length);
+    // 编号带有固定的前缀，通知列表据此识别这类通知
+    expect(ids.every(id => id.startsWith(FEEDBACK_NOTICE_ID_PREFIX))).toBe(true);
+  });
+
+  it('只有「成员提交的使用反馈」被识别为反馈通知：同样没有关联事项的其他通知（同步失败、管理员查看记录）不算', () => {
+    const [notice] = feedbackNotifications(record, MEMBERS, { id: 'li', name: '李聪' });
+    expect(isHelpFeedbackNotice(notice)).toBe(true);
+    expect(isHelpFeedbackNotice({ id: 'err-1700000000000' })).toBe(false);
+    expect(isHelpFeedbackNotice({ id: 'view-abc123' })).toBe(false);
+    expect(isHelpFeedbackNotice({ id: 'sync-1700000000000-conflict' })).toBe(false);
+    expect(isHelpFeedbackNotice({ id: 'nfb' })).toBe(false);
   });
 
   it('反馈很长时，通知里只带前面一部分并加省略号', () => {

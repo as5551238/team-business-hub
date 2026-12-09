@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
-const mocks = vi.hoisted(() => ({ dispatch: vi.fn() }));
+const mocks = vi.hoisted(() => ({ dispatch: vi.fn(), state: { currentUser: { id: 'boss' } } }));
 
-vi.mock('@/store/useStore', () => ({ useStore: () => ({ state: {}, dispatch: mocks.dispatch }) }));
+vi.mock('@/store/useStore', () => ({ useStore: () => ({ state: mocks.state, dispatch: mocks.dispatch }) }));
 
 import { TemplateMarketTab } from './TemplateMarketTab';
 
@@ -27,6 +27,8 @@ describe('模板市场：一键部署（与知识库的模版库共用同一个�
     expect(mocks.dispatch.mock.calls[0][0].payload).toMatchObject({ title: 'Q3 产品增长目标', description: '来自模板: 季度OKR管理', type: 'okr', status: 'todo' });
     expect(mocks.dispatch.mock.calls[0][0].payload.keyResults.map((kr: { title: string }) => kr.title)).toEqual(['月活用户增长30%', '付费转化率提升至5%', 'NPS评分达到45+']);
     expect(mocks.dispatch.mock.calls[2][0].payload).toMatchObject({ title: '增长实验', description: '来自模板: 季度OKR管理', taskCount: 0, goalId: null });
+    // 部署后目标和项目的负责人是执行部署的人（这里登录的是管理员 boss）
+    expect(mocks.dispatch.mock.calls.map(c => c[0].payload.leaderId)).toEqual(['boss', 'boss', 'boss', 'boss']);
     // 概览里的「已部署」数量随之增加
     expect(screen.getByText('已部署').nextElementSibling?.textContent).toBe('1');
   });

@@ -89,6 +89,16 @@ export function canUseReportTab(viewer: ScopeViewer | null | undefined, tab: str
 
 /* ================= 查看对象与数据范围 ================= */
 
+/** 目标、项目、任务表示「谁负责、谁参与」的字段 */
+export interface ScopedRow { leaderId?: string; supporterIds?: string[] | null }
+
+type ScopeItem = ScopedRow & { id: string; deletedAt?: string | null };
+
+/** 还在使用的条目（已删除的不算） */
+function aliveRows<T extends ScopeItem>(rows: readonly T[] | null | undefined): T[] {
+  return (rows ?? []).filter(row => !!row && typeof row.id === 'string' && !row.deletedAt);
+}
+
 /**
  * 按规则校正「查看对象」。个人范围下，非管理员的查看对象始终是本人：
  * 登录、刷新恢复、切换用户等所有设置查看对象的地方都经过这里，管理员不变。
@@ -105,7 +115,7 @@ export function isPersonalScope(viewer: ScopeViewer | null | undefined, viewingM
 }
 
 /** 与某人有关的条目：本人负责，或者本人是协作人 */
-function involves<T extends { leaderId?: string; supporterIds?: string[] | null }>(row: T, who: string): boolean {
+function involves(row: ScopedRow, who: string): boolean {
   return row.leaderId === who || !!row.supporterIds && row.supporterIds.includes(who);
 }
 
@@ -113,13 +123,35 @@ function involves<T extends { leaderId?: string; supporterIds?: string[] | null 
  * 某人界面上应该出现的目标、项目、任务：个人范围下只保留与被查看的人有关的；
  * 团队范围下保留全部。已删除的不出现。用于简报、报告、甘特图等按范围生成内容的场合。
  */
-export function itemsInScope<T extends { id: string; leaderId?: string; supporterIds?: string[] | null; deletedAt?: string | null }>(
+export function itemsInScope<T extends ScopeItem>(
   rows: readonly T[] | null | undefined, viewer: ScopeViewer | null | undefined, viewingMemberId: string | null,
 ): T[] {
-  const alive = (rows ?? []).filter(row => !!row && typeof row.id === 'string' && !row.deletedAt);
+  const alive = aliveRows(rows);
   const who = resolveViewingMemberId(viewer, viewingMemberId);
   if (who === null) return alive;
   return alive.filter(row => involves(row, who));
+}
+
+/**
+ * 某人在搜索结果、下拉选项、图谱里应该看到的目标、项目、任务。
+ * 与 itemsInScope 的区别：这里不看「查看对象」，只按这个人自己算——
+ * 管理员看全部；其他成员（员工和经理）只看本人负责或参与的；开关关闭时所有人看全部（与原来一致）。
+ * 已删除的不出现；没有登录用户时，开关打开的情况下一条也不显示。
+ */
+export function itemsVisibleTo<T extends ScopeItem>(rows: readonly T[] | null | undefined, viewer: ScopeViewer | null | undefined): T[] {
+  const alive = aliveRows(rows);
+  if (canUseTeamFeatures(viewer)) return alive;
+  const who = viewer?.id;
+  return who ? alive.filter(row => involves(row, who)) : [];
+}
+
+/**
+ * 某人能否查看某一条目标、项目、任务：管理员可以查看任何一条；其他成员只能查看本人负责或参与的。
+ * 开关关闭时所有人都可以（与原来一致）。打开详情之前用它判断——别人发来的链接、通知可能指向与自己无关的事项。
+ */
+export function canViewItem(viewer: ScopeViewer | null | undefined, item: ScopedRow): boolean {
+  if (canUseTeamFeatures(viewer)) return true;
+  return !!viewer?.id && involves(item, viewer.id);
 }
 
 /* ================= 笔记 ================= */

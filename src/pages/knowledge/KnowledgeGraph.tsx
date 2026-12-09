@@ -92,6 +92,8 @@ export default function KnowledgeGraph({
       k.relatedItems?.forEach(ri => {
         if (!items[ri.itemId]) {
           const label = findItemLabel(ri.itemId, goals, projects, tasks, knowledge);
+          // 在传入的列表里找不到的（已删除，或不在本人的范围内）不单独画成节点
+          if (!label) return;
           items[ri.itemId] = { type: ri.itemType, label };
         }
       });
@@ -476,13 +478,14 @@ export default function KnowledgeGraph({
   );
 }
 
+/** 事项的名称；不在传入的列表里（已删除，或不在本人的范围内）时返回 undefined */
 function findItemLabel(
   id: string,
   goals: Goal[],
   projects: Project[],
   tasks: Task[],
   knowledge: Knowledge[],
-): string {
+): string | undefined {
   const g = goals.find(g => g.id === id);
   if (g) return g.title;
   const p = projects.find(p => p.id === id);
@@ -491,5 +494,5 @@ function findItemLabel(
   if (t) return t.title;
   const k = knowledge.find(k => k.id === id);
   if (k) return k.title;
-  return id.substring(0, 8);
+  return undefined;
 }

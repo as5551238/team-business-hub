@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
   state: {
     currentUser: null as { id: string; name: string; role: string } | null,
     members: [] as unknown[],
-    goals: [] as { id: string; title: string; deletedAt?: string | null }[],
+    goals: [] as { id: string; title: string; leaderId?: string; supporterIds?: string[]; deletedAt?: string | null }[],
     templates: [] as Template[],
     notes: [] as Note[],
   },
@@ -21,7 +21,9 @@ vi.mock('@/store/useStore', () => ({ useStore: () => ({ state: mocks.state, disp
 import TemplatePane from './TemplatePane';
 import { clearSessions } from './templateSession';
 
-const GOAL = { id: 'g1', title: '供应商来料合格率提升到 99%' };
+// 本人（u1）负责的目标。个人聚焦打开时，「关联目标」只列出本人负责或参与的目标
+const GOAL = { id: 'g1', title: '供应商来料合格率提升到 99%', leaderId: 'u1', supporterIds: [] };
+const OTHER_GOAL = { id: 'g9', title: '同事负责的目标', leaderId: 'u9', supporterIds: [] };
 
 function login(id = 'u1') {
   mocks.state.currentUser = { id, name: id === 'u1' ? '张三' : '李四', role: 'member' };
@@ -53,7 +55,7 @@ const openUse = () => click('dtab-use');
 const confirmYes = () => vi.spyOn(window, 'confirm').mockReturnValue(true);
 const confirmNo = () => vi.spyOn(window, 'confirm').mockReturnValue(false);
 
-beforeEach(() => { mocks.dispatch.mockReset(); clearSessions(); mocks.state.currentUser = null; mocks.state.notes = []; mocks.state.templates = []; mocks.state.goals = [GOAL, { id: 'g2', title: '已删除的目标', deletedAt: '2026-12-01T00:00:00.000Z' }]; });
+  beforeEach(() => { mocks.dispatch.mockReset(); clearSessions(); mocks.state.currentUser = null; mocks.state.notes = []; mocks.state.templates = []; mocks.state.goals = [GOAL, { id: 'g2', title: '已删除的目标', leaderId: 'u1', supporterIds: [], deletedAt: '2026-12-01T00:00:00.000Z' }]; });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 describe('模版库首页', () => {
@@ -216,6 +218,28 @@ describe('详情：五个部分', () => {
     openModel('pyramid');
     click('back');
     expect(cards('model').map(c => c.getAttribute('data-testid'))).toEqual(['item-pyramid', 'item-story']);
+  });
+});
+
+describe('模型使用：关联目标', () => {
+  const goalOptions = () => within(screen.getByTestId('goal-sel')).getAllByRole('option').map(o => o.textContent);
+
+  it('「关联目标」只列出本人负责或参与的目标，不列别人的和已删除的', () => {
+    login();
+    mocks.state.goals = [GOAL, OTHER_GOAL, { ...OTHER_GOAL, id: 'g10', title: '本人参与的目标', supporterIds: ['u1'] }, { ...GOAL, id: 'g2', title: '已删除的目标', deletedAt: '2026-12-01T00:00:00.000Z' }];
+    renderPane();
+    openModel('seven');
+    openUse();
+    expect(goalOptions()).toEqual(['（不关联）', '供应商来料合格率提升到 99%', '本人参与的目标']);
+  });
+
+  it('管理员可以关联团队里的任何目标', () => {
+    mocks.state.currentUser = { id: 'boss', name: '张明', role: 'admin' };
+    mocks.state.goals = [GOAL, OTHER_GOAL];
+    renderPane();
+    openModel('seven');
+    openUse();
+    expect(goalOptions()).toEqual(['（不关联）', '供应商来料合格率提升到 99%', '同事负责的目标']);
   });
 });
 
@@ -500,6 +524,21 @@ describe('工作模版的使用', () => {
     expect(mocks.dispatch.mock.calls[0][0].payload.title).toBe('Q3 产品增长目标');
     expect(mocks.dispatch.mock.calls[3][0].payload.title).toBe('架构优化');
     expect(screen.getByTestId('deploy-result').textContent).toContain('已部署：生成 目标 2 个、项目 2 个');
+  });
+
+  it('一键部署后，生成的目标和项目的负责人是本人：部署的人自己能看到部署的结果', () => {
+    login();
+    renderPane();
+    click('item-tpl-okr-quarterly');
+    openUse();
+    // 部署前的说明与实际一致
+    expect(screen.getByTestId('deploy-note').textContent).toContain('负责人都是你');
+    confirmYes();
+    click('deploy');
+    const actions = mocks.dispatch.mock.calls.map(c => c[0]);
+    expect(actions.map(a => a.type)).toEqual(['ADD_GOAL', 'ADD_GOAL', 'ADD_PROJECT', 'ADD_PROJECT']);
+    for (const action of actions) expect(action.payload.leaderId).toBe('u1');
+    expect(screen.getByTestId('deploy-result').textContent).toContain('负责人是你');
   });
 
   it('没有登录时不能部署', () => {

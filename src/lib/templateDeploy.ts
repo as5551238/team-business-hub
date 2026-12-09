@@ -29,8 +29,9 @@ export interface BuiltinProjectTemplate {
   rating: number;
   useCount: number;
   tags: string[];
-  goals: Array<{ title: string; keyResults: string[] }>;
-  projects: Array<{ title: string; taskCount: number }>;
+  /** leaderId 可选：模板指定了负责人时沿用；没有指定时是执行部署的人 */
+  goals: Array<{ title: string; keyResults: string[]; leaderId?: string }>;
+  projects: Array<{ title: string; taskCount: number; leaderId?: string }>;
   preview: string;
 }
 
@@ -190,8 +191,11 @@ export interface DeployResult {
 /**
  * 一键部署：按模板在团队里创建目标和项目。
  * 做法与模板市场原来的「一键部署」相同；模板市场和模版库都调用这一个函数。
+ *
+ * 模板没有指定负责人的目标和项目，负责人是执行部署的人（operatorId）。
+ * 个人聚焦下，员工和经理只能看到本人负责或参与的目标和项目；不写负责人的话，部署的人自己也看不到部署的结果。
  */
-export function deployProjectTemplate(template: BuiltinProjectTemplate, dispatch: (action: Action) => void): DeployResult {
+export function deployProjectTemplate(template: BuiltinProjectTemplate, dispatch: (action: Action) => void, operatorId: string): DeployResult {
   // 创建目标
   for (const goalDef of template.goals) {
     dispatch({
@@ -218,7 +222,7 @@ export function deployProjectTemplate(template: BuiltinProjectTemplate, dispatch
         appType: 'personal',
         startDate: new Date().toISOString().split('T')[0],
         endDate: new Date(Date.now() + 90 * 86400000).toISOString().split('T')[0],
-        leaderId: '',
+        leaderId: goalDef.leaderId || operatorId,
         supporterIds: [],
         attachments: [],
         trackingRecords: [],
@@ -245,7 +249,7 @@ export function deployProjectTemplate(template: BuiltinProjectTemplate, dispatch
         appType: 'personal',
         startDate: new Date().toISOString().split('T')[0],
         endDate: new Date(Date.now() + 90 * 86400000).toISOString().split('T')[0],
-        leaderId: '',
+        leaderId: projDef.leaderId || operatorId,
         supporterIds: [],
         tags: [],
         attachments: [],

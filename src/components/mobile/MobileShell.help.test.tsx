@@ -16,8 +16,9 @@ Object.defineProperty(window, 'matchMedia', {
 });
 
 let mockState: AppState;
+const mocks = vi.hoisted(() => ({ dispatch: vi.fn() }));
 vi.mock('@/store/useStore', () => ({
-  useStore: () => ({ state: mockState, dispatch: vi.fn() }),
+  useStore: () => ({ state: mockState, dispatch: mocks.dispatch }),
 }));
 
 import { MobileShell } from './MobileShell';
@@ -28,6 +29,7 @@ const MEMBER: Member = {
 };
 
 beforeEach(() => {
+  mocks.dispatch.mockReset();
   localStorage.clear();
   sessionStorage.clear();
   setMaster(true);
@@ -67,6 +69,23 @@ describe('移动壳层的通知列表：没有关联事项的通知', () => {
     fireEvent.click(within(screen.getByRole('dialog', { name: '通知' })).getByText('收到一条使用反馈'));
     expect(screen.queryByRole('dialog', { name: '通知' })).toBeNull();
     expect(onPageChange).not.toHaveBeenCalled();
+    // 只标记为已读
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'MARK_NOTIFICATION_READ', payload: 'nfb_f1_boss' });
+  });
+
+  it('原有类型的通知里没有关联事项的（例如同步失败），点击后与原来一样跳转到对应的页面', () => {
+    const onPageChange = vi.fn();
+    mockState = ensureAppStateDefaults({
+      members: [MEMBER], currentUser: MEMBER, viewingMemberId: 'li', currentTeamId: '__default__',
+      notifications: [{ id: 'err-1700000000000', type: 'error', title: '同步失败', message: '数据同步失败，已自动重试。请检查网络后刷新页面。', relatedId: '', relatedType: 'note', memberId: '', read: false, createdAt: '2026-12-09T08:00:00.000Z' }],
+    } as AppState);
+    render(<MobileShell currentPage="dashboard" onPageChange={onPageChange}>内容</MobileShell>);
+    fireEvent.click(screen.getByRole('button', { name: /通知/ }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: '通知' })).getByText('同步失败'));
+    expect(screen.queryByRole('dialog', { name: '通知' })).toBeNull();
+    // 与改动前相同：关联类型是「笔记」的通知，在手机端跳转到任务页
+    expect(onPageChange).toHaveBeenCalledWith('tasks');
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'MARK_NOTIFICATION_READ', payload: 'err-1700000000000' });
   });
 
   it('有关联事项的通知照常跳转', () => {

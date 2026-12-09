@@ -6,10 +6,11 @@
  * - 工作模版的「使用」是一键部署（内置项目模板）或从模板创建（团队自己的模板）。
  * 另有查看已保存分析记录的只读页面。
  */
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useMemo, useState, type ReactNode } from 'react';
 import { ChevronLeft, Copy } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { notify } from '@/lib/assistant/feedback';
+import { itemsVisibleTo } from '@/lib/assistant/scope';
 import { isNoteDeleted } from '@/store/noteMeta';
 import { getModel, SOURCE_LABELS, stageName, type AnalysisModel, type TemplateSpec } from '@/lib/templateLibrary';
 import { draftWorkspace, hasWorkspaceContent, isWorkspaceEmpty, type TreeNode, type Workspace } from '@/lib/templateOps';
@@ -186,7 +187,8 @@ export function ModelDetail({ model, recordId, onBack }: ModelDetailProps) {
   const { state, dispatch } = useStore();
   const userId = state.currentUser?.id ?? null;
   const notes = state.notes ?? [];
-  const goals = (state.goals ?? []).filter(g => !g.deletedAt);
+  // 个人聚焦：「关联目标」只列出本人负责或参与的目标（管理员看全部）
+  const goals = useMemo(() => itemsVisibleTo(state.goals, state.currentUser), [state.goals, state.currentUser]);
 
   // 继续填写某条记录时直接进入「模型使用」
   const [tab, setTab] = useState<DetailTab>(recordId ? 'use' : 'intro');
@@ -315,7 +317,7 @@ export function ModelDetail({ model, recordId, onBack }: ModelDetailProps) {
                 data-testid="goal-sel"
               >
                 <option value="">（不关联）</option>
-                {linkedGoalMissing && <option value={session.goalId ?? ''}>（原先关联的目标已删除）</option>}
+                {linkedGoalMissing && <option value={session.goalId ?? ''}>（原先关联的目标已删除，或不在你的范围内）</option>}
                 {goals.map(g => <option key={g.id} value={g.id}>{g.title}</option>)}
               </select>
             </label>
@@ -558,9 +560,9 @@ function WorkUse({ item, onOpenNotes }: { item: WorkItem; onOpenNotes?: () => vo
   function handleDeploy() {
     if (item.kind !== 'builtin' || needLogin()) return;
     const t = item.template;
-    if (!window.confirm(`将按「${t.name}」创建 ${t.goals.length} 个目标和 ${t.projects.length} 个项目，确定部署吗？`)) return;
-    const r = deployProjectTemplate(t, dispatch);
-    setResult({ kind: 'ok', text: `已部署：生成 目标 ${r.goals} 个、项目 ${r.projects} 个。可以到目标页和项目页查看。` });
+    if (!window.confirm(`将按「${t.name}」创建 ${t.goals.length} 个目标和 ${t.projects.length} 个项目，负责人是你，确定部署吗？`)) return;
+    const r = deployProjectTemplate(t, dispatch, userId as string);
+    setResult({ kind: 'ok', text: `已部署：生成 目标 ${r.goals} 个、项目 ${r.projects} 个，负责人是你。可以到目标页和项目页查看。` });
     notify('已部署到团队');
   }
 
@@ -615,10 +617,10 @@ function WorkUse({ item, onOpenNotes }: { item: WorkItem; onOpenNotes?: () => vo
       <div className={cn(TPL_CARD, 'space-y-3')} data-testid="work-use">
         <div>
           <div className="text-sm font-semibold">一键部署到团队</div>
-          <div className="text-xs text-muted-foreground">与「管理中心 › 模板市场」的一键部署是同一个功能。部署后可以按实际情况修改名称、负责人和截止时间。</div>
+          <div className="text-xs text-muted-foreground">与「管理中心 › 模板市场」的一键部署是同一个功能。部署后生成的目标和项目由你负责，可以按实际情况修改名称、负责人和截止时间。</div>
         </div>
         <div className="text-xs text-muted-foreground" data-testid="deploy-note">
-          部署后生成：目标 {t.goals.length} 个、项目 {t.projects.length} 个（各项目规划的标准任务不会自动创建）。
+          部署后生成：目标 {t.goals.length} 个、项目 {t.projects.length} 个，负责人都是你（各项目规划的标准任务不会自动创建）。
         </div>
         <button type="button" className={TPL_BUTTON_PRIMARY} onClick={handleDeploy} data-testid="deploy">一键部署到团队</button>
         <div data-testid="deploy-result"><StatusBox status={result} /></div>

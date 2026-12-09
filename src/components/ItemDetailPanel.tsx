@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback, useSyncExternalStore } from 'react';
 import { useStore } from '@/store/useStore';
 import { usePermissions } from '@/store/hooks';
+import { canViewItem } from '@/lib/assistant/scope';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { uploadFile, deleteFile, BUCKET_NAMES } from '@/supabase/storage';
 import type { TrackingRecord, RepeatCycle } from '@/types';
@@ -42,6 +43,13 @@ interface ItemDetailPanelProps {
   itemId: string;
   inline?: boolean;
 }
+
+/** 非管理员打开与自己无关的事项时看到的说明（规则见 lib/assistant/scope.ts 的 canViewItem） */
+const NOT_RELATED_TEXT: Record<ItemDetailPanelProps['itemType'], string> = {
+  task: '这条任务与你不相关，无法查看',
+  goal: '这条目标与你不相关，无法查看',
+  project: '这个项目与你不相关，无法查看',
+};
 
 function formatFileSize(bytes: number) {
   if (bytes < 1024) return bytes + ' B';
@@ -142,6 +150,9 @@ export function ItemDetailPanel({ isOpen, onClose, itemType, itemId, inline }: I
   }, [hasUnsavedEdits]);
 
   const item = goal || project || task;
+  // 个人聚焦：非管理员只能查看本人负责或参与的事项。别人发来的链接、通知等可能指向与自己无关的事项，
+  // 这时不显示内容，只显示一句说明（管理员不受影响）
+  const notMine = !!item && !canViewItem(state.currentUser, item);
   const status = goal?.status || project?.status || task?.status || '';
   const priority = goal?.priority || project?.priority || task?.priority || 'medium';
   const tags = (goal?.tags || project?.tags || task?.tags) ?? [];
@@ -318,14 +329,14 @@ export function ItemDetailPanel({ isOpen, onClose, itemType, itemId, inline }: I
     }
   }
 
-  if (!item) return (
+  if (!item || notMine) return (
     <DetailPanelErrorBoundary>
     <>
       {!inline && isOpen && <div className="fixed inset-0 bg-black/30 z-40 hidden md:block" onClick={handleOverlayClick} />}
       <div className={cn(inline ? 'h-full flex flex-col border-l bg-card animate-slide-in-right items-center justify-center' : 'fixed bg-card border-border shadow-xl z-50 flex flex-col items-center justify-center transition-transform duration-300 inset-0 md:inset-auto md:top-0 md:right-0 md:h-full md:border-l', !inline && (isOpen ? 'translate-x-0' : 'translate-x-full'))} role="dialog" aria-modal="true" aria-label="详情面板" style={inline ? undefined : { width: typeof window !== 'undefined' && windowWidth >= 768 ? panelWidth : undefined }}>
         <div className="text-center p-6">
-          <div className="text-3xl mb-3">📝</div>
-          <div className="text-sm text-muted-foreground mb-3">该事项已被删除</div>
+          <div className="text-3xl mb-3">{notMine ? '🔒' : '📝'}</div>
+          <div className="text-sm text-muted-foreground mb-3" role={notMine ? 'status' : undefined} data-testid={notMine ? 'item-not-related' : undefined}>{notMine ? NOT_RELATED_TEXT[itemType] : '该事项已被删除'}</div>
           <button onClick={() => onClose()} className="px-3 py-1.5 text-xs border border-border rounded-lg hover:bg-muted">关闭面板</button>
         </div>
       </div>

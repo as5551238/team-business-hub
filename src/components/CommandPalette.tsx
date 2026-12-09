@@ -4,6 +4,7 @@ import { useStore } from '@/store/useStore';
 import { noteVisibleTo } from '@/store/hooks';
 import { isNoteDeleted } from '@/store/noteMeta';
 import { useAssistantFeatures } from '@/lib/assistant/core';
+import { itemsVisibleTo } from '@/lib/assistant/scope';
 import { ordinaryNotes } from '@/lib/noteList';
 import { Search, Target, FolderKanban, CheckSquare, Settings, LayoutDashboard, X, Plus, Zap, BarChart3, GitBranch, Users, Command, ArrowRight, StickyNote } from 'lucide-react';
 
@@ -86,14 +87,16 @@ export function CommandPalette({ open, onClose, onNavigate, onPageChange, onNavi
     const q = query.trim().toLowerCase();
     if (q.length < 1) return { tasks: [] as typeof state.tasks, notes: [] as typeof state.notes, members: [] as typeof state.members };
     const uid = state.currentUser?.id;
-    const tasks = state.tasks.filter(t => !t.deletedAt && (t.title || '').toLowerCase().includes(q)).slice(0, 3);
+    // 个人聚焦：非管理员只搜到本人负责或参与的任务（管理员和开关关闭时与原来相同）
+    const tasks = itemsVisibleTo(state.tasks, state.currentUser)
+      .filter(t => (t.title || '').toLowerCase().includes(q)).slice(0, 3);
     const notes = ordinaryNotes(state.notes, qualityCaseOn)
       .filter(n => noteVisibleTo(n, uid) && !isNoteDeleted(n.tags))
       .filter(n => (n.title || '').toLowerCase().includes(q) || (n.content || '').toLowerCase().includes(q))
       .slice(0, 3);
     const members = state.members.filter(m => m.status === 'active' && (m.name || '').toLowerCase().includes(q)).slice(0, 3);
     return { tasks, notes, members };
-  }, [query, state.tasks, state.notes, state.members, state.currentUser?.id, qualityCaseOn]);
+  }, [query, state.tasks, state.notes, state.members, state.currentUser, qualityCaseOn]);
   const hasSearchResults = searchResults.tasks.length + searchResults.notes.length + searchResults.members.length > 0;
 
   const openSearchTarget = useCallback((kind: 'task' | 'note' | 'member', id: string) => {

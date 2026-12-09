@@ -11,10 +11,11 @@ const mocks = vi.hoisted(() => ({
       { id: 'u3', name: '王五', status: 'inactive' },
     ],
     currentUser: { id: 'u1', name: '张三' },
+    // 任务由当前用户（u1）负责：个人聚焦打开时，非管理员只能搜到本人负责或参与的任务（见 CommandPalette.scope.test.tsx）
     tasks: [
-      { id: 't1', title: '设备点检整改', deletedAt: null },
-      { id: 't2', title: '工艺参数评审', deletedAt: null },
-      { id: 't3', title: '已删除任务', deletedAt: '2026-12-01' },
+      { id: 't1', title: '设备点检整改', deletedAt: null, leaderId: 'u1', supporterIds: [] },
+      { id: 't2', title: '工艺参数评审', deletedAt: null, leaderId: 'u1', supporterIds: [] },
+      { id: 't3', title: '已删除任务', deletedAt: '2026-12-01', leaderId: 'u1', supporterIds: [] },
     ],
     notes: [
       { id: 'n1', title: 'SPC控制图笔记', content: '判异准则记忆口诀', folder: '工作', tags: [], createdBy: 'u1', updatedAt: '2026-12-01T10:00:00Z' },

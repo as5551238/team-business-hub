@@ -8,6 +8,7 @@
 import { useState, useSyncExternalStore, useCallback, lazy, Suspense, Component, type ReactNode } from 'react';
 import { useStore } from '@/store/useStore';
 import { isFeatureOn, useAssistantFeatures } from '@/lib/assistant/core';
+import { isHelpFeedbackNotice } from '@/lib/helpFeedback';
 import { DataRangeSwitch } from '@/components/assistant/DataRangeSwitch';
 import { useOpenDetailRequests } from '@/hooks/useOpenDetailRequests';
 import { QuickCreateModal } from '@/components/QuickCreateModal';
@@ -189,9 +190,8 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
       <QuickCreateModal open={quickOpen} onClose={() => setQuickOpen(false)} initialType="task" />
       <PWAInstallPrompt />
 
-      {/* 没有关联事项的通知（例如成员提交的使用反馈）只关闭通知列表，不跳转页面 */}
       {notifOpen && (
-        <NotificationSheet onClose={() => setNotifOpen(false)} onOpen={(id, type) => { setNotifOpen(false); if (id) openDetail(id, type); }} />
+        <NotificationSheet onClose={() => setNotifOpen(false)} onOpen={(id, type) => { setNotifOpen(false); openDetail(id, type); }} />
       )}
     </div>
   );
@@ -219,7 +219,8 @@ function NotificationSheet({ onClose, onOpen }: { onClose: () => void; onOpen: (
             return (
               <button
                 key={n.id}
-                onClick={() => { dispatch({ type: 'MARK_NOTIFICATION_READ', payload: n.id }); onOpen(n.relatedId, type); }}
+                // 与原来相同：点一下打开关联的事项。只有「成员提交的使用反馈」没有关联事项，点一下只关闭通知列表
+                onClick={() => { dispatch({ type: 'MARK_NOTIFICATION_READ', payload: n.id }); if (isHelpFeedbackNotice(n)) onClose(); else onOpen(n.relatedId, type); }}
                 className={`w-full text-left p-4 flex gap-3 active:bg-muted ${n.read ? 'opacity-60' : ''}`}
               >
                 <span className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${n.read ? 'bg-transparent' : 'bg-primary'}`} />
