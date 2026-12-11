@@ -192,7 +192,7 @@ export default function QualityCaseDetail({
             )}
             {mergeReport.kept.length > 0 && (
               <div className="space-y-1.5">
-                <div>供应商还提交了下面 {mergeReport.kept.length} 项内容，没有自动填入，因为你在供应商提交之后修改过对应的栏目。需要的话可以采用。</div>
+                <div>供应商还提交了下面 {mergeReport.kept.length} 项内容，没有自动填入，因为这些栏目你已经有内容。需要的话可以采用供应商的内容。</div>
                 {mergeReport.kept.map(k => (
                   <div key={`${k.shareId}-${k.key}`} className="flex items-start gap-2" data-testid="qcase-share-kept">
                     <div className="flex-1 min-w-0 whitespace-pre-wrap break-words">

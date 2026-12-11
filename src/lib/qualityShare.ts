@@ -279,7 +279,7 @@ export function formatShareTime(iso: string): string {
 
 /* ==================== 合并规则 ==================== */
 
-/** 供应商提交的某一项没有填入记录（本人在供应商提交之后修改过这一栏） */
+/** 供应商提交的某一项没有填入记录（记录里这一栏已经有内容） */
 export interface KeptItem {
   shareId: string;
   key: SupplierDataKey;
