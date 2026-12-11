@@ -34,6 +34,9 @@ const PrivacyPage = lazy(() => import('@/pages/PrivacyPage').then(m => ({ defaul
 const ConsentDialog = lazy(() => import('@/pages/PrivacyPage').then(m => ({ default: m.ConsentDialog })));
 // 帮助与更新说明：所有角色都能用；开关关闭时页面里只显示一句未开启的说明
 const HelpPage = lazy(() => import('@/pages/HelpPage'));
+// 供应商打开的质量问题链接页面（地址是 #/q/随机串）：供应商不用登录，也不进入团队的应用；按需加载
+const SupplierSharePage = lazy(() => import('@/components/quality/SupplierSharePage'));
+import { supplierShareTokenFromHash } from '@/lib/qualityShare';
 import { StoreProvider, useStore } from '@/store/useStore';
 import { UserPlus, LogIn, Phone, MessageCircle, Mail, ArrowRight, Search, RefreshCw, Users, Key, Building2 } from 'lucide-react';
 import { setCurrentTeamId } from '@/store/supabase';
@@ -775,6 +778,17 @@ function AppInner({ loggedIn }: { loggedIn: string }) {
   );
 }
 
+/** 当前地址是不是供应商链接页面（#/q/随机串）；是的话返回其中的随机串。地址变化时跟着更新 */
+function useSupplierShareToken(): string | null {
+  const [token, setToken] = useState<string | null>(() => supplierShareTokenFromHash(window.location.hash));
+  useEffect(() => {
+    const onHashChange = () => setToken(supplierShareTokenFromHash(window.location.hash));
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+  return token;
+}
+
 function App() {
   // Initialize Sentry on first load
   useEffect(() => { initSentry(); }, []);
@@ -832,10 +846,20 @@ function App() {
     return () => navigator.serviceWorker.removeEventListener('message', handler);
   }, []);
 
-  return (
+  // 供应商打开链接时：只显示供应商页面，不显示登录页，也不显示登录后的界面。
+  // 团队的状态仓库不挂载，所以不会连接云端、下载团队数据，也不会启动需要团队数据的后台任务
+  const supplierToken = useSupplierShareToken();
+
+  return supplierToken === null ? (
     <StoreProvider>
       <AppShell />
     </StoreProvider>
+  ) : (
+    <Suspense fallback={<div className="flex items-center justify-center min-h-screen text-sm text-muted-foreground">正在打开…</div>}>
+      <PageErrorBoundary name="供应商链接">
+        <SupplierSharePage token={supplierToken} />
+      </PageErrorBoundary>
+    </Suspense>
   );
 }
 

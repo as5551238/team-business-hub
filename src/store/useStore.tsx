@@ -17,6 +17,8 @@ import { reducer, hasPermission } from './reducer';
 import { pushUndo, popUndo, popRedo, canUndo, canRedo, getUndoLabel, getRedoLabel, clearUndoStack } from './undo';
 import { loadLocalState, saveLocalStateImmediate, fetchAllFromSupabase, supabaseUpsert, setOnWriteError, setCurrentTeamId } from './supabase';
 import { setRLSContext } from '@/supabase/client';
+import { isSupplierShareAddress } from '@/lib/qualityShare';
+import { defaultCloudConfig } from '@/lib/cloudConfig';
 import { CURRENT_USER_KEY } from './types';
 import { generateAllData } from '@/data/dataGenerator';
 
@@ -167,14 +169,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   // The old per-render localStorage write was removed — it caused I/O blocking on every render.
 
   useEffect(() => {
+    // 供应商打开链接时（地址是 #/q/随机串），这台设备不属于团队：不连接云端，也不把团队数据下载到这台设备上
+    if (isSupplierShareAddress(window.location.hash)) return;
     try {
       const configStr = localStorage.getItem(SUPABASE_CONFIG_KEY);
       if (configStr) {
         const config: SupabaseConfig = JSON.parse(configStr);
         if (config.url && config.anonKey) doConnect(config.url, config.anonKey);
       } else {
-        const defaultUrl = import.meta.env.VITE_SUPABASE_URL || 'https://atexvoyvnnuaonvrgzhn.supabase.co';
-        const defaultKey = import.meta.env.VITE_SUPABASE_ANON_KEY || 'sb_publishable_WeMPVE8GNCTOqrE7OZhTIw_WXJaz2Ie';
+        const { url: defaultUrl, anonKey: defaultKey } = defaultCloudConfig();
         doConnect(defaultUrl, defaultKey);
       }
     } catch (e) {

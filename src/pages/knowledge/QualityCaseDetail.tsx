@@ -1,13 +1,22 @@
 /**
  * 质量问题库 · 记录详情
  * 顶部是 8D 各环节的完成情况，下面按环节列出内容；本人可以直接在跟踪点后面填写结果。
+ * 本人还可以生成供应商链接；打开记录时，供应商通过链接提交的内容会按合并规则填进记录。
  */
-import { useState, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, Download, Pencil, Share2, Trash2, X } from 'lucide-react';
+import { useState, useEffect, useRef, type ReactNode } from 'react';
+import { ChevronLeft, ChevronRight, Download, Link2, Pencil, Share2, Trash2, X } from 'lucide-react';
 import {
-  dueTrackPoints, qualityCaseCauseText, qualityCaseStatus, qualityCaseSteps,
-  type QualityCase,
+  buildQualityCaseNoteUpdates, dueTrackPoints, qualityCaseCauseText, qualityCaseStatus, qualityCaseSteps,
+  type QualityCase, type QualityCaseData,
 } from '@/lib/qualityCase';
+import { isFeatureOn } from '@/lib/assistant/core';
+import { notify } from '@/lib/assistant/feedback';
+import {
+  SUPPLIER_FIELD_LABELS, hasSupplierContent, listMyQualityShares, loadSeenShares, markShareSeen, mergeSupplierSubmissions,
+  type KeptItem, type QualityShareLink, type SupplierDataKey,
+} from '@/lib/qualityShare';
+import { useStore } from '@/store/useStore';
+import QualityCaseShareLink from '@/components/quality/QualityCaseShareLink';
 import { cn } from '@/lib/utils';
 import { QualityStatusBadge, QualityViewHeader } from './QualityCaseUi';
 import ResponsiveTable from './QualityCaseTable';
@@ -33,6 +42,14 @@ interface Props {
 
 interface FieldRow { label: string; value: string }
 
+/** 打开记录时合并供应商提交内容的结果：自动填入了哪些方面，还有哪些项目等本人决定 */
+interface MergeReport {
+  applied: SupplierDataKey[];
+  kept: KeptItem[];
+  /** 供应商提交过内容的链接（本人决定采用时要用） */
+  shares: QualityShareLink[];
+}
+
 export default function QualityCaseDetail({
   record, ownerName, canEdit, hasPrev, hasNext, today,
   onBack, onEdit, onDelete, onShare, onExport, onPrev, onNext, onFillTrack,
@@ -45,6 +62,63 @@ export default function QualityCaseDetail({
   const steps = qualityCaseSteps(c);
   const due = dueTrackPoints(c, today);
   const isMine = canEdit;
+
+  /* ==================== 供应商链接 ==================== */
+  // 生成链接、合并供应商提交的内容：只有本人可以，并且受「供应商链接」开关控制
+  const shareEnabled = isMine && isFeatureOn('qshare');
+  const { state, dispatch } = useStore();
+  const [shareOpen, setShareOpen] = useState(false);
+  const [mergeReport, setMergeReport] = useState<MergeReport | null>(null);
+  // 查询链接期间记录内容可能变化，所以每次都取最新的记录和笔记
+  const latest = useRef({ record, notes: state.notes });
+  latest.current = { record, notes: state.notes };
+
+  /** 保存合并结果的动作：与编辑记录、填写跟踪结果用同一种保存方式（更新这条记录对应的笔记） */
+  function buildSaveAction(id: string, ownerId: string, data: QualityCaseData) {
+    const note = latest.current.notes.find(n => n.id === id);
+    return { type: 'UPDATE_NOTE', payload: { id, updates: buildQualityCaseNoteUpdates(data, note?.tags, ownerId) } } as const;
+  }
+
+  // 打开记录时：查询本人的链接，把属于这条记录、供应商提交过内容的链接按合并规则填进记录
+  useEffect(() => {
+    if (!shareEnabled) return;
+    setMergeReport(null); // 换了一条记录：上一条记录的提示不再显示
+    const current = latest.current.record;
+    let cancelled = false;
+    (async () => {
+      const r = await listMyQualityShares(current.ownerId);
+      if (cancelled || !r.ok) return; // 暂时读不到链接：不合并，下次打开时再试
+      const submitted = r.shares.filter(s => s.noteId === current.id && hasSupplierContent(s.supplierData));
+      if (submitted.length === 0) return;
+      const outcome = mergeSupplierSubmissions(current.data, current.updatedAt, submitted);
+      if (cancelled) return;
+      if (outcome.applied.length > 0) dispatch(buildSaveAction(current.id, current.ownerId, outcome.data));
+      // 本人已经看过的供应商提交不再提示
+      const seen = loadSeenShares();
+      setMergeReport({ applied: outcome.applied, kept: outcome.kept.filter(k => seen[k.shareId] !== k.submittedAt), shares: submitted });
+    })();
+    return () => { cancelled = true; };
+    // 只在打开这条记录时查询一次；查询期间用到的记录和笔记通过 latest 取最新的
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [record.id, shareEnabled]);
+
+  /** 本人决定采用：不再比较时间，直接用这条链接上供应商提交的内容更新记录 */
+  function adoptSubmitted(share: QualityShareLink) {
+    const current = latest.current.record;
+    const outcome = mergeSupplierSubmissions(current.data, current.updatedAt, [share], { force: true });
+    markShareSeen(share.id, share.updatedAt);
+    setMergeReport(r => (r ? { ...r, kept: r.kept.filter(k => k.shareId !== share.id) } : r));
+    if (outcome.applied.length > 0) {
+      dispatch(buildSaveAction(current.id, current.ownerId, outcome.data));
+      notify('已采用供应商提交的内容');
+    }
+  }
+
+  /** 本人已经了解这些供应商提交的内容：以后打开这条记录不再提示（供应商再次提交后才会再提示） */
+  function dismissMergeReport() {
+    if (mergeReport) for (const k of mergeReport.kept) markShareSeen(k.shareId, k.submittedAt);
+    setMergeReport(null);
+  }
 
   const fieldRows: FieldRow[] = [
     { label: '不良区分', value: orDash(c.defect) },
@@ -97,6 +171,7 @@ export default function QualityCaseDetail({
         {isMine && <button type="button" className={QC_BUTTON_PRIMARY} onClick={onEdit}><Pencil size={14} />编辑</button>}
         <button type="button" className={QC_BUTTON_SECONDARY} onClick={onExport}><Download size={14} />导出本条</button>
         <button type="button" className={QC_BUTTON_SECONDARY} onClick={onShare}><Share2 size={14} />分享</button>
+        {shareEnabled && <button type="button" className={QC_BUTTON_SECONDARY} onClick={() => setShareOpen(true)} data-testid="qcase-share-link-open"><Link2 size={14} />生成供应商链接</button>}
         {isMine && <button type="button" className={QC_BUTTON_DANGER} onClick={onDelete}><Trash2 size={14} />删除</button>}
       </div>
 
@@ -109,6 +184,28 @@ export default function QualityCaseDetail({
             </div>
           ))}
         </div>
+
+        {mergeReport && (mergeReport.applied.length > 0 || mergeReport.kept.length > 0) && (
+          <div className={QC_NOTE_INFO} data-testid="qcase-share-merged">
+            {mergeReport.applied.length > 0 && (
+              <div data-testid="qcase-share-applied">已把供应商通过链接提交的内容填入这条记录：{mergeReport.applied.map(k => SUPPLIER_FIELD_LABELS[k]).join('、')}。</div>
+            )}
+            {mergeReport.kept.length > 0 && (
+              <div className="space-y-1.5">
+                <div>供应商还提交了下面 {mergeReport.kept.length} 项内容，没有自动填入，因为你在供应商提交之后修改过对应的栏目。需要的话可以采用。</div>
+                {mergeReport.kept.map(k => (
+                  <div key={`${k.shareId}-${k.key}`} className="flex items-start gap-2" data-testid="qcase-share-kept">
+                    <div className="flex-1 min-w-0 whitespace-pre-wrap break-words">
+                      <span className="font-medium">{SUPPLIER_FIELD_LABELS[k.key]}：</span>{k.value}
+                    </div>
+                    <button type="button" className={QC_BUTTON_SECONDARY} onClick={() => { const s = mergeReport.shares.find(x => x.id === k.shareId); if (s) adoptSubmitted(s); }}>采用</button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div><button type="button" className={QC_BUTTON_SECONDARY} onClick={dismissMergeReport}>知道了</button></div>
+          </div>
+        )}
 
         {due.length > 0 && (
           <div className={QC_NOTE_INFO}>有 {due.length} 个跟踪点已经到了日期，还没有填写结果。{isMine ? '可以在下面的「有效性跟踪」里直接填写。' : ''}</div>
@@ -173,6 +270,15 @@ export default function QualityCaseDetail({
           <button type="button" className={QC_BUTTON_SECONDARY} disabled={!hasNext} onClick={onNext}>下一条<ChevronRight size={16} /></button>
         </div>
       </div>
+
+      {shareOpen && (
+        <QualityCaseShareLink
+          record={record}
+          teamId={state.notes.find(n => n.id === record.id)?.teamId ?? state.currentTeamId ?? ''}
+          onAdopt={adoptSubmitted}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
 
       {preview && (
         <div className="fixed inset-0 z-[70] bg-black/85 flex items-center justify-center p-3" role="dialog" aria-modal="true" aria-label="查看照片" onClick={() => setPreview(null)}>
