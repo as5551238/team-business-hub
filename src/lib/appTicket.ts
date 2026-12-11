@@ -9,7 +9,9 @@
  * - 凭证保存在浏览器的本地存储里，换一台设备需要重新登录。
  * - 云端调用失败（网络故障、没有连接云端、等待超时、返回的内容对不上）时返回「不可用」，不会抛出异常，
  *   由调用方决定怎样处理。
- *
+ * - 凭证里带着团队的通知通道密钥（syncKey）：同一个团队的成员拿到的是同一个密钥，设备之间用它组成互相通知「数据有更新」的通道
+ *   （见 src/lib/syncPings.ts）。较早保存的凭证里没有这一项，可以用 refreshSyncKey 补取。
+ * 
  * 保护范围（界面和文档中都必须如实说明）：凭证只说明「持有它的这台设备登录时通过了身份确认」，
  * 不核实此刻操作的人是谁。登录状态如果没有有效凭证，打开应用时按已退出登录处理。
  */
@@ -32,6 +34,8 @@ export interface AppTicket {
   memberId: string;
   /** 这张凭证属于哪个团队；成员还没有团队时是空字符串 */
   teamId: string;
+  /** 团队的通知通道密钥：同一个团队的成员相同。较早保存的凭证里没有这一项 */
+  syncKey?: string;
 }
 
 /* ================= 本机保存 ================= */
@@ -59,7 +63,9 @@ function parseTicket(raw: string, now: number): AppTicket | null {
   if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt) || expiresAt <= now) return null;
   if (typeof memberId !== 'string' || !memberId) return null;
   if (typeof teamId !== 'string') return null;
-  return { ticket, expiresAt, memberId, teamId };
+  // 团队的通知通道密钥：只有是一项文字时才采用；较早保存的凭证里没有，内容不对时也按没有处理，凭证本身仍然有效
+  const syncKey = typeof data.syncKey === 'string' && data.syncKey ? data.syncKey : undefined;
+  return { ticket, expiresAt, memberId, teamId, ...(syncKey ? { syncKey } : {}) };
 }
 
 /**
@@ -77,7 +83,8 @@ export function loadTicket(now: number = Date.now()): AppTicket | null {
 
 /** 把凭证保存在本机。存储不可用（存储已满、隐私模式）时保存不上，这次登录仍然有效，刷新页面后需要重新登录 */
 export function saveTicket(ticket: AppTicket): void {
-  const value = { ticket: ticket.ticket, expiresAt: ticket.expiresAt, memberId: ticket.memberId, teamId: ticket.teamId };
+  const syncKey = typeof ticket.syncKey === 'string' && ticket.syncKey ? ticket.syncKey : undefined;
+  const value = { ticket: ticket.ticket, expiresAt: ticket.expiresAt, memberId: ticket.memberId, teamId: ticket.teamId, ...(syncKey ? { syncKey } : {}) };
   try { localStorage.setItem(TICKET_STORAGE_KEY, JSON.stringify(value)); } catch { /* 存储不可用 */ }
 }
 
@@ -153,7 +160,9 @@ export async function issueTicket(memberId: string, teamId: string, password = '
     const expiresAt = toEpochMs(data.expiresAt);
     // 返回的内容不完整时不能当作取得了凭证
     if (typeof data.ticket !== 'string' || !isHeaderSafe(data.ticket) || expiresAt === null) return { ok: false, failure: 'unavailable' };
-    return { ok: true, ticket: { ticket: data.ticket, expiresAt, memberId, teamId } };
+    // 团队的通知通道密钥：云端返回了才带上
+    const syncKey = typeof data.syncKey === 'string' && data.syncKey ? data.syncKey : undefined;
+    return { ok: true, ticket: { ticket: data.ticket, expiresAt, memberId, teamId, ...(syncKey ? { syncKey } : {}) } };
   }
   if (data.ok === false) {
     const error = data.error;
@@ -189,4 +198,23 @@ export function discardTicket(): void {
   const current = loadTicket();
   clearTicket();
   if (current) void revokeTicket(current.ticket);
+}
+
+/* ================= 补取团队的通知通道密钥 ================= */
+
+/** 补取的结果。password_required 表示云端要求密码，需要重新登录；unavailable 表示调用失败，或者返回的内容里没有团队密钥 */
+export type SyncKeyRefreshResult = { ok: true; ticket: AppTicket } | { ok: false; failure: 'password_required' | 'unavailable' };
+
+/**\n * 本机的凭证里没有团队的通知通道密钥时调用：用这张凭证对应的成员和团队，重新向云端索取一张带密钥的凭证（调用 app_issue_ticket，不传密码），\n * 并保存到本机，替换原来那张。原来的凭证没有被作废，仍然有效：已经创建的云端客户端继续带着它，\n * 下一次创建客户端时（例如刷新页面、重新登录）才带上新的凭证；需要立即换用时由调用方调用 refreshSupabaseHeaders()（src/supabase/client.ts）。\n * - 云端要求密码（password_required）时这位成员需要重新登录：本机原来保存的凭证保持不变。\n * - 调用失败、或者返回的内容里没有团队密钥时，本机原来保存的凭证同样保持不变，并且不会抛出异常。\n * - 本机没有有效的凭证时无从补取，按不可用处理，不请求云端。\n * - 调用期间本机的凭证变了（例如退出登录、换了成员登录）时，索取到的凭证不属于现在的登录状态，不保存。\n */
+export async function refreshSyncKey(timeoutMs: number = TICKET_CALL_TIMEOUT_MS): Promise<SyncKeyRefreshResult> {
+  const current = loadTicket();
+  if (!current) return { ok: false, failure: 'unavailable' };
+  if (current.syncKey) return { ok: true, ticket: current };
+  const result = await issueTicket(current.memberId, current.teamId, '', timeoutMs);
+  if (!result.ok) return { ok: false, failure: result.failure === 'password_required' ? 'password_required' : 'unavailable' };
+  const fresh = result.ticket;
+  if (!fresh.syncKey) return { ok: false, failure: 'unavailable' };
+  if (loadTicket()?.ticket !== current.ticket) return { ok: false, failure: 'unavailable' };
+  saveTicket(fresh);
+  return { ok: true, ticket: fresh };
 }

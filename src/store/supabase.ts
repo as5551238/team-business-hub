@@ -3,6 +3,7 @@ import { getSupabaseClient } from '@/supabase/client';
 import { STORAGE_KEY, CURRENT_USER_KEY, ensureAppStateDefaults, toCamel, toSnake } from './types';
 import type { Notification, Activity, ItemLink, Category, Template, ScheduleEvent, Note, Comment, ReviewEntry, Bookmark, SavedView, Knowledge } from '@/types';
 import { initFactoryRulesIfNeeded } from './shared';
+import { announceChange } from '@/lib/syncPings';
 
 // ==== SYNC-01: 通知云端写入规范化层 ====
 // 线上数据库 notifications 表 check 约束(实测 2026-10-22):
@@ -409,17 +410,22 @@ export async function supabaseUpsert(table: string, data: Record<string, any> | 
   if (!sb) return;
   const arr = Array.isArray(data) ? data : [data];
   const snakeData = arr.map(d => filterColumns(table, toSnake(normalizeForDb(table, d))));
+  let written = false;
   await withRetry(async () => {
     for (let i = 0; i < snakeData.length; i += 100) {
       const res = await sb.from(table).upsert(snakeData.slice(i, i + 100), { onConflict: 'id' });
       if (res.error) throw res.error;
     }
+    written = true;
   }, 2, `upsert:${table}`, { table, operation: 'upsert', data });
+  // 云端确认写入之后，通知同事的设备哪几条数据变了（批量写入时每一条都通知）
+  if (written) for (const row of arr) announceChange(table, 'UPSERT', row?.id);
 }
 
 export async function supabaseUpdate(table: string, id: string, data: Record<string, any>, oldUpdatedAt?: string) {
   const sb = getSupabaseClient();
   if (!sb) return;
+  let written = false;
   await withRetry(async () => {
     let q = sb.from(table).update(filterColumns(table, toSnake(normalizeForDb(table, data))), { count: 'exact' }).eq('id', id);
     // Optimistic locking (DAT-01): only apply if record hasn't changed since last read
@@ -430,17 +436,24 @@ export async function supabaseUpdate(table: string, id: string, data: Record<str
     if (oldUpdatedAt && res.count === 0) {
       console.warn(`[supabaseUpdate] optimistic lock conflict: ${table}/${id}`);
       _onWriteError?.('数据已被其他人修改，请刷新页面后重试。');
+      return;
     }
+    written = true;
   }, 2, `update:${table}/${id}`, { table, operation: 'update', id, data, oldUpdatedAt });
+  // 云端确认写入之后才通知；因为数据已被其他人修改而没有写入时（上面没有返回影响行数）不通知
+  if (written) announceChange(table, 'UPDATE', id);
 }
 
 export async function supabaseInsert(table: string, data: Record<string, any>) {
   const sb = getSupabaseClient();
   if (!sb) return;
+  let written = false;
   await withRetry(async () => {
     const res = await sb.from(table).upsert(filterColumns(table, toSnake(normalizeForDb(table, data))), { onConflict: 'id' });
     if (res.error) throw res.error;
+    written = true;
   }, 2, `insert:${table}`, { table, operation: 'insert', data });
+  if (written) announceChange(table, 'INSERT', data?.id);
 }
 
 /** SYNC-03: fire-and-forget write for system error notifications. Failures are logged only —
@@ -449,21 +462,27 @@ export async function supabaseInsert(table: string, data: Record<string, any>) {
 export async function supabaseInsertSilent(table: string, data: Record<string, any>) {
   const sb = getSupabaseClient();
   if (!sb) return;
+  let written = false;
   try {
     const res = await sb.from(table).upsert(filterColumns(table, toSnake(normalizeForDb(table, data))), { onConflict: 'id' });
     if (res.error) throw res.error;
+    written = true;
   } catch (e) {
     console.warn(`[Supabase] silent ${table} write failed (not retried, no user notification):`, e);
   }
+  if (written) announceChange(table, 'INSERT', data?.id);
 }
 
 export async function supabaseDelete(table: string, id: string) {
   const sb = getSupabaseClient();
   if (!sb) return;
+  let written = false;
   await withRetry(async () => {
     const res = await sb.from(table).delete().eq('id', id);
     if (res.error) throw res.error;
+    written = true;
   }, 2, `delete:${table}/${id}`, { table, operation: 'delete', id });
+  if (written) announceChange(table, 'DELETE', id);
 }
 
 /** Audit log: fire-and-forget write to activities table (SEC-06).

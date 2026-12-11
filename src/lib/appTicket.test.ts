@@ -5,7 +5,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   TICKET_HEADER, TICKET_STORAGE_KEY, TICKET_CALL_TIMEOUT_MS, TICKET_UNAVAILABLE_TEXT,
-  loadTicket, saveTicket, clearTicket, issueTicket, revokeTicket, obtainTicket, discardTicket, type AppTicket,
+  loadTicket, saveTicket, clearTicket, issueTicket, revokeTicket, obtainTicket, discardTicket, refreshSyncKey, type AppTicket,
 } from './appTicket';
 import { getSupabaseClient, initSupabase, isSupabaseConfigured, resetSupabase, refreshSupabaseHeaders } from '@/supabase/client';
 
@@ -121,6 +121,30 @@ describe('凭证的保存与读取', () => {
   });
 });
 
+describe('凭证里的团队通知通道密钥', () => {
+  it('凭证带有团队密钥时，保存之后可以读到同样的内容，本机存储里也带着它', () => {
+    const ticket = savedTicket({ syncKey: 'team-key-1' });
+    saveTicket(ticket);
+    expect(loadTicket()).toEqual(ticket);
+    expect(JSON.parse(stored() ?? 'null')).toEqual({ ticket: 'abc123', expiresAt: ticket.expiresAt, memberId: 'e1', teamId: 't1', syncKey: 'team-key-1' });
+  });
+
+  it('保存的内容里团队密钥不是文字时按没有处理', () => {
+    const ticket = savedTicket();
+    saveTicket({ ...ticket, syncKey: 123 as unknown as string });
+    expect(loadTicket()).toEqual(ticket);
+  });
+
+  it('本机存储里的团队密钥不是文字时忽略它，凭证本身仍然有效', () => {
+    for (const syncKey of [null, 5, '', {}, ['a']]) {
+      const ticket = savedTicket();
+      localStorage.setItem(TICKET_STORAGE_KEY, JSON.stringify({ ...ticket, syncKey }));
+      expect(loadTicket()).toEqual(ticket);
+      expect(stored()).not.toBeNull(); // 凭证没有被清掉
+    }
+  });
+});
+
 describe('向云端取得凭证', () => {
   it('参数名与云端函数一致；没有密码时不传密码', async () => {
     reply(ISSUED);
@@ -148,6 +172,24 @@ describe('向云端取得凭证', () => {
     expect((await issueTicket('e1', 't1', '', 1000))).toMatchObject({ ok: true, ticket: { expiresAt: 1799586000000 } });
     reply({ ok: true, ticket: 'tok-2', expiresAt: 1799586000123 }); // 毫秒数
     expect((await issueTicket('e1', 't1'))).toMatchObject({ ok: true, ticket: { expiresAt: 1799586000123 } });
+  });
+
+  it('云端返回团队的通知通道密钥时，凭证带上它', async () => {
+    reply({ ok: true, ticket: 'tok-1', expiresAt: EXPIRES, syncKey: 'team-key-1' });
+    expect(await issueTicket('e1', 't1')).toEqual({
+      ok: true,
+      ticket: { ticket: 'tok-1', expiresAt: Date.parse('2027-01-10T13:00:00.123Z'), memberId: 'e1', teamId: 't1', syncKey: 'team-key-1' },
+    });
+  });
+
+  it('云端返回的团队密钥不是文字、或者没有内容时，凭证里没有这一项', async () => {
+    for (const syncKey of [undefined, null, 123, '']) {
+      reply({ ok: true, ticket: 'tok-1', expiresAt: EXPIRES, syncKey });
+      expect(await issueTicket('e1', 't1')).toEqual({
+        ok: true,
+        ticket: { ticket: 'tok-1', expiresAt: Date.parse('2027-01-10T13:00:00.123Z'), memberId: 'e1', teamId: 't1' },
+      });
+    }
   });
 
   it('云端的各种拒绝：需要密码、密码不正确、找不到成员、不是这个团队的成员', async () => {
@@ -335,5 +377,101 @@ describe('创建云端客户端时带上请求头', () => {
     expect(refreshSupabaseHeaders()).toBeNull();
     expect(mocks.createClient).toHaveBeenCalledTimes(1); // 只有准备测试时的那一次
     expect(isSupabaseConfigured()).toBe(false);
+  });
+});
+
+describe('补取团队的通知通道密钥', () => {
+  /** 云端签发的一张带团队密钥的新凭证 */
+  const ISSUED_WITH_KEY = { ok: true, ticket: 'tok-2', expiresAt: EXPIRES, syncKey: 'team-key-1' };
+  const newTicket = (): AppTicket => ({ ticket: 'tok-2', expiresAt: Date.parse('2027-01-10T13:00:00.123Z'), memberId: 'e1', teamId: 't1', syncKey: 'team-key-1' });
+  /** 本机保存着一张较早的凭证（那时云端还没有返回团队密钥） */
+  function savedEarlier(): AppTicket {
+    const ticket = savedTicket();
+    saveTicket(ticket);
+    return ticket;
+  }
+
+  it('凭证里已经有团队密钥时：不请求云端，直接返回这张凭证', async () => {
+    const ticket = savedTicket({ syncKey: 'team-key-1' });
+    saveTicket(ticket);
+    expect(await refreshSyncKey()).toEqual({ ok: true, ticket });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it('补取成功：用凭证对应的成员和团队向云端索取一张带团队密钥的新凭证，不传密码，并保存到本机替换原来的', async () => {
+    savedEarlier();
+    reply(ISSUED_WITH_KEY);
+    expect(await refreshSyncKey()).toEqual({ ok: true, ticket: newTicket() });
+    expect(mocks.rpc).toHaveBeenCalledTimes(1);
+    expect(mocks.rpc).toHaveBeenCalledWith('app_issue_ticket', { p_member_id: 'e1', p_team_id: 't1' });
+    expect(loadTicket()).toEqual(newTicket());
+    expect(JSON.parse(stored() ?? 'null')).toEqual({ ...newTicket() });
+  });
+
+  it('云端要求密码：返回需要重新登录，本机原来保存的凭证保持不变', async () => {
+    const before = savedEarlier();
+    reply({ ok: false, error: 'password_required' });
+    expect(await refreshSyncKey()).toEqual({ ok: false, failure: 'password_required' });
+    expect(loadTicket()).toEqual(before);
+  });
+
+  it('调用失败：按不可用处理，本机原来保存的凭证保持不变，不抛出异常', async () => {
+    const before = savedEarlier();
+    const failures: Array<() => void> = [
+      () => fail(), // 云端返回错误
+      () => mocks.rpc.mockRejectedValue(new Error('网络断开')),
+      () => mocks.rpc.mockReturnValue(new Promise(() => {})), // 一直没有响应
+      () => reply({ ok: false, error: 'no_member' }),
+      () => reply({ ok: false, error: 'not_team_member' }),
+      () => reply({ ok: false }),
+      () => reply({ ok: true }), // 没有凭证
+    ];
+    for (const arrange of failures) {
+      arrange();
+      expect(await refreshSyncKey(20)).toEqual({ ok: false, failure: 'unavailable' });
+      expect(loadTicket()).toEqual(before);
+    }
+    resetSupabase(); // 没有连接云端
+    expect(await refreshSyncKey()).toEqual({ ok: false, failure: 'unavailable' });
+    expect(loadTicket()).toEqual(before);
+  });
+
+  it('云端返回的内容里没有团队密钥：按不可用处理，不用这张新凭证替换原来的', async () => {
+    const before = savedEarlier();
+    reply({ ok: true, ticket: 'tok-2', expiresAt: EXPIRES });
+    expect(await refreshSyncKey()).toEqual({ ok: false, failure: 'unavailable' });
+    expect(loadTicket()).toEqual(before);
+  });
+
+  it('本机没有有效的凭证：按不可用处理，不请求云端', async () => {
+    reply(ISSUED_WITH_KEY);
+    expect(await refreshSyncKey()).toEqual({ ok: false, failure: 'unavailable' });
+    expect(mocks.rpc).not.toHaveBeenCalled();
+  });
+
+  it('调用期间退出了登录（本机的凭证被清除）：不保存索取到的凭证', async () => {
+    savedEarlier();
+    let answer: (data: unknown) => void = () => {};
+    mocks.rpc.mockImplementation(() => new Promise(resolve => { answer = (data: unknown) => resolve({ data, error: null }); }));
+    const pending = refreshSyncKey();
+    await vi.waitFor(() => expect(mocks.rpc).toHaveBeenCalledTimes(1)); // 等它真正向云端发起请求
+    clearTicket(); // 退出登录
+    answer(ISSUED_WITH_KEY);
+    expect(await pending).toEqual({ ok: false, failure: 'unavailable' });
+    expect(loadTicket()).toBeNull();
+    expect(stored()).toBeNull();
+  });
+
+  it('调用期间换了成员登录：索取到的凭证不属于现在的登录状态，不保存', async () => {
+    savedEarlier();
+    let answer: (data: unknown) => void = () => {};
+    mocks.rpc.mockImplementation(() => new Promise(resolve => { answer = (data: unknown) => resolve({ data, error: null }); }));
+    const pending = refreshSyncKey();
+    await vi.waitFor(() => expect(mocks.rpc).toHaveBeenCalledTimes(1)); // 等它真正向云端发起请求
+    const other = savedTicket({ ticket: 'ticket-of-other', memberId: 'e2', teamId: 't2' });
+    saveTicket(other);
+    answer(ISSUED_WITH_KEY);
+    expect(await pending).toEqual({ ok: false, failure: 'unavailable' });
+    expect(loadTicket()).toEqual(other);
   });
 });

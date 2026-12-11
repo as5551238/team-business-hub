@@ -21,6 +21,8 @@ import { isSupplierShareAddress } from '@/lib/qualityShare';
 import { defaultCloudConfig } from '@/lib/cloudConfig';
 import { CURRENT_USER_KEY } from './types';
 import { generateAllData } from '@/data/dataGenerator';
+import { startSyncPings, keepRecentTimes, isPingBurst, pingKey, PING_FETCH_COALESCE_MS, PING_BURST_COOLDOWN_MS, type SyncPing, type SyncPingEventType } from '@/lib/syncPings';
+import { loadTicket, refreshSyncKey } from '@/lib/appTicket';
 
 // --- Split Context Pattern ---
 // StateContext: only changes when state changes (consumed by components needing data)
@@ -451,6 +453,149 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       }
     };
 
+    // --- 数据变更通知：不依赖「数据变更订阅」的通知方式（见 src/lib/syncPings.ts） ---
+    // 2026-12-16 上午 9 点起，云端的权限策略只认可靠的身份凭证，上面的「数据变更订阅」收不到同事的变化。
+    // 同事的设备保存数据之后，在团队的通知通道里广播「哪张表的哪一条数据变了」；这里收到通知后按编号读取最新的一条，合并进本地状态。
+    // 通道名称由团队密钥组成，密钥保存在本机的通行凭证里；这台设备退出登录后停止监听，重新登录后自动恢复。
+    let pingsLive = true;
+    let stopPings: (() => void) | null = null;
+    let listeningKey: string | null = null;
+    /** 最近 2 秒内收到的通知的时间 */
+    let recentPings: number[] = [];
+    /** 等待从云端读取的变更：同一张表同一条数据只留一条 */
+    const pendingReads = new Map<string, { table: string; id: string; firstAt: number }>();
+    let readTimer: ReturnType<typeof setTimeout> | null = null;
+    /** 改为一次整体刷新之后，到这个时间之前收到的通知不再逐条处理 */
+    let burstUntil = 0;
+    let burstTimer: ReturnType<typeof setTimeout> | null = null;
+    /** 上面这段时间里又来了通知：时间到了再整体刷新一次 */
+    let refreshAfterBurst = false;
+
+    /** 只停止监听，丢弃还在等待的变更；之后可以重新启动 */
+    const haltSyncPings = () => {
+      if (readTimer !== null) { clearTimeout(readTimer); readTimer = null; }
+      pendingReads.clear();
+      const stop = stopPings;
+      stopPings = null;
+      listeningKey = null;
+      try { stop?.(); } catch {}
+    };
+    /** 断开连接或者离开这台设备的实时同步时调用 */
+    const stopSyncPings = () => {
+      pingsLive = false;
+      if (burstTimer !== null) { clearTimeout(burstTimer); burstTimer = null; }
+      haltSyncPings();
+    };
+
+    /** 这台设备 2 秒内刚写过这张表的数据：与上面「数据变更订阅」的去重规则相同，不再处理 */
+    const isOwnRecentWrite = (table: string, eventType: SyncPingEventType): boolean => {
+      const now = Date.now();
+      // UPSERT 可能来自新增也可能来自更新，两种都看
+      return (eventType === 'UPSERT' ? ['INSERT', 'UPDATE'] : [eventType]).some(type => {
+        const at = lastWriteAt[`${table}:${type}`];
+        return typeof at === 'number' && now - at < 2000;
+      });
+    };
+
+    /** 按编号读取这一条最新的数据：读到就按「数据变更订阅」的方式合并进本地状态；云端已经没有这一条（读不到）就按删除处理 */
+    const readChangedRow = async (table: string, id: string) => {
+      if (!pingsLive) return;
+      let data: unknown;
+      let error: unknown;
+      try { ({ data, error } = await sb.from(table).select('*').eq('id', id)); } catch { return; }
+      if (!pingsLive) return;
+      // 读取失败时保留本地数据，等下一次兜底刷新；只有云端确实没有这一条时才按删除处理
+      if (error) return;
+      const rows = Array.isArray(data) ? data : [];
+      const row = rows[0];
+      if (!row || typeof row !== 'object') {
+        dedupedDispatch({ type: 'REALTIME_DELETE', payload: { table, id } });
+        return;
+      }
+      dedupedDispatch({ type: 'REALTIME_UPSERT', payload: { table, item: toCamel(row) } });
+    };
+
+    /** 有变更在等待时，安排在最早的一条到了读取时间的时候读取 */
+    const scheduleRead = () => {
+      if (readTimer !== null || pendingReads.size === 0) return;
+      const earliest = Math.min(...Array.from(pendingReads.values(), item => item.firstAt));
+      readTimer = setTimeout(() => { readTimer = null; void readDue(); }, Math.max(0, earliest + PING_FETCH_COALESCE_MS - Date.now()));
+    };
+    /** 把到了读取时间的变更取出来，逐条从云端读取 */
+    const readDue = async () => {
+      const now = Date.now();
+      const due: Array<{ table: string; id: string }> = [];
+      for (const [key, item] of pendingReads) {
+        if (item.firstAt + PING_FETCH_COALESCE_MS <= now) { pendingReads.delete(key); due.push(item); }
+      }
+      scheduleRead();
+      await Promise.all(due.map(item => readChangedRow(item.table, item.id)));
+    };
+
+    /** 通知特别多：不再逐条读取，改为调用一次兜底刷新。这段时间里再来的通知，等这段时间过去后再整体刷新一次 */
+    const refreshAllInstead = () => {
+      burstUntil = Date.now() + PING_BURST_COOLDOWN_MS;
+      // 正在进行的一次整体刷新可能没有包含这些变化
+      refreshAfterBurst = polling;
+      if (readTimer !== null) { clearTimeout(readTimer); readTimer = null; }
+      pendingReads.clear();
+      void fallbackPoll();
+      if (burstTimer === null) burstTimer = setTimeout(() => {
+        burstTimer = null;
+        burstUntil = 0;
+        recentPings = [];
+        if (pingsLive && refreshAfterBurst) { refreshAfterBurst = false; void fallbackPoll(); }
+      }, PING_BURST_COOLDOWN_MS);
+    };
+
+    const handleSyncPing = (ping: SyncPing) => {
+      if (!pingsLive) return;
+      if (isOwnRecentWrite(ping.table, ping.eventType)) return;
+      const now = Date.now();
+      if (now < burstUntil) { refreshAfterBurst = true; return; }
+      recentPings = [...keepRecentTimes(recentPings, now), now];
+      if (isPingBurst(recentPings)) { refreshAllInstead(); return; }
+      const key = pingKey(ping.table, ping.id);
+      if (ping.eventType === 'DELETE') {
+        // 这一条正在等着读取：不用再读了
+        pendingReads.delete(key);
+        dedupedDispatch({ type: 'REALTIME_DELETE', payload: { table: ping.table, id: ping.id } });
+        return;
+      }
+      // INSERT、UPDATE、UPSERT：同一条数据 500 毫秒内只读取一次
+      if (!pendingReads.has(key)) pendingReads.set(key, { table: ping.table, id: ping.id, firstAt: now });
+      scheduleRead();
+    };
+
+    /** 加入团队的通知通道；已经在用同一个团队密钥监听时不重复加入 */
+    const beginSyncPings = (syncKey: string) => {
+      if (!pingsLive || !syncKey) return;
+      if (stopPings && listeningKey === syncKey) return;
+      haltSyncPings();
+      try {
+        // 重新登录之后云端客户端会被重新创建，所以取当前的客户端
+        stopPings = startSyncPings(getSupabaseClient() || sb, syncKey, handleSyncPing);
+        listeningKey = syncKey;
+      } catch { stopPings = null; listeningKey = null; }
+    };
+    /** 按本机的通行凭证决定监听哪个团队的通知通道：退出登录（凭证被清除）后停止，重新登录后恢复 */
+    const followTicket = () => {
+      const syncKey = loadTicket()?.syncKey;
+      if (syncKey) beginSyncPings(syncKey);
+      else haltSyncPings();
+    };
+    const ticket = loadTicket();
+    followTicket();
+    if (ticket && ticket.teamId && !ticket.syncKey) {
+      // 这张凭证保存得比较早，里面还没有团队密钥：向云端补取一张带密钥的凭证，补取到之后再启动监听
+      // （还没有团队的凭证不补取：通知通道是按团队划分的）
+      // 云端要求密码时需要重新登录，登录时取得的凭证会带团队密钥，上面的定时检查会自动开始监听
+      void refreshSyncKey()
+        .then((result) => { if (result.ok) beginSyncPings(result.ticket.syncKey ?? ''); })
+        .catch(() => { /* 补取不到就先不监听：重新登录时取得的凭证会带团队密钥 */ });
+    }
+    const ticketWatch = window.setInterval(followTicket, 3000);
+
     // BroadcastChannel for cross-tab instant sync
     let bc: BroadcastChannel | null = null;
     try { bc = new BroadcastChannel('tbh-sync'); } catch {}
@@ -497,7 +642,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
     // Store all cleanup references
     if (bc) (bc as any)._onMessage = onBcMessage;
-    realtimeChannels.current = [realtimeChannel, { clear: () => window.clearInterval(fallbackTimer) } as any, onVisibilityChange, onOffline, onOnline, ...(bc ? [bc] : [])];
+    realtimeChannels.current = [realtimeChannel, { clear: () => window.clearInterval(fallbackTimer) } as any, onVisibilityChange, onOffline, onOnline, ...(bc ? [bc] : []), { unsubscribe: stopSyncPings }, { clear: () => window.clearInterval(ticketWatch) } as any];
   }
 
   function cleanupRealtime() {

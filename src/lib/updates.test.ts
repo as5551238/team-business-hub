@@ -99,6 +99,11 @@ describe('更新说明：数据结构', () => {
     expect(text).toContain('「业务现况」「风险智能」「团队」只对管理员开放，与现有布局一致');
   });
 
+  it('第二轮优化：写明了同事保存的数据会更快同步到本机', () => {
+    const u = UPDATES.find(x => x.id === '2026-12-11-1') as UpdateEntry;
+    expect(u.changes).toContain('同事保存的数据会更快同步到你这里。');
+  });
+
   it('过去两次更新的说明保持原样，不随本次更新的文字调整而改变', () => {
     const second = UPDATES.find(x => x.id === '2026-12-09-1') as UpdateEntry;
     const earlier = UPDATES.find(x => x.id === '2026-12-04-1') as UpdateEntry;
