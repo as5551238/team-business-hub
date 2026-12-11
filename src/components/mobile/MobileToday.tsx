@@ -28,7 +28,7 @@ const SeTodayMobileAfter = lazy(() => import('@/components/se2027/SeTodayTop').t
 
 interface Props {
   onOpenDetail: (id: string, type: 'goal' | 'project' | 'task') => void;
-  /** 切换到其他页面；快捷入口用。没有传入时快捷入口不显示 */
+  /** 切换到其他页面；快捷入口用。没有传入时入口仍然显示，但点击不会跳转 */
   onNavigate?: (page: string) => void;
 }
 

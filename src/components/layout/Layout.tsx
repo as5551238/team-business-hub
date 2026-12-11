@@ -1002,7 +1002,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
           {/* 移动端搜索/AI 入口 — 与桌面端同名功能对齐（CommandPalette） */}
           <button
             data-se27-el="ai"
-          className="flex md:hidden items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium border border-purple-200 text-purple-700 hover:bg-purple-50 dark:border-purple-500/30 dark:text-purple-300 transition-colors"
+            className="flex md:hidden items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium border border-purple-200 text-purple-700 hover:bg-purple-50 dark:border-purple-500/30 dark:text-purple-300 transition-colors"
             aria-label="搜索与AI助手"
             onClick={() => setCommandPaletteOpen(true)}
           >

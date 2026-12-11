@@ -257,7 +257,9 @@ describe('主题菜单：用键盘操作', () => {
     localStorage.setItem(STORAGE_KEY, 'se2027');
     render(<ThemeMenu />);
     fireEvent.click(trigger());
-    const switches = menu().querySelectorAll('[role="switch"]');
+    // 图层开关在菜单下方的另一块里，不混在菜单的选项中
+    expect(menu().querySelector('[role="switch"]')).toBeNull();
+    const switches = screen.getByTestId('theme-menu-layers').querySelectorAll('[role="switch"]');
     expect(switches.length).toBe(5);
     expect(screen.getByTestId('se27-layer-band').getAttribute('aria-checked')).toBe('true');
     fireEvent.click(screen.getByTestId('se27-layer-band'));

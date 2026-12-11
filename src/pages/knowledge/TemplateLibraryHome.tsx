@@ -114,7 +114,7 @@ function ModelCard({ model, matchedIn, onOpen }: { model: AnalysisModel; matched
       data-testid={`item-${model.id}`}
       data-kind="model"
     >
-      {se27Charts && <span className="se27-tpl-cover" data-se27-el="tpl-cover" data-tone={(model.name.length + model.en.length) % 3} aria-hidden="true" />}
+      {se27Charts && <span data-se27-el="tpl-cover" data-tone={(model.name.length + model.en.length) % 3} aria-hidden="true" />}
       <span className="text-sm font-medium break-words">{model.name}</span>
       <span className="text-xs text-muted-foreground break-words">{model.en}</span>
       <span className="line-clamp-3 text-xs text-muted-foreground break-words">{model.intro}</span>
@@ -139,7 +139,7 @@ function WorkCard({ item, matchedIn, onOpen }: { item: WorkItem; matchedIn: stri
       data-testid={`item-${item.id}`}
       data-kind="work"
     >
-      {se27Charts && <span className="se27-tpl-cover" data-se27-el="tpl-cover" data-tone={item.name.length % 3} aria-hidden="true" />}
+      {se27Charts && <span data-se27-el="tpl-cover" data-tone={item.name.length % 3} aria-hidden="true" />}
       <span className="text-sm font-medium break-words">{item.name}</span>
       <span className="line-clamp-3 text-xs text-muted-foreground break-words">{item.intro}</span>
       <span className="flex flex-wrap gap-1">

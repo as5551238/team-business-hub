@@ -198,10 +198,10 @@ export default function DemoTodayMy({ onPageChange }: { onPageChange?: (page: st
         <h2>我的今日</h2>
         <span className="hint">只放今天最重要的不超过 3 件事，并写明为了什么</span>
       </div>
-      {/* 施耐德2027：横幅、成长面板、快捷入口，放在原有内容之前。管理员正在查看某位成员时不显示成长面板 */}
+      {/* 施耐德2027：横幅、成长面板、快捷入口，放在原有内容之前 */}
       {(se27.band || se27.growth || se27.hub) && (
         <Suspense fallback={null}>
-          <SeTodayTop onNavigate={page => demoNav(page as DemoPage)} viewingOther={viewingOther} />
+          <SeTodayTop onNavigate={page => demoNav(page as DemoPage)} />
         </Suspense>
       )}
       {focus.length > FOCUS_LIMIT && (

@@ -17,6 +17,7 @@ import path from 'node:path';
 import { THEMES, themeDisplayName, useTheme } from './useTheme';
 import { ThemeMenu } from '@/components/ThemeMenu';
 import { setThemeLayer } from '@/lib/themeLayers';
+import { startThemeRootSync } from './useTheme';
 
 const STORAGE_KEY = 'tbh-theme';
 const root = () => document.documentElement;
@@ -413,7 +414,30 @@ describe('施耐德2027', () => {
     expect(root().getAttribute('data-se27')).toBe('nav band growth hub charts');
   });
 
-  it('没有选施耐德2027 时，根元素上没有 data-se27，界面与原来一样', () => {
+  it('应用启动时的同步：不依赖界面上显示了哪个组件，启动后根元素就带上主题和图层标记，之后跟着变化；取消后不再跟着变化', () => {
+    localStorage.setItem(STORAGE_KEY, 'se2027');
+    const stop = startThemeRootSync();
+    expect(root().getAttribute('data-theme')).toBe('se2027');
+    expect(root().getAttribute('data-se27')).toBe('nav band growth hub charts');
+    act(() => { setThemeLayer('band', false); });
+    expect(root().getAttribute('data-se27')).toBe('nav growth hub charts');
+    act(() => { setThemeLayer('band', true); });
+    stop();
+    act(() => { setThemeLayer('nav', false); });
+    expect(root().getAttribute('data-se27')).toBe('nav band growth hub charts');
+    act(() => { setThemeLayer('nav', true); });
+  });
+
+  it('应用启动时的同步：系统偏好是深色、主题是跟随时，启动后带 dark 类名', () => {
+    systemPrefersDark = true;
+    localStorage.setItem(STORAGE_KEY, 'system');
+    const stop = startThemeRootSync();
+    expect(root().classList.contains('dark')).toBe(true);
+    expect(root().getAttribute('data-theme')).toBeNull();
+    stop();
+  });
+
+  it('没有选施耐德2027 时，根元素上没有 data-se27', () => {
     const { result } = renderHook(() => useTheme());
     act(() => { setThemeLayer('band', false); });
     act(() => result.current.setTheme('schneider'));

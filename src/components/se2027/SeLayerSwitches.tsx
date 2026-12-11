@@ -3,11 +3,13 @@
  * - 电脑端顶栏的主题菜单（选了施耐德2027 时显示在菜单下方）；
  * - 新布局（试用）的「外观」弹窗（侧栏和手机「更多」里的入口，所有角色都能打开）；
  * - 管理中心 › 设置页末尾、手机「我的 › 外观」。
+ * 开关在关闭状态时轨道用较深的灰色（与白底对比度 4.8:1），每一行的高度不小于 36 像素，方便手指点按。
  *
  * 不论当前选的是哪个主题，开关都能操作：换到别的主题时图层不显示，但选择保留。
  * 开关状态由 lib/themeLayers 保存，这个组件自己不保存。
  */
 import { useEffect, useId, useRef } from 'react';
+import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { THEME_LABELS, THEMES, useTheme, type Theme } from '@/hooks/useTheme';
 import { THEME_LAYER_DESCRIPTIONS, THEME_LAYER_KEYS, THEME_LAYER_LABELS, setThemeLayer, useThemeLayers } from '@/lib/themeLayers';
 
@@ -20,7 +22,7 @@ function Switch({ on, onChange, label, testId }: { on: boolean; onChange: (value
       aria-label={label}
       data-testid={testId}
       onClick={() => onChange(!on)}
-      style={{ width: 38, height: 22, borderRadius: 999, background: on ? '#008029' : '#cbd5e1', position: 'relative', border: 0, cursor: 'pointer', flex: '0 0 auto', padding: 0 }}
+      style={{ width: 38, height: 22, borderRadius: 999, background: on ? '#008029' : '#64748b', position: 'relative', border: 0, cursor: 'pointer', flex: '0 0 auto', padding: 0 }}
     >
       <span style={{ position: 'absolute', top: 2, left: on ? 18 : 2, width: 18, height: 18, borderRadius: '50%', background: '#fff', transition: 'left .15s' }} />
     </button>
@@ -39,7 +41,7 @@ export function SeLayerSwitches({ testId = 'se27-layer-switches' }: { testId?: s
           : '选择「施耐德2027」主题后生效；现在也可以先把各层调好。'}
       </p>
       {THEME_LAYER_KEYS.map(key => (
-        <label key={key} className="flex items-center justify-between gap-3 text-sm">
+        <label key={key} className="flex min-h-9 items-center justify-between gap-3 text-sm">
           <span>{THEME_LAYER_LABELS[key]}<span className="sr-only">：{THEME_LAYER_DESCRIPTIONS[key]}</span></span>
           <Switch on={layers[key]} onChange={value => setThemeLayer(key, value)} label={THEME_LAYER_LABELS[key]} testId={`se27-layer-${key}`} />
         </label>
@@ -51,11 +53,11 @@ export function SeLayerSwitches({ testId = 'se27-layer-switches' }: { testId?: s
 /** 「外观」弹窗：选择主题、调整施耐德2027 的图层 */
 export function ThemeAppearanceDialog({ onClose }: { onClose: () => void }) {
   const { theme, setTheme } = useTheme();
-  const closeRef = useRef<HTMLButtonElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
 
-  // 打开后把焦点放到「关闭」按钮上；按 Esc 关闭
-  useEffect(() => { closeRef.current?.focus(); }, []);
+  // 模态弹窗：焦点留在弹窗里（按 Tab 不会跑到弹窗后面），关闭后回到打开它的位置；按 Esc 关闭
+  useFocusTrap(dialogRef, true, { initialFocusSelector: '[data-appearance-close]' });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
     window.addEventListener('keydown', onKey);
@@ -68,10 +70,10 @@ export function ThemeAppearanceDialog({ onClose }: { onClose: () => void }) {
       onClick={event => { if (event.target === event.currentTarget) onClose(); }}
       data-testid="appearance-overlay"
     >
-      <div role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid="appearance-dialog" className="w-full max-w-md max-h-[86vh] overflow-y-auto rounded-2xl bg-card text-card-foreground border border-border p-5 space-y-4">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby={titleId} data-testid="appearance-dialog" className="w-full max-w-md max-h-[86vh] overflow-y-auto rounded-2xl bg-card text-card-foreground border border-border p-5 space-y-4">
         <div className="flex items-center justify-between gap-3">
           <h2 id={titleId} className="text-base font-semibold">外观</h2>
-          <button ref={closeRef} type="button" onClick={onClose} className="text-sm px-3 py-1.5 rounded-lg border border-border hover:bg-muted">关闭</button>
+          <button type="button" data-appearance-close onClick={onClose} className="text-sm px-3 py-1.5 rounded-lg border border-border hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">关闭</button>
         </div>
         <div>
           <p className="text-sm font-medium mb-2">主题</p>

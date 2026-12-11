@@ -78,6 +78,7 @@ export function FloatingCreateButton({ visible, onCreate }: FloatingCreateButton
         aria-haspopup="menu"
         aria-expanded={open}
         data-testid="floating-create"
+        data-se27-el="fab"
         onClick={() => setOpen(v => !v)}
         className="flex items-center justify-center w-11 h-11 rounded-full bg-primary text-primary-foreground shadow-lg hover:bg-primary/90 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
       >

@@ -7,18 +7,21 @@
  * - SeTodayMobileAfter：手机端显示在原有卡片之后的一行快捷入口和成长面板。
  *
  * 数据范围：横幅和成长面板里的数字都只统计与当前用户有关的记录（本人负责或参与的任务、
- * 提到我的评论、保存在本人浏览器里的成长数据）。管理员正在查看某位成员时不显示成长面板，
- * 因为那是成员本人的数据。
+ * 提到我的评论、保存在本人浏览器里的成长数据）。
+ * 管理员正在查看某位成员时，成长面板不显示（那是成员本人的数据，这里能显示的只会是管理员自己的），
+ * 指向成长面板的「成长」入口也一并隐藏，不留点了没有反应的入口。
+ * 「是否正在查看别人」由本组件读取应用状态自己判断，不依赖每个调用处记得传入。
  */
 import { useMemo } from 'react';
 import { BookOpen, CheckSquare, FolderKanban, Sun, Target } from 'lucide-react';
 import { useStore } from '@/store/useStore';
-import { useSe27, type Se27Layers } from '@/hooks/useSe27';
+import { useSe27 } from '@/hooks/useSe27';
 import { todayISO } from '@/lib/assistant/core';
 import { levelOf, loadGrowth, summarizeByKind } from '@/lib/assistant/growth';
 import { loadWins, mergeWins } from '@/lib/assistant/feedback';
 import { computeWeeklyProgress, computeWins, myTasks } from '@/lib/assistant/priorities';
 import { receivedRecognitions } from '@/lib/interactions';
+import { toLocalDateISO } from '@/lib/localDate';
 import './se2027.css';
 
 interface Facts {
@@ -39,6 +42,13 @@ interface Facts {
 function greetingWord(now: Date = new Date()): string {
   const hour = now.getHours();
   return hour < 12 ? '早上好' : hour < 18 ? '下午好' : '晚上好';
+}
+
+/** 当前是否正在查看别人（管理员查看某位成员的界面）。查看自己或没有查看对象时为否 */
+function useViewingOther(myId: string | undefined): boolean {
+  const { state } = useStore();
+  const viewing = state.viewingMemberId;
+  return !!viewing && viewing !== myId;
 }
 
 /** 横幅和成长面板要用的数字，全部只与当前用户有关 */
@@ -63,7 +73,12 @@ function useFacts(): Facts {
       overdue: overdueList.length,
       earliestOverdue: overdueList[0]?.title ?? '',
       unread: (comments ?? []).filter(comment => comment.mentionedMemberIds?.includes(myId ?? '') && !comment.isRead).length,
-      doneToday: mine.filter(task => task.status === 'done' && typeof task.completedAt === 'string' && task.completedAt.slice(0, 10) === today).length,
+      // 完成时间按世界时保存：这里要换成本地日期再比较，否则北京时间 0 点到 8 点完成的任务会算到前一天
+      doneToday: mine.filter(task => {
+        if (task.status !== 'done' || typeof task.completedAt !== 'string') return false;
+        const completed = new Date(task.completedAt);
+        return !Number.isNaN(completed.getTime()) && toLocalDateISO(completed) === today;
+      }).length,
       xp: growth.xp,
       level: levelOf(growth.xp).n,
       weekDone: computeWeeklyProgress(mine, today).completedThisWeek,
@@ -134,7 +149,10 @@ function Band({ onOpenTasks }: { onOpenTasks?: () => void }) {
       <div className="se27-ring" data-testid="se27-band-ring">
         <svg width="92" height="92" viewBox="0 0 92 92" aria-hidden="true">
           <circle cx="46" cy="46" r="34" fill="none" stroke="#434b4d" strokeWidth="8" />
-          <circle cx="46" cy="46" r="34" fill="none" stroke="#3dcd58" strokeWidth="8" strokeLinecap="round" strokeDasharray={`${(circumference * percent / 100).toFixed(1)} ${circumference.toFixed(1)}`} transform="rotate(-90 46 46)" />
+          {/* 进度大于 0 才画绿色弧线；为 0 时不画，避免圆头端点看起来像有一点进度 */}
+          {percent > 0 && (
+            <circle cx="46" cy="46" r="34" fill="none" stroke="#3dcd58" strokeWidth="8" strokeLinecap="round" strokeDasharray={`${(circumference * percent / 100).toFixed(1)} ${circumference.toFixed(1)}`} transform="rotate(-90 46 46)" />
+          )}
         </svg>
         <b data-testid="se27-ring-num">{facts.doneToday}/{total}</b>
         <span>今日完成</span>
@@ -143,7 +161,9 @@ function Band({ onOpenTasks }: { onOpenTasks?: () => void }) {
   );
 }
 
-const ENTRIES: { icon: typeof Target; title: string; page: string; links: { label: string; page: string }[] }[] = [
+interface Entry { icon: typeof Target; title: string; page: string; links: { label: string; page: string }[] }
+
+const ENTRIES: Entry[] = [
   { icon: Target, title: '目标', page: 'goals', links: [{ label: '进行中的目标', page: 'goals' }, { label: '目标类别', page: 'goals' }, { label: '新建目标', page: 'goals' }] },
   { icon: FolderKanban, title: '项目', page: 'projects', links: [{ label: '进行中的项目', page: 'projects' }, { label: '已结项的项目', page: 'projects' }, { label: '项目甘特图', page: 'projects' }] },
   { icon: CheckSquare, title: '任务', page: 'tasks', links: [{ label: '今天到期', page: 'tasks' }, { label: '已逾期', page: 'tasks' }, { label: '批量操作', page: 'tasks' }] },
@@ -151,7 +171,11 @@ const ENTRIES: { icon: typeof Target; title: string; page: string; links: { labe
   { icon: Sun, title: '成长', page: 'growth', links: [{ label: '成长值与等级', page: 'growth' }, { label: '本周做成的事', page: 'growth' }, { label: '收到的感谢', page: 'growth' }] },
 ];
 
-/** 「成长」一栏指向本页的成长面板；其余入口跳到对应的页面 */
+/** 成长面板显示在页面上时才提供「成长」入口：这些入口指向本页的成长面板，面板不在时入口一并隐藏 */
+function entriesFor(growthShown: boolean): Entry[] {
+  return growthShown ? ENTRIES : ENTRIES.filter(entry => entry.page !== 'growth');
+}
+
 function goFromEntry(page: string, onNavigate: (page: string) => void) {
   if (page === 'growth') {
     const panel = document.querySelector('[data-se27-el="growth"]');
@@ -161,10 +185,14 @@ function goFromEntry(page: string, onNavigate: (page: string) => void) {
   onNavigate(page);
 }
 
-/** 电脑端：横幅和成长面板并排，下面是五栏快捷入口 */
-function TopBlock({ on, onNavigate, showGrowth }: { on: Se27Layers; onNavigate: (page: string) => void; showGrowth: boolean }) {
+/** 电脑端：横幅和成长面板并排，下面是五栏快捷入口。三个图层都关闭时什么都不显示 */
+export function SeTodayTop({ onNavigate }: { onNavigate: (page: string) => void }) {
+  const on = useSe27();
+  const { state } = useStore();
   const band = on.band;
-  const growth = on.growth && showGrowth;
+  const growth = on.growth && !useViewingOther(state.currentUser?.id);
+  const entries = entriesFor(growth);
+  if (!band && !growth && !on.hub) return null;
   const single = (band ? 1 : 0) + (growth ? 1 : 0);
   return (
     <div data-testid="se27-top" className="se27-root">
@@ -178,32 +206,17 @@ function TopBlock({ on, onNavigate, showGrowth }: { on: Se27Layers; onNavigate: 
         <section className="se27-card" data-se27-el="hub" data-testid="se27-hub-card" aria-label="快捷入口">
           <h3>快捷入口</h3>
           <div className="se27-hub">
-            {ENTRIES.map(({ icon: Icon, title, links }) => (
+            {entries.map(({ icon: Icon, title, links }) => (
               <div key={title}>
                 <h4><Icon size={18} aria-hidden="true" />{title}</h4>
                 {links.map(link => <button type="button" key={link.label} onClick={() => goFromEntry(link.page, onNavigate)}>{link.label}</button>)}
               </div>
             ))}
           </div>
-          <div className="se27-hub-mini">
-            {ENTRIES.map(({ icon: Icon, title, page }) => (
-              <button type="button" key={title} onClick={() => goFromEntry(page, onNavigate)}><Icon size={20} aria-hidden="true" />{title}</button>
-            ))}
-          </div>
         </section>
       )}
     </div>
   );
-}
-
-/**
- * 电脑端显示的整块。三个图层都关闭时什么都不显示。
- * viewingOther：管理员正在查看某位成员的界面。这时不显示成长面板（那是成员本人的数据）。
- */
-export function SeTodayTop({ onNavigate, viewingOther = false }: { onNavigate: (page: string) => void; viewingOther?: boolean }) {
-  const on = useSe27();
-  if (!on.band && !on.growth && !on.hub) return null;
-  return <TopBlock on={on} onNavigate={onNavigate} showGrowth={!viewingOther} />;
 }
 
 /** 手机端：原有卡片之前的横幅 */
@@ -216,20 +229,23 @@ export function SeTodayMobileBefore({ onOpenTasks }: { onOpenTasks?: () => void 
 /** 手机端：原有卡片之后的一行快捷入口和成长面板 */
 export function SeTodayMobileAfter({ onNavigate }: { onNavigate: (page: string) => void }) {
   const on = useSe27();
-  if (!on.hub && !on.growth) return null;
+  const { state } = useStore();
+  const growth = on.growth && !useViewingOther(state.currentUser?.id);
+  const entries = entriesFor(growth);
+  if (!on.hub && !growth) return null;
   return (
     <div className="se27-root" data-testid="se27-mobile-after">
       {on.hub && (
         <section className="se27-card" data-se27-el="hub" data-testid="se27-hub-card" aria-label="快捷入口">
           <h3>快捷入口</h3>
           <div className="se27-hub-mini">
-            {ENTRIES.map(({ icon: Icon, title, page }) => (
+            {entries.map(({ icon: Icon, title, page }) => (
               <button type="button" key={title} onClick={() => goFromEntry(page, onNavigate)}><Icon size={20} aria-hidden="true" />{title}</button>
             ))}
           </div>
         </section>
       )}
-      {on.growth ? <GrowthPanel /> : null}
+      {growth ? <GrowthPanel /> : null}
     </div>
   );
 }

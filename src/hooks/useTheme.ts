@@ -157,3 +157,34 @@ export function useTheme() {
 
   return { theme, resolved, setTheme, toggleTheme };
 }
+
+/** 主题实际显示为浅色还是深色（与 useTheme 里的判断相同） */
+function resolveTheme(theme: Theme): 'light' | 'dark' {
+  if (theme === 'system') return typeof window.matchMedia === 'function' ? getSystemTheme() : 'light';
+  return (theme === 'schneider' || theme === 'se2027') ? 'light' : theme;
+}
+
+/**
+ * 应用启动时调用一次：把主题和施耐德2027 的图层写到页面根元素上，并在之后跟着变化。
+ * 不依赖界面上是否显示了某个组件。手机端的现有布局启动时没有任何组件调用 useTheme，
+ * 只靠组件里的副作用，主题要等到进入「我的」页面才生效，所以需要这里统一处理。
+ * 返回取消函数：取消后不再跟着变化。
+ */
+export function startThemeRootSync(): () => void {
+  const sync = () => {
+    const theme = readTheme();
+    applyTheme(theme, resolveTheme(theme));
+    syncLayerAttribute(theme);
+  };
+  sync();
+  const stopTheme = subscribeTheme(sync);
+  const stopLayers = subscribeThemeLayers(sync);
+  const media = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+  const onSystemChange = () => sync();
+  media?.addEventListener?.('change', onSystemChange);
+  return () => {
+    stopTheme();
+    stopLayers();
+    media?.removeEventListener?.('change', onSystemChange);
+  };
+}

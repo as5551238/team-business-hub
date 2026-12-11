@@ -881,6 +881,8 @@ function useSupplierShareToken(): string | null {
   return token;
 }
 
+import { startThemeRootSync } from '@/hooks/useTheme';
+
 function App() {
   // Initialize Sentry on first load
   useEffect(() => { initSentry(); }, []);
@@ -986,6 +988,8 @@ function AppShell() {
     return () => { clearInterval(timer); window.removeEventListener('focus', check); };
   }, [currentUserId, dispatch]);
   // 登录自主开启时，登录状态可能在会话存储里（「不保持」），所以从统一的位置读取
+  // 应用启动时就把主题和施耐德2027 的图层写到页面根元素上，不依赖界面上是否显示了某个组件
+  useEffect(() => startThemeRootSync(), []);
   const [loggedIn, setLoggedIn] = useState<string | null>(() => { try { return isFeatureOn('login') ? (readLoginState()?.userId ?? null) : localStorage.getItem(LOGIN_KEY); } catch { return null; } });
 
   // Sync loggedIn with store: when currentUser changes (e.g. logout, or switching users), update localStorage + loggedIn

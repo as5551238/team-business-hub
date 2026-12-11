@@ -26,8 +26,10 @@ describe('施耐德2027 的图层开关', () => {
     }
   });
 
-  it('默认全部开启', () => {
-    for (const key of THEME_LAYER_KEYS) expect(isLayerOn(key)).toBe(true);
+  it('没有保存过时默认全部开启（重新加载模块，模拟刚打开应用）', async () => {
+    vi.resetModules();
+    const fresh = await import('./themeLayers');
+    for (const key of THEME_LAYER_KEYS) expect(fresh.isLayerOn(key)).toBe(true);
   });
 
   it('每个图层可以单独关闭，不影响其他图层，并保存在本机', () => {

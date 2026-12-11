@@ -17,7 +17,6 @@ import type { ReviewPeriod, ReviewMetrics } from '@/types';
 const AIAnalysisTab = lazy(() => import('@/pages/admin/AIAnalysisTab'));
 const AIReviewPanel = lazy(() => import('@/components/AIReviewPanel'));
 
-const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
 
 type InsightTab = 'dashboard' | 'review' | 'compare' | 'ai';
 
@@ -146,7 +145,7 @@ export default function Insight() {
 
   // 施耐德2027 的「报告与模版外观」图层打开时，指标带换成深色，图表改用施耐德的配色
   const se27Charts = useSe27().charts;
-  const chartColors = se27Charts ? { done: '#008029', sky: '#42b4e6', amber: '#ffd100', grid: '#dadee0' } : { done: '#10b981', sky: '#3b82f6', amber: '#f59e0b', grid: '#f0f0f0' };
+  const chartColors = se27Charts ? { done: '#008029', sky: '#0075a3', amber: '#9a5200', grid: '#dadee0' } : { done: '#10b981', sky: '#3b82f6', amber: '#f59e0b', grid: '#f0f0f0' };
   const totalTasks = activeTasks.length;
   const completedTasks = useMemo(() => activeTasks.filter(t => t.status === 'done').length, [activeTasks]);
   const overdueTasks = useMemo(() => activeTasks.filter(t => t.status !== 'done' && t.status !== 'cancelled' && t.dueDate && t.dueDate < todayStr).length, [activeTasks, todayStr]);
@@ -184,10 +183,10 @@ export default function Insight() {
 
   const goalStats = useMemo(() => {
     const statuses = [
-      { name: '进行中', status: 'in_progress' as const, color: '#3b82f6' },
-      { name: '已完成', status: 'done' as const, color: '#10b981' },
-      { name: '规划中', status: 'todo' as const, color: '#f59e0b' },
-      { name: '已暂停', status: 'blocked' as const, color: '#ef4444' },
+      { name: '进行中', status: 'in_progress' as const, color: se27Charts ? chartColors.sky : '#3b82f6' },
+      { name: '已完成', status: 'done' as const, color: se27Charts ? chartColors.done : '#10b981' },
+      { name: '规划中', status: 'todo' as const, color: se27Charts ? chartColors.amber : '#f59e0b' },
+      { name: '已暂停', status: 'blocked' as const, color: se27Charts ? '#b10043' : '#ef4444' },
     ];
     return statuses.map(s => ({ name: s.name, value: activeGoals.filter(g => g.status === s.status).length, color: s.color })).filter(d => d.value > 0);
   }, [activeGoals]);
@@ -548,8 +547,8 @@ export default function Insight() {
                       <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                       <YAxis tick={{ fontSize: 12 }} />
                       <Tooltip />
-                      <Bar dataKey="rate" name="完成率(%)" fill="#3b82f6" radius={[4, 4, 0, 0]} />
-                      <Bar dataKey="overdue" name="逾期" fill="#ef4444" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="rate" name="完成率(%)" fill={chartColors.sky} radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="overdue" name="逾期" fill={se27Charts ? '#b10043' : '#ef4444'} radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -565,7 +564,7 @@ export default function Insight() {
                       <XAxis type="number" tick={{ fontSize: 12 }} />
                       <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} width={60} />
                       <Tooltip />
-                      <Bar dataKey="done" name="已完成" fill="#10b981" stackId="a" />
+                      <Bar dataKey="done" name="已完成" fill={chartColors.done} stackId="a" />
                       <Bar dataKey="tasks" name="未完成" fill={chartColors.amber} stackId="a" radius={[0, 4, 4, 0]} />
                     </BarChart>
                   </ResponsiveContainer>

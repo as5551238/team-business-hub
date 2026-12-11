@@ -417,7 +417,7 @@
 :root[data-se27~="nav"] .dl .side .nav-btn.active {
   position: relative;
 }
-:root[data-se27~="nav"] [data-testid="floating-create"] {
+:root[data-se27~="nav"] [data-se27-el="fab"] {
   background: var(--se-life);
   color: var(--se-ink);
 }
