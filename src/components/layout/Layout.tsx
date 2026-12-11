@@ -270,7 +270,7 @@ function LayoutRouter(props: LayoutProps) {
   const isMobile = useIsMobileViewport();
   const [navLayout] = useNavLayout();
   // 优化布局：桌面和手机都由 LayoutInner 里的 DemoShell 渲染整个界面，不再走手机端外壳
-  if (isMobile && navLayout !== 'optimized') return <MobileShell currentPage={props.currentPage} onPageChange={props.onPageChange}>{props.children}</MobileShell>;
+  if (isMobile && navLayout !== 'optimized') return <MobileShell currentPage={props.currentPage} onPageChange={props.onPageChange as (page: string) => void}>{props.children}</MobileShell>;
   return <LayoutInner {...props} />;
 }
 

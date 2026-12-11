@@ -17,6 +17,7 @@ import { takeDigestIfDue } from '@/lib/browserNotify';
 import { SwipeRow } from '@/components/mobile/SwipeRow';
 import { GreetingCard, AssistantTodayPanels } from '@/components/assistant/AssistantPanels';
 import { MyPrivacyCard } from '@/components/assistant/TeamRhythm';
+import { isAdminRole } from '@/lib/roleUtils';
 import { CheckCircle2, Circle, AlertTriangle, Clock, PlayCircle, AtSign, Lock, ShieldQuestion, X, Target } from 'lucide-react';
 import type { Task } from '@/types';
 
@@ -44,7 +45,7 @@ export function MobileToday({ onOpenDetail }: Props) {
 
   const tasks = activeTasks(state.tasks) as Task[];
   const goals = activeGoals(state.goals);
-  const isAdmin = state.currentUser?.role === 'admin' || state.currentUser?.role === 'owner';
+  const isAdmin = isAdminRole(state.currentUser?.role);
 
   const isMine = (t: Task) => t.leaderId === userId || (t.supporterIds ?? []).includes(userId ?? '');
 

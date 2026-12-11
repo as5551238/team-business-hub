@@ -27,7 +27,7 @@ const base = {
   risks: [
     { itemId: 't1', itemTitle: '逾期任务', riskType: 'overdue', severity: 'critical', description: '已逾期' },
     { itemId: 't4', itemTitle: '别人的', riskType: 'overdue', severity: 'high', description: '' },
-  ],
+  ] satisfies RiskAlert[],
   userId: 'u1',
   isAdmin: true,
   today: TODAY,

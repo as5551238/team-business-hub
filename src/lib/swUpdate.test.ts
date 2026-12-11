@@ -138,7 +138,8 @@ describe('swUpdate', () => {
       // 模拟切回标签页
       const handler = addEventListenerSpy.mock.calls.find((c) => c[0] === 'visibilitychange')?.[1];
       Object.defineProperty(document, 'visibilityState', { value: 'visible', configurable: true });
-      handler?.(new Event('visibilitychange'));
+      // addEventListener 的监听器可能是对象形式，这里只会是函数
+      if (typeof handler === 'function') handler(new Event('visibilitychange'));
 
       // 等待 getRegistration Promise 解析
       await new Promise((r) => setTimeout(r, 0));

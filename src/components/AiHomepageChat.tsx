@@ -306,7 +306,8 @@ export function AiHomepageChat({ onPanelChange, activePanel, className }: AiHome
                     : 'bg-muted'
             )}>
               {msg.content}
-              {msg.pendingAction && msg.confirmState === 'pending' && (
+              {/* pendingAction 的类型是 unknown，先转成布尔值再参与条件渲染 */}
+              {!!msg.pendingAction && msg.confirmState === 'pending' && (
                 <div className="mt-2 flex items-center gap-2 flex-wrap" onClick={e => e.stopPropagation()}>
                   <span className="text-[10px] text-muted-foreground">执行前请确认</span>
                   <Button size="sm" className="h-7 px-2.5 text-[11px]" onClick={() => confirmPending(msg.timestamp)}>确认执行</Button>
