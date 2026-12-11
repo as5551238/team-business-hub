@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import { GripVertical, MessageSquare } from 'lucide-react';
 import { StatusBadge } from './TasksComponents';
 import { getQuadrantForPriority, getTouchPos, type BatchProps } from './constants';
+import { batchRowAriaLabel } from '@/components/batch/batchRow';
 
 export function TaskMatrixView({ filteredTasks, setDetailItem, getMemberName, getQuadrantForPriority: _gfq, handleDropToQuadrant, commentCounts, batchProps }: {
   filteredTasks: Task[];
@@ -97,7 +98,7 @@ export function TaskMatrixView({ filteredTasks, setDetailItem, getMemberName, ge
               {qTasks.length === 0 && <p className="text-xs text-muted-foreground text-center py-8 opacity-60">拖入任务</p>}
               {qTasks.map(task => (
                 <div key={task.id} role="button" aria-label={`拖拽任务：${task.title}，或点击查看详情`} className="bg-white/80 rounded-lg border border-border/50 shadow-sm p-2.5 hover:shadow-md transition-all cursor-pointer" onMouseDown={e => { if (e.button !== 0) return; e.preventDefault(); dragRef.current = { id: task.id, el: e.currentTarget }; e.currentTarget.classList.add('opacity-30', 'scale-95'); }} onTouchStart={e => { const t = e.touches[0]; if (!t) return; dragRef.current = { id: task.id, el: e.currentTarget as HTMLElement }; (e.currentTarget as HTMLElement).classList.add('opacity-30', 'scale-95'); }} onClick={() => { if (!dragRef.current) setDetailItem({ type: 'task', id: task.id }); }}>
-                  {batchProps.batchMode && <div className="mb-1" onClick={e => e.stopPropagation()}><input type="checkbox" checked={batchProps.selectedIds.has(task.id)} className="rounded" onChange={() => batchProps.onToggleSelect(task.id)} /></div>}
+                  {batchProps.batchMode && <div className="mb-1" onClick={e => e.stopPropagation()}><input type="checkbox" checked={batchProps.selectedIds.has(task.id)} aria-label={batchRowAriaLabel(task.title)} className="rounded" onChange={() => batchProps.onToggleSelect(task.id)} /></div>}
                   <div className="flex items-center gap-2 mb-1">
                     <GripVertical className="w-3.5 h-3.5 text-muted-foreground/50 flex-shrink-0" aria-hidden="true" />
                     <StatusBadge status={task.status} />

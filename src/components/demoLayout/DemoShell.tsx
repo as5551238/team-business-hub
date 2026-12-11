@@ -1,25 +1,28 @@
 /**
- * 优化布局的外壳（演示里的 .app、.side、renderSide）
+ * 新布局（试用）的外壳（演示里的 .app、.side、renderSide）
  *
- * 左侧栏：品牌、布局切换、视角切换、导航入口、底部说明；右侧是页面内容。
+ * 左侧栏：品牌、视角切换、导航入口，底部是布局切换和一句说明；右侧是页面内容。
  * 工作台、目标、项目中心、伙伴、设置显示按演示做的页面；任务中心、知识库、报告先显示按演示做的列表页，
  * 点「打开完整页面」后显示应用原有的页面。其余页面显示应用原有的页面。
  * 屏幕宽度小于 768 像素时不渲染左侧栏，改用手机版结构：顶部标题栏（DemoMobileTopbar）加底部导航栏（DemoMobileNav）。
+ * 电脑端右上角有悬浮的「新建」按钮（「工作台合并」开关打开时，见下方）。
  * 演示的样式在 demo.css 里，这里只引入一次。
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CircleHelp } from 'lucide-react';
-import { NAV_LAYOUT_PARALLEL_UNTIL, useNavLayout, type NavLayout } from '@/lib/navLayout';
+import { NAV_LAYOUT_LABELS, NAV_LAYOUT_PARALLEL_UNTIL, useNavLayout, type NavLayout } from '@/lib/navLayout';
 import { requestDashboardTab } from '@/lib/dashboardTab';
 import type { CollabUser } from '@/lib/collab';
 import { useStore } from '@/store/useStore';
 import { useViewingMember } from '@/store/hooks';
 import { isManagerRole } from '@/lib/roleUtils';
 import { ADMIN_ONLY_PAGES, canOpenPage, canUseTeamFeatures } from '@/lib/assistant/scope';
-import { useAssistantFeatures } from '@/lib/assistant/core';
+import { useAssistantFeatures, isFeatureOn } from '@/lib/assistant/core';
 import { recordAction } from '@/lib/progressiveDisclosure';
 import { TabErrorBoundary } from '@/components/TabErrorBoundary';
 import { AdminOnlyNotice } from '@/components/assistant/AdminOnlyNotice';
+import { FloatingCreateButton, type FloatingCreateKind } from '@/components/layout/FloatingCreateButton';
+import { QuickCreateModal } from '@/components/QuickCreateModal';
 import DemoTodayPage from './DemoTodayPage';
 import DemoGoalsPage from './DemoGoalsPage';
 import { DemoProjectsPage } from './DemoProjectsPage';
@@ -32,7 +35,7 @@ import { DemoMobileNav } from './DemoMobileNav';
 import './demo.css';
 import './DemoShellBase.css';
 
-/** 导航入口（演示优化布局的 NAV_OPT）：页面标识沿用应用里现有的写法 */
+/** 导航入口（演示新布局的 NAV_OPT）：页面标识沿用应用里现有的写法 */
 const NAV: ReadonlyArray<[page: string, label: string]> = [
   ['dashboard', '工作台'],
   ['goals', '目标'],
@@ -68,6 +71,11 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
   const [layout, toggleLayout] = useNavLayout();
   const features = useAssistantFeatures();
   const helpOn = features.master && features.on.help;
+  // 电脑端右上角悬浮的「新建」：受「工作台合并」开关控制（上面已经订阅了开关变化，这里读到的是最新值）
+  const floatingCreateOn = isFeatureOn('wbmerge');
+  // 悬浮的「新建」打开的快速新建窗口：应用原有的那一个（与现有布局的做法相同），选择哪一种新建就预设对应的类型
+  const [quickCreateOpen, setQuickCreateOpen] = useState(false);
+  const [quickCreateType, setQuickCreateType] = useState<FloatingCreateKind>('task');
   const { viewingMemberId, isTeamView, setViewingMember } = useViewingMember();
   const me = state.currentUser;
   // 任务中心、知识库、报告：默认显示演示样式的列表页，点「打开完整页面」后才显示应用原有的页面
@@ -142,8 +150,15 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
     else go('goals');
   }
 
+  /** 右上角悬浮的「新建」：打开快速新建窗口，并预设对应的类型（与现有布局的做法相同） */
+  function openQuickCreate(kind: FloatingCreateKind) {
+    setQuickCreateType(kind);
+    setQuickCreateOpen(true);
+  }
+  const closeQuickCreate = () => setQuickCreateOpen(false);
+
   const [year, month, day] = NAV_LAYOUT_PARALLEL_UNTIL.split('-').map(Number);
-  const sideNote = `两种布局并行到 ${year} 年 ${month} 月 ${day} 日，每个人可以自选。现在看到的是优化后的界面。`;
+  const sideNote = `两种布局并行到 ${year} 年 ${month} 月 ${day} 日，每个人可以自选。现在看到的是${NAV_LAYOUT_LABELS.optimized}。`;
 
   let content: ReactNode;
   if (currentPage === 'dashboard') content = <DemoTodayPage onPageChange={onPageChange} onlineUsers={onlineUsers} />;
@@ -165,90 +180,115 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
   );
 
   return (
-    <div className={narrow ? 'dl dl-mobile' : 'dl'} ref={rootRef}>
-      {/* 进入优化布局时默认用「我的视角」 */}
-      {me && <DemoDefaultView myId={me.id} />}
-      {narrow && <DemoMobileTopbar layout={layout} onLayoutChange={switchLayout} />}
-      <div className="app">
-        {/* 手机版不渲染左侧栏：这里保留一个空位，页面内容（main）在两种结构里位置不变，跨过断点时不会重新挂载 */}
-        {narrow ? null : (
-          <aside className="side">
-            <div className="brand"><b>T</b>TBH</div>
-            <div className="seg" style={{ margin: 0 }}>
-              <button
-                type="button"
-                data-testid="nav-layout-toggle-current"
-                className={layout === 'current' ? 'on' : undefined}
-                onClick={() => switchLayout('current')}
-              >
-                现有布局
-              </button>
-              <button
-                type="button"
-                data-testid="nav-layout-toggle"
-                className={layout === 'optimized' ? 'on' : undefined}
-                onClick={() => switchLayout('optimized')}
-              >
-                优化布局
-              </button>
-            </div>
-            {viewSwitch && (
-              <div className="seg" style={{ margin: '8px 0 0' }}>
-                <button type="button" className={viewSwitch.current === 'me' ? 'on' : undefined} onClick={() => viewSwitch.onChange('me')}>我的视角</button>
-                <button type="button" className={viewSwitch.current === 'team' ? 'on' : undefined} onClick={() => viewSwitch.onChange('team')}>管理者视角</button>
-              </div>
-            )}
-            <div id="nav">
-              {NAV.map(([page, label]) => (
-                <button
-                  key={page}
+    <>
+      <div
+        // dl-floating-create：右上角有悬浮的「新建」按钮时，给这个位置留白（规则在 DemoShellBase.css）
+        className={'dl' + (narrow ? ' dl-mobile' : '') + (floatingCreateOn ? ' dl-floating-create' : '')}
+        ref={rootRef}
+      >
+        {/* 进入新布局（试用）时默认用「我的视角」 */}
+        {me && <DemoDefaultView myId={me.id} />}
+        {narrow && <DemoMobileTopbar layout={layout} onLayoutChange={switchLayout} />}
+        <div className="app">
+          {/* 手机版不渲染左侧栏：这里保留一个空位，页面内容（main）在两种结构里位置不变，跨过断点时不会重新挂载 */}
+          {narrow ? null : (
+            <aside className="side">
+              <div className="brand"><b>T</b>TBH</div>
+              {viewSwitch && (
+                <div className="seg" style={{ margin: '8px 0 0' }}>
+                  <button type="button" className={viewSwitch.current === 'me' ? 'on' : undefined} onClick={() => viewSwitch.onChange('me')}>我的视角</button>
+                  <button type="button" className={viewSwitch.current === 'team' ? 'on' : undefined} onClick={() => viewSwitch.onChange('team')}>管理者视角</button>
+                </div>
+              )}
+              <div id="nav">
+                {NAV.map(([page, label]) => (
+                  <button
+                    key={page}
+                    type="button"
+                    className={'nav-btn' + (currentPage === page ? ' active' : '')}
+                    aria-current={currentPage === page ? 'page' : undefined}
+                    onClick={() => go(page)}
+                  >
+                    <span>{label.charAt(0)}</span>{label}
+                  </button>
+                ))}
+                {!hiddenPages.includes('admin') && <button
                   type="button"
-                  className={'nav-btn' + (currentPage === page ? ' active' : '')}
-                  aria-current={currentPage === page ? 'page' : undefined}
-                  onClick={() => go(page)}
+                  className={'nav-btn' + (currentPage === 'admin' ? ' active' : '')}
+                  aria-current={currentPage === 'admin' ? 'page' : undefined}
+                  data-testid="nav-settings"
+                  onClick={() => go('admin')}
                 >
-                  <span>{label.charAt(0)}</span>{label}
+                  <span>⚙</span>设置
+                </button>}
+                {/* 帮助与更新说明：所有角色都能用，紧跟在导航入口后面（有「设置」时排在它下面） */}
+                {helpOn && <button
+                  type="button"
+                  className={'nav-btn' + (currentPage === 'help' ? ' active' : '')}
+                  aria-current={currentPage === 'help' ? 'page' : undefined}
+                  data-testid="nav-help"
+                  onClick={() => go('help')}
+                >
+                  <span>帮</span>帮助与更新说明
+                </button>}
+              </div>
+              {/* 布局切换：放在左侧栏底部、导航入口之后，与现有布局侧边栏底部的做法相同。
+                  两个选项并排（现有布局 / 新布局（试用）），当前布局高亮；点当前布局不重复切换。
+                  名称取自 lib/navLayout，与应用其他地方一致 */}
+              <div
+                className="seg"
+                style={{ margin: 'auto 6px 0' }}
+                role="group"
+                aria-label="布局切换"
+                data-testid="nav-layout-switch"
+              >
+                <button
+                  type="button"
+                  data-testid="nav-layout-toggle-current"
+                  aria-pressed={layout === 'current'}
+                  className={layout === 'current' ? 'on' : undefined}
+                  onClick={() => switchLayout('current')}
+                >
+                  {NAV_LAYOUT_LABELS.current}
                 </button>
-              ))}
-              {!hiddenPages.includes('admin') && <button
-                type="button"
-                className={'nav-btn' + (currentPage === 'admin' ? ' active' : '')}
-                style={{ marginTop: 'auto' }}
-                aria-current={currentPage === 'admin' ? 'page' : undefined}
-                data-testid="nav-settings"
-                onClick={() => go('admin')}
-              >
-                <span>⚙</span>设置
-              </button>}
-              {/* 帮助与更新说明：所有角色都能用，放在侧边栏底部；没有「设置」时由它占住底部 */}
-              {helpOn && <button
-                type="button"
-                className={'nav-btn' + (currentPage === 'help' ? ' active' : '')}
-                style={hiddenPages.includes('admin') ? { marginTop: 'auto' } : undefined}
-                aria-current={currentPage === 'help' ? 'page' : undefined}
-                data-testid="nav-help"
-                onClick={() => go('help')}
-              >
-                <span>帮</span>帮助与更新说明
-              </button>}
-            </div>
-            <div style={{ marginTop: 'auto', fontSize: 11, color: 'var(--mute)', padding: '8px 8px 0' }}>{sideNote}</div>
-          </aside>
+                <button
+                  type="button"
+                  data-testid="nav-layout-toggle"
+                  aria-pressed={layout === 'optimized'}
+                  className={layout === 'optimized' ? 'on' : undefined}
+                  title={`两种布局并行到 ${NAV_LAYOUT_PARALLEL_UNTIL}，可以随时切回`}
+                  onClick={() => switchLayout('optimized')}
+                >
+                  {NAV_LAYOUT_LABELS.optimized}
+                </button>
+              </div>
+              <div style={{ marginTop: 8, fontSize: 11, color: 'var(--mute)', padding: '0 8px' }}>{sideNote}</div>
+            </aside>
+          )}
+          {main}
+        </div>
+        {narrow && (
+          <DemoMobileNav
+            currentPage={currentPage}
+            onNavigate={go}
+            onQuickAction={quickAction}
+            viewSwitch={viewSwitch}
+            hiddenPages={hiddenPages}
+            extraItems={helpOn ? [HELP_ITEM] : []}
+            note={sideNote}
+          />
         )}
-        {main}
       </div>
-      {narrow && (
-        <DemoMobileNav
-          currentPage={currentPage}
-          onNavigate={go}
-          onQuickAction={quickAction}
-          viewSwitch={viewSwitch}
-          hiddenPages={hiddenPages}
-          extraItems={helpOn ? [HELP_ITEM] : []}
-          note={sideNote}
-        />
+
+      {/* 电脑端右上角悬浮的「新建」（「工作台合并」开关打开时，所有页面都有）：手机端不显示，底部导航里已经有「新建」。
+          点开后打开应用原有的快速新建窗口，并预设对应的类型。这两样用应用自己的样式，所以放在演示界面（.dl）之外 */}
+      {floatingCreateOn && (
+        <>
+          <FloatingCreateButton visible={!narrow} onCreate={openQuickCreate} />
+          <QuickCreateModal open={quickCreateOpen} onClose={closeQuickCreate} initialType={quickCreateType} />
+        </>
       )}
-    </div>
+    </>
   );
 }
 
@@ -279,7 +319,7 @@ function listPageContent(
 }
 
 /**
- * 进入优化布局时默认用「我的视角」（与演示一致），离开优化布局时恢复原来的查看对象。
+ * 进入新布局（试用）时默认用「我的视角」（与演示一致），离开新布局（试用）时恢复原来的查看对象。
  * 只在这个外壳里设置默认值，不改 hooks 和 store：
  * - 进入时如果正在看某位成员（包括本人），保持原来的选择；只有处在「团队整体视图」时才改为只看本人。
  * - 用户在侧栏切到「管理者视角」后不会被改回来（只在进入时设置一次）。

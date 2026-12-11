@@ -9,13 +9,14 @@ import {
   X, Moon, Sun, Monitor, Minus, Maximize2, Download, Check, Smartphone,
 } from 'lucide-react';
 import { promptInstall, getInstallGuide, isStandaloneMode, detectInstallPlatform, trackInstallFunnel, type InstallPlatform } from '@/lib/pwaInstall';
+import { themeDisplayName, type Theme } from '@/hooks/useTheme';
 
 export interface MobileMoreSheetProps {
   open: boolean;
   onClose: () => void;
   currentPage: string;
   onNavigate: (page: string) => void;
-  theme: 'light' | 'dark' | 'system';
+  theme: Theme;
   onToggleTheme: () => void;
   density: 'comfortable' | 'compact';
   onToggleDensity: () => void;
@@ -106,7 +107,7 @@ export function MobileMoreSheet({ open, onClose, currentPage, onNavigate, theme,
             </div>
             <div className="flex-1">
               <div className="text-sm font-medium">外观</div>
-              <div className="text-xs text-muted-foreground">{theme === 'system' ? '跟随系统' : theme === 'dark' ? '深色模式' : '浅色模式'} · 点击切换</div>
+              <div className="text-xs text-muted-foreground">{themeDisplayName(theme, true)} · 点击切换</div>
             </div>
             <span className="text-xs text-muted-foreground">{theme === 'dark' ? '🌙→☀️' : '→ 🌙'}</span>
           </button>

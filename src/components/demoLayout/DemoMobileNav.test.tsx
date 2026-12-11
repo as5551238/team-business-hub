@@ -1,5 +1,5 @@
 /**
- * 优化布局手机版外壳的渲染测试（DemoShell 在屏幕宽度小于 768 像素时的结构）
+ * 新布局（试用）手机版外壳的渲染测试（DemoShell 在屏幕宽度小于 768 像素时的结构）
  *
  * jsdom 不应用样式表，所以这里只验证结构和行为：窄屏时不渲染左侧栏，底部导航的入口不超过 5 个，
  * 另有一个「＋」；「更多」抽屉收着其余入口。窄屏用 window.innerWidth 加 resize 事件来模拟。
@@ -91,7 +91,7 @@ afterEach(() => {
 
 // ---------- 测试 ----------
 
-describe('优化布局的手机版外壳（屏幕宽度小于 768 像素）', () => {
+describe('新布局（试用）的手机版外壳（屏幕宽度小于 768 像素）', () => {
   it('窄屏时不渲染左侧栏；底部导航的入口不超过 5 个，另有一个「＋」新建按钮', () => {
     const view = renderShell('dashboard');
     expect(view.container.querySelector('.side')).toBeNull();
@@ -210,9 +210,11 @@ describe('优化布局的手机版外壳（屏幕宽度小于 768 像素）', ()
     renderShell('goals');
     fireEvent.click(screen.getByTestId('demo-mobile-layout'));
     const panel = screen.getByRole('dialog', { name: '布局' });
-    expect(within(panel).getByTestId('nav-layout-toggle').textContent).toBe('优化布局');
+    // 两个选项的名称与应用其他地方相同：现有布局、新布局（试用）
+    expect(within(panel).getByTestId('nav-layout-toggle').textContent).toBe('新布局（试用）');
+    expect(within(panel).getByTestId('nav-layout-toggle-current').textContent).toBe('现有布局');
 
-    // 测试环境里布局总开关是关闭的，navLayout 会注入样式把「优化布局」按钮隐藏，所以这里按 data-testid 取
+    // 两个选项按 data-testid 取（与左侧栏里的布局切换相同）
     fireEvent.click(within(panel).getByTestId('nav-layout-toggle'));
     expect(mockToggleLayout).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog', { name: '布局' })).toBeNull();

@@ -78,6 +78,51 @@
     --color-card: #1E293B;
     --color-sidebar: #0F172A;
   }
+
+  /* ── 施耐德风格主题（可选）──
+   * 只有自己选择了这个主题（根元素带 data-theme="schneider"）时才生效，上面两套主题保持不变。
+   * 只换颜色、圆角和阴影，不改布局。深绿色侧边栏，绿色主色，很浅的绿色页面底色，白色卡片。
+   * 主色、成功、警告、信息、错误都选得足够深，上面的白字和白底上的彩色的字都看得清。
+   * 颜色写成「色相 饱和度 亮度」，与上面两套的写法相同；变量与 :root 一一对应，没有遗漏。 */
+  :root[data-theme="schneider"] {
+    --background: 145 30% 95%;
+    --foreground: 155 35% 9%;
+    --card: 0 0% 100%;
+    --card-foreground: 155 35% 9%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 155 35% 9%;
+    --primary: 152 82% 21%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 145 22% 91%;
+    --secondary-foreground: 155 35% 9%;
+    --muted: 145 22% 91%;
+    --muted-foreground: 152 15% 33%;
+    --accent: 145 22% 91%;
+    --accent-foreground: 155 35% 9%;
+    --destructive: 8 72% 40%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 145 18% 81%;
+    --input: 145 18% 81%;
+    --ring: 152 82% 21%;
+    /* 按钮和输入框的圆角小一些，更利落（卡片用的固定圆角不变） */
+    --radius: 0.375rem;
+    --sidebar: 155 65% 5%;
+    --sidebar-foreground: 145 40% 94%;
+    --sidebar-accent: 152 64% 16%;
+    --success: 152 80% 25%;
+    --success-foreground: 0 0% 100%;
+    --warning: 36 100% 28%;
+    --warning-foreground: 0 0% 100%;
+    --info: 192 85% 28%;
+    --info-foreground: 0 0% 100%;
+    --color-bg: #ffffff;
+    --color-fg: #0f1f18;
+    --color-muted: #486155;
+    --color-accent: #0a6138;
+    --color-border: #c6d7cd;
+    --color-card: #ffffff;
+    --color-sidebar: #04150e;
+  }
 }
 
 @layer base {
@@ -267,3 +312,13 @@
     min-width: 36px;
   }
 }
+
+/* ===== 施耐德风格主题的阴影 =====
+ * 只有选择了施耐德风格主题（根元素带 data-theme="schneider"）时生效，换成更轻、略带绿色调的阴影。
+ * 写在 @layer 外面是为了盖过 Tailwind 自带的阴影。这里只改阴影本身：
+ * 元素的描边环（ring）照旧；元素自己指定了阴影颜色时（例如 shadow-primary/20），仍然用它自己的颜色。 */
+:root[data-theme="schneider"] .shadow-sm { --tw-shadow: 0 1px 2px 0 var(--tw-shadow-color, hsl(155 40% 8% / 0.05)); }
+:root[data-theme="schneider"] .shadow { --tw-shadow: 0 1px 3px 0 var(--tw-shadow-color, hsl(155 40% 8% / 0.07)), 0 1px 2px -1px var(--tw-shadow-color, hsl(155 40% 8% / 0.06)); }
+:root[data-theme="schneider"] .shadow-md { --tw-shadow: 0 3px 6px -1px var(--tw-shadow-color, hsl(155 40% 8% / 0.07)), 0 1px 3px -1px var(--tw-shadow-color, hsl(155 40% 8% / 0.06)); }
+:root[data-theme="schneider"] .shadow-lg { --tw-shadow: 0 6px 12px -2px var(--tw-shadow-color, hsl(155 40% 8% / 0.08)), 0 2px 6px -2px var(--tw-shadow-color, hsl(155 40% 8% / 0.06)); }
+:root[data-theme="schneider"] .shadow-xl { --tw-shadow: 0 12px 20px -4px var(--tw-shadow-color, hsl(155 40% 8% / 0.10)), 0 4px 8px -3px var(--tw-shadow-color, hsl(155 40% 8% / 0.06)); }

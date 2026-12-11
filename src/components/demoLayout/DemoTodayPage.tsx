@@ -3,17 +3,26 @@
  *
  * 顶部标签：我的今日 · 主要部分 / 业务现况 / 风险智能 / 后续计划 / 甘特图 / 团队。
  * 「我的今日」在 DemoTodayMy 里；其余标签都在这里。
+ * 谁能看到哪些标签按应用里的权限规则判断（lib/assistant/scope.ts），与现有布局的工作台一致：
+ * 「业务现况」「风险智能」「团队」只有管理员能用；请求打开的标签对当前用户不可用时，显示「我的今日」。
+ *
+ * 工作台合并（开关 wbmerge）：「后续计划」并入「我的今日」——标签栏里去掉「后续计划」，
+ * 在「我的今日」最后追加应用原有的「本周和以后」卡片；有地方请求打开「后续计划」时改为显示「我的今日」。
+ * 开关关闭时一切与原来相同。
  */
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import type { CollabUser } from '@/lib/collab';
 import { useStore } from '@/store/useStore';
+import { NAV_LAYOUT_LABELS } from '@/lib/navLayout';
+import { useAssistantFeatures, isFeatureOn } from '@/lib/assistant/core';
+import WeekAndBeyondCard from '@/components/dashboard/WeekAndBeyondCard';
 import { calcMemberLoads } from '@/lib/resourceBottleneck';
 import { consumeDashboardTabRequest, DASHBOARD_TAB_EVENT } from '@/lib/dashboardTab';
 import {
   RECOGNITION_TYPES, buildRecognitionNotifications, claimHelpRequest, dayKey, helpContent,
   isClaimedHelpRequest, isHelpRequest, openHelpRequests, recentRecognitions, type RecognitionType,
 } from '@/lib/interactions';
-import { canUseDashboardTab, resolveDashboardTab } from '@/lib/assistant/scope';
+import { canUseDashboardTab, canUseTeamFeatures, type ScopeViewer } from '@/lib/assistant/scope';
 import { DemoMask, DemoModal, DemoToast, Pbar } from './DemoUi';
 import { demoToast } from './DemoShared';
 import { useDemoView, useEscapeClose, useKpis } from './DemoBoardView';
@@ -36,6 +45,31 @@ const REQUEST_TAB: Record<string, Tab> = {
   myToday: 'my', conversational: 'my', business: 'biz', riskAI: 'risk', plans: 'plan', gantt: 'gantt', team: 'team',
 };
 
+/** 演示里的标签对应应用里工作台的页签名。权限规则（lib/assistant/scope.ts）用的是应用里的页签名 */
+const APP_TAB: Record<Tab, string> = { my: 'myToday', biz: 'business', risk: 'riskAI', plan: 'plans', gantt: 'gantt', team: 'team' };
+
+/**
+ * 某人能否使用新布局工作台的某个标签，与现有布局用同一套规则（lib/assistant/scope.ts）：
+ * 「业务现况」「风险智能」只有管理员能用；「团队」是团队层面的功能，同样只有管理员能用。
+ * 「个人聚焦与可见范围」开关关闭时所有人都能用（与原来一致）。
+ */
+function canUseTab(viewer: ScopeViewer | null | undefined, tab: Tab): boolean {
+  return tab === 'team' ? canUseTeamFeatures(viewer) : canUseDashboardTab(viewer, APP_TAB[tab]);
+}
+
+/**
+ * 请求的页签对应到演示的标签；不是工作台的页签时返回 null（与原来一样，忽略这个请求）。
+ * 工作台合并后，「后续计划」（应用里的页签名是 plans，见 pages/dashboard/mergedTabs.ts）并入「我的今日」，
+ * 请求打开它时改为「我的今日」。
+ */
+function requestedTab(requested: string | null | undefined, planMerged: boolean): Tab | null {
+  if (!requested || !REQUEST_TAB[requested]) return null;
+  return planMerged && requested === 'plans' ? 'my' : REQUEST_TAB[requested];
+}
+
+// 应用原有的详情面板很重（附件、AI 对话等），点开一条任务时才加载
+const ItemDetailPanel = lazy(() => import('@/components/ItemDetailPanel').then(m => ({ default: m.ItemDetailPanel })));
+
 /** 别人正在查看的页面在「日程与协作」里的叫法 */
 const PAGE_LABEL: Record<string, string> = {
   dashboard: '工作台', goals: '目标', projects: '项目中心', tasks: '任务中心', knowledge: '知识库', partner: '伙伴', insight: '报告', admin: '设置',
@@ -51,39 +85,72 @@ interface DemoTodayPageProps {
 
 export default function DemoTodayPage({ onPageChange, onlineUsers }: DemoTodayPageProps) {
   const { state } = useStore();
+  // 订阅功能开关：管理员切换「工作台合并」后，标签和内容立即更新
+  useAssistantFeatures();
   const viewer = state.currentUser;
   const currentId = viewer?.id ?? '';
-  // 个人聚焦：「业务现况」「风险智能」只对管理员开放；请求打开的标签对当前用户不可用时，显示「我的今日」
+  // 工作台合并（上面已经订阅了开关变化，这里读到的是最新值）：「后续计划」并入「我的今日」
+  const planMerged = isFeatureOn('wbmerge');
+  // 个人聚焦：「业务现况」「风险智能」「团队」只对管理员开放；请求打开的标签对当前用户不可用时，显示「我的今日」
   const [tab, setTab] = useState<Tab>(() => {
-    const requested = consumeDashboardTabRequest();
-    const initial = requested ? REQUEST_TAB[requested] ?? 'my' : 'my';
-    return resolveDashboardTab(viewer, initial, 'my' as Tab);
+    const initial = requestedTab(consumeDashboardTabRequest(), planMerged) ?? 'my';
+    return canUseTab(viewer, initial) ? initial : 'my';
   });
 
   useEffect(() => {
     const onRequest = (event: Event) => {
-      const next = (event as CustomEvent).detail as string | undefined;
-      if (next && REQUEST_TAB[next]) setTab(resolveDashboardTab(viewer, REQUEST_TAB[next], 'my' as Tab));
+      const next = requestedTab((event as CustomEvent).detail as string | undefined, planMerged);
+      if (next) setTab(canUseTab(viewer, next) ? next : 'my');
     };
     window.addEventListener(DASHBOARD_TAB_EVENT, onRequest);
     return () => window.removeEventListener(DASHBOARD_TAB_EVENT, onRequest);
-    // 切换用户后可用的标签可能不同，所以跟着当前用户重新监听
-  }, [viewer]);
+    // 切换用户后可用的标签可能不同，所以跟着当前用户重新监听；开关变化后，请求打开「后续计划」时显示哪个标签也跟着变
+  }, [viewer, planMerged]);
+
+  // 正停在「后续计划」时打开了「工作台合并」：改为显示「我的今日」（开关再关闭时回到原来的标签）
+  // 正停在自己不能使用的标签上时（例如切换用户、或者重新打开「个人聚焦」开关），同样改为显示「我的今日」
+  const shownTab: Tab = planMerged && tab === 'plan' ? 'my' : canUseTab(viewer, tab) ? tab : 'my';
 
   return (
     <>
       <h1>工作台</h1>
-      <p className="sub">优化布局：「我的今日」是工作台的主要部分。原有的概览内容作为标签保留。</p>
+      <p className="sub">{NAV_LAYOUT_LABELS.optimized}：「我的今日」是工作台的主要部分。原有的概览内容作为标签保留。</p>
       <div className="tabs">
-        {TABS.filter(([key]) => canUseDashboardTab(viewer, key)).map(([key, label]) => (
-          <button key={key} type="button" className={tab === key ? 'on' : undefined} onClick={() => setTab(key)}>
+        {TABS.filter(([key]) => (key !== 'plan' || !planMerged) && canUseTab(viewer, key)).map(([key, label]) => (
+          <button key={key} type="button" className={shownTab === key ? 'on' : undefined} onClick={() => setTab(key)}>
             {label}{key === 'my' ? ' · 主要部分' : ''}
           </button>
         ))}
       </div>
-      {tab === 'my' && <DemoTodayMy key={currentId} onPageChange={onPageChange} />}
-      {tab === 'team' && <TeamTab onlineUsers={onlineUsers} />}
-      {tab !== 'my' && tab !== 'team' && <SubView tab={tab} />}
+      {shownTab === 'my' && <DemoTodayMy key={currentId} onPageChange={onPageChange} />}
+      {/* 工作台合并：「本周和以后」放在「我的今日」的最后 */}
+      {shownTab === 'my' && planMerged && <DemoWeekAndBeyond />}
+      {shownTab === 'team' && <TeamTab onlineUsers={onlineUsers} />}
+      {shownTab !== 'my' && shownTab !== 'team' && <SubView tab={shownTab} />}
+    </>
+  );
+}
+
+/**
+ * 「本周和以后」（工作台合并）：原「后续计划」里的「即将到期」，复用应用原有的卡片，放在「我的今日」的最后。
+ * 列出谁的任务由卡片自己按当前的查看范围决定（团队整体视图下是整个团队的任务，查看某位成员时是这位成员的），
+ * 与现有布局里是同一张卡片、同一个规则。点一条任务，打开应用原有的详情面板。
+ */
+function DemoWeekAndBeyond() {
+  const [detailId, setDetailId] = useState<string | null>(null);
+  return (
+    <>
+      {/* 应用原有的界面：与「打开完整页面」的内容一样放在 .dl-legacy 里，颜色变量才是应用自己的（见 DemoShellBase.css） */}
+      <div className="dl-legacy" style={{ marginTop: 16 }}>
+        <WeekAndBeyondCard onOpenDetail={id => setDetailId(id)} />
+      </div>
+      {detailId !== null && (
+        <Suspense fallback={null}>
+          <div className="dl-legacy">
+            <ItemDetailPanel isOpen itemType="task" itemId={detailId} onClose={() => setDetailId(null)} />
+          </div>
+        </Suspense>
+      )}
     </>
   );
 }

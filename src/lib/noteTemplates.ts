@@ -106,3 +106,19 @@ export function deleteCustomTemplate(id: string): boolean {
 export function findTemplate(id: string): NoteTemplate | null {
   return listNoteTemplates().find(t => t.id === id) || null;
 }
+
+/** 笔记面板里「全部文件夹」这个选项的值 */
+export const ALL_FOLDERS = '全部';
+
+/** 没有指定文件夹时，新建的笔记放进这里 */
+export const DEFAULT_NOTE_FOLDER = '工作';
+
+/**
+ * 新建的笔记保存到哪个文件夹（普通新建和从模板新建共用这一条规则）。
+ * - 当前选中了某个具体文件夹：笔记进入这个文件夹
+ * - 当前选中的是「全部」：从模板新建的笔记使用模板自带的文件夹，普通新建的笔记放进「工作」
+ */
+export function resolveNewNoteFolder(folderFilter: string, template?: NoteTemplate | null): string {
+  if (folderFilter && folderFilter !== ALL_FOLDERS) return folderFilter;
+  return template?.folder || DEFAULT_NOTE_FOLDER;
+}

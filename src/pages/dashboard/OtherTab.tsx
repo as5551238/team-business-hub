@@ -1,5 +1,10 @@
 /**
- * 其他 Tab — 快捷操作 + 常用网址 + 团队工作量 + 最近动态
+ * 其他 Tab — 快捷操作 + 团队工作量 + 常用网址 + 最近动态 + 回收站
+ *
+ * 「工作台合并」开关打开后这个页签不再出现，其中的内容这样安排（见 MyTodayMergedExtras）：
+ * - 团队工作量、常用网址、最近动态沿用这里的界面，分别以 TeamWorkloadCard、BookmarksWidget、RecentActivityCard 并入「我的今日」
+ * - 快捷操作由右上角悬浮的「新建」按钮承担
+ * 开关关闭时，这个页签的界面和顺序与原来完全相同。
  */
 import { useState, useMemo, useEffect } from 'react';
 import { Target, FolderKanban, ListTodo, Plus, Users, Zap, Globe, Search, Edit2, Trash2, ExternalLink, ChevronUp, ChevronDown } from 'lucide-react';
@@ -22,8 +27,8 @@ function saveBookmarksToLS(bms: BookmarkType[]) {
   try { localStorage.setItem(BOOKMARK_LS_KEY, JSON.stringify(bms)); } catch {}
 }
 
-// ── 书签 Widget ──
-function BookmarksWidget() {
+// ── 书签 Widget（「其他」页签和合并后的「我的今日 · 更多」共用） ──
+export function BookmarksWidget() {
   const { bookmarks, addBookmark, updateBookmark, deleteBookmark, reorderBookmarks } = useBookmarks();
   const [activeCat, setActiveCat] = useState('全部');
   const [showAdd, setShowAdd] = useState(false);
@@ -148,19 +153,9 @@ function BookmarksWidget() {
   );
 }
 
-// ── 主组件 ──
-export default function OtherTab({ onOpenDetail, onPageChange }: DashboardTabProps) {
-  const { state, memberTasks, getMemberName, getAvatar, isTeamView, viewingMember } = useFilteredData();
-
-  const handleQuickAction = (action: string) => {
-    const pageMap: Record<string, string> = { newGoal: 'goals', newProject: 'projects', newTask: 'tasks' };
-    onPageChange(pageMap[action]);
-  };
-
-  const recentActivities = useMemo(() => {
-    if (isTeamView) return state.activities.slice(0, 6);
-    return state.activities.filter(a => a.memberId === viewingMember?.id).slice(0, 6);
-  }, [state.activities, isTeamView, viewingMember]);
+// ── 团队工作量（「其他」页签和合并后的「我的今日」共用，合并后只有管理员能看到） ──
+export function TeamWorkloadCard() {
+  const { state, memberTasks } = useFilteredData();
 
   const memberTaskCounts = useMemo(() => {
     const countsMap = new Map<string, { active: number; done: number }>();
@@ -176,6 +171,91 @@ export default function OtherTab({ onOpenDetail, onPageChange }: DashboardTabPro
   }, [state.members, memberTasks]);
 
   const teamWorkloadSorted = useMemo(() => memberTaskCounts.filter(m => m.total > 0).sort((a, b) => b.active - a.active), [memberTaskCounts]);
+
+  return (
+    <div className="bg-card rounded-xl border border-border shadow-sm" data-testid="team-workload-card">
+      <div className="flex items-center justify-between px-4 md:px-5 py-4 border-b border-border"><div className="flex items-center gap-2"><Users size={18} className="text-indigo-500" /><h2 className="font-semibold text-sm md:text-base">团队工作量</h2></div></div>
+      <div className="divide-y divide-border">
+          {memberTaskCounts.length === 0 ? (
+            <div className="px-5 py-10 text-center text-muted-foreground text-sm">暂无成员数据</div>
+          ) : teamWorkloadSorted.map(({ member, active, done, total }) => {
+            const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+            return (
+              <div key={member.id} className="px-4 md:px-5 py-3.5">
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center gap-2">
+                    <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary">{member.avatar}</div>
+                    <span className="text-sm font-medium">{member.name}</span>
+                  </div>
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <span className="text-orange-600 font-medium">{active} 进行中</span>
+                    <span>·</span>
+                    <span className="text-green-600">{done} 完成</span>
+                  </div>
+                </div>
+                <div className="h-2 bg-muted rounded-full overflow-hidden"><div className="h-full bg-primary rounded-full transition-all" style={{ width: `${pct}%` }} /></div>
+              </div>
+            );
+          })}
+      </div>
+    </div>
+  );
+}
+
+// ── 最近动态（「其他」页签和合并后的「我的今日 · 更多」共用） ──
+/** 团队整体视图下列出所有人的动态，否则只列正在查看的那位成员的动态 */
+export function RecentActivityCard({ onOpenDetail }: { onOpenDetail: DashboardTabProps['onOpenDetail'] }) {
+  const { state, isTeamView, viewingMember, getMemberName, getAvatar } = useFilteredData();
+
+  const recentActivities = useMemo(() => {
+    if (isTeamView) return state.activities.slice(0, 6);
+    return state.activities.filter(a => a.memberId === viewingMember?.id).slice(0, 6);
+  }, [state.activities, isTeamView, viewingMember]);
+
+  return (
+    <div className="bg-card rounded-xl border border-border shadow-sm" data-testid="recent-activity-card">
+      <div className="flex items-center justify-between px-4 md:px-5 py-4 border-b border-border"><h2 className="font-semibold text-sm md:text-base">最近动态</h2></div>
+      <div className="divide-y divide-border">
+          {recentActivities.length === 0 && <div className="px-5 py-10 text-center text-muted-foreground text-sm">暂无动态</div>}
+          {recentActivities.map(activity => (
+            <div key={activity.id} className="px-4 md:px-5 py-3 flex items-start gap-3 hover:bg-muted/30 transition-colors cursor-pointer" onClick={() => {
+              if (activity.targetType === 'goal' || activity.targetType === 'project' || activity.targetType === 'task') onOpenDetail(activity.targetId, activity.targetType);
+            }}>
+              <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary flex-shrink-0">{getAvatar(activity.memberId) || '?'}</div>
+              <div className="flex-1 min-w-0">
+                <div className="text-sm"><span className="font-medium">{getMemberName(activity.memberId)}</span><span className="text-muted-foreground"> {actionLabels[activity.action] || activity.action} </span><span className="font-medium">{activity.targetTitle}</span></div>
+                <div className="text-xs text-muted-foreground mt-0.5">{activity.details} · {new Date(activity.createdAt).toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
+              </div>
+              <span className={`text-xs px-2 py-0.5 rounded-full flex-shrink-0 ${activity.targetType === 'goal' ? 'bg-blue-50 text-blue-600' : activity.targetType === 'project' ? 'bg-emerald-50 text-emerald-600' : 'bg-purple-50 text-purple-600'}`}>
+                {activity.targetType === 'goal' ? '目标' : activity.targetType === 'project' ? '项目' : '任务'}
+              </span>
+            </div>
+          ))}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 「工作台合并」后从「其他」页签保留下来的三块：常用网址、最近动态、回收站。
+ * 显示在「我的今日」底部的「更多」里，界面与原「其他」页签里的相同。
+ */
+export function MergedOtherSections({ onOpenDetail }: { onOpenDetail: DashboardTabProps['onOpenDetail'] }) {
+  return (
+    <div className="space-y-6" data-testid="merged-other-sections">
+      <BookmarksWidget />
+      <RecentActivityCard onOpenDetail={onOpenDetail} />
+      <RecycleBin />
+    </div>
+  );
+}
+
+// ── 主组件 ──
+export default function OtherTab({ onOpenDetail, onPageChange }: DashboardTabProps) {
+  const handleQuickAction = (action: string) => {
+    const pageMap: Record<string, string> = { newGoal: 'goals', newProject: 'projects', newTask: 'tasks' };
+    onPageChange(pageMap[action]);
+  };
 
   return (
     <div className="space-y-6">
@@ -199,57 +279,13 @@ export default function OtherTab({ onOpenDetail, onPageChange }: DashboardTabPro
       </div>
 
       {/* 团队工作量 */}
-      <div className="bg-card rounded-xl border border-border shadow-sm">
-        <div className="flex items-center justify-between px-4 md:px-5 py-4 border-b border-border"><div className="flex items-center gap-2"><Users size={18} className="text-indigo-500" /><h2 className="font-semibold text-sm md:text-base">团队工作量</h2></div></div>
-        <div className="divide-y divide-border">
-          {memberTaskCounts.length === 0 ? (
-            <div className="px-5 py-10 text-center text-muted-foreground text-sm">暂无成员数据</div>
-          ) : teamWorkloadSorted.map(({ member, active, done, total }) => {
-            const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-            return (
-              <div key={member.id} className="px-4 md:px-5 py-3.5">
-                <div className="flex items-center justify-between mb-2">
-                  <div className="flex items-center gap-2">
-                    <div className="w-7 h-7 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary">{member.avatar}</div>
-                    <span className="text-sm font-medium">{member.name}</span>
-                  </div>
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <span className="text-orange-600 font-medium">{active} 进行中</span>
-                    <span>·</span>
-                    <span className="text-green-600">{done} 完成</span>
-                  </div>
-                </div>
-                <div className="h-2 bg-muted rounded-full overflow-hidden"><div className="h-full bg-primary rounded-full transition-all" style={{ width: `${pct}%` }} /></div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      <TeamWorkloadCard />
 
       {/* 常用网址 */}
       <BookmarksWidget />
 
       {/* 最近动态 */}
-      <div className="bg-card rounded-xl border border-border shadow-sm">
-        <div className="flex items-center justify-between px-4 md:px-5 py-4 border-b border-border"><h2 className="font-semibold text-sm md:text-base">最近动态</h2></div>
-        <div className="divide-y divide-border">
-          {recentActivities.length === 0 && <div className="px-5 py-10 text-center text-muted-foreground text-sm">暂无动态</div>}
-          {recentActivities.map(activity => (
-            <div key={activity.id} className="px-4 md:px-5 py-3 flex items-start gap-3 hover:bg-muted/30 transition-colors cursor-pointer" onClick={() => {
-              if (activity.targetType === 'goal' || activity.targetType === 'project' || activity.targetType === 'task') onOpenDetail(activity.targetId, activity.targetType);
-            }}>
-              <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center text-xs font-bold text-primary flex-shrink-0">{getAvatar(activity.memberId) || '?'}</div>
-              <div className="flex-1 min-w-0">
-                <div className="text-sm"><span className="font-medium">{getMemberName(activity.memberId)}</span><span className="text-muted-foreground"> {actionLabels[activity.action] || activity.action} </span><span className="font-medium">{activity.targetTitle}</span></div>
-                <div className="text-xs text-muted-foreground mt-0.5">{activity.details} · {new Date(activity.createdAt).toLocaleString('zh-CN', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}</div>
-              </div>
-              <span className={`text-xs px-2 py-0.5 rounded-full flex-shrink-0 ${activity.targetType === 'goal' ? 'bg-blue-50 text-blue-600' : activity.targetType === 'project' ? 'bg-emerald-50 text-emerald-600' : 'bg-purple-50 text-purple-600'}`}>
-                {activity.targetType === 'goal' ? '目标' : activity.targetType === 'project' ? '项目' : '任务'}
-              </span>
-            </div>
-          ))}
-        </div>
-      </div>
+      <RecentActivityCard onOpenDetail={onOpenDetail} />
 
       {/* 回收站 */}
       <RecycleBin />

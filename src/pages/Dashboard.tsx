@@ -4,6 +4,7 @@ import { consumeDashboardTabRequest, DASHBOARD_TAB_EVENT } from '@/lib/dashboard
  * Tab: 我的今日 / 业务现况 / 风险智能 / 后续计划 / 甘特图 / 其他
  * 非管理员默认"我的今日"，管理员/经理默认"业务现况"
  * 侧栏布局开关：优化布局默认打开「我的今日」，并多一个「团队」标签；现有布局的界面与行为保持不变
+ * 工作台合并（开关 wbmerge）：「后续计划」「其他」两个页签并入「我的今日」，页签栏里不再有它们；开关关闭时一切与原来相同
  */
 import { GreetingCard, AssistantTodayPanels, WeeklyProgressCard } from '@/components/assistant/AssistantPanels';
 import { TeamRhythmCard, MyPrivacyCard } from '@/components/assistant/TeamRhythm';
@@ -20,6 +21,7 @@ import { isManagerRole } from '@/lib/roleUtils';
 import { useAssistantFeatures, isFeatureOn } from '@/lib/assistant/core';
 import { canUseDashboardTab, defaultDashboardTab, resolveDashboardTab } from '@/lib/assistant/scope';
 import { useOpenDetailRequests } from '@/hooks/useOpenDetailRequests';
+import { mergeDashboardTab, withoutMergedTabs } from './dashboard/mergedTabs';
 
 // ── 懒加载 Tab 组件 ──
 const MyTodayTab = lazy(() => import('./dashboard/MyTodayTab'));
@@ -43,6 +45,8 @@ const ReviewPanel = lazy(() => import('@/components/review/ReviewPanel').then(m 
 // 用懒加载，现有布局不会加载这两段代码
 const TodayBoard = lazy(() => import('@/components/dashboard/today/TodayBoard'));
 const TeamInteractions = lazy(() => import('@/components/dashboard/today/TeamInteractions'));
+// 工作台合并（开关 wbmerge）后追加在「我的今日」最后的内容：只在开关打开、显示「我的今日」时加载
+const MyTodayMergedExtras = lazy(() => import('@/components/dashboard/MyTodayMergedExtras'));
 
 const TEAM_SECTIONS: { key: string; title: string; icon: typeof TrendingUp; Panel: ComponentType }[] = [
   { key: 'teamload', title: '团队负载', icon: BarChart3, Panel: TeamLoadPanel },
@@ -89,6 +93,8 @@ export default function Dashboard({ onPageChange }: DashboardProps) {
   const { isTeamView, viewingMember } = useViewingMember();
   // 订阅功能开关：「个人聚焦与可见范围」切换后，页签和默认页签立即跟着变化
   useAssistantFeatures();
+  // 工作台合并（上面已经订阅了开关变化，这里读到的是最新值）：「后续计划」「其他」并入「我的今日」
+  const merged = isFeatureOn('wbmerge');
 
   // 侧栏布局开关。useNavLayout 用来订阅布局变化（在其他窗口切换时触发重新渲染）；
   // 本窗口在侧栏里切换不会触发 storage 事件，所以每次渲染都用 getNavLayout() 读最新值，
@@ -115,7 +121,8 @@ export default function Dashboard({ onPageChange }: DashboardProps) {
   // 「团队」只在优化布局存在。如果切回现有布局时正停在「团队」，按现有布局的默认标签显示
   // 个人聚焦：员工和经理不显示「业务现况」「风险智能」两个页签；请求打开的页签对当前用户不可用时，显示默认页签
   const requestedTab: DashboardTab = selectedTab === 'team' && layout !== 'optimized' ? 'conversational' : selectedTab;
-  const tab = resolveDashboardTab(state.currentUser, requestedTab, defaultTab);
+  // 工作台合并：请求打开「后续计划」或「其他」（包括保存在会话存储里的请求和事件）时，改为显示「我的今日」
+  const tab = resolveDashboardTab(state.currentUser, mergeDashboardTab(requestedTab, merged), defaultTab);
   // P1 精选化：移动端 3 高频 Tab + 「更多」下拉（对标飞书顶部 Tab 收纳范式）
   const isMobile = useSyncExternalStore(
     useCallback(cb => { const mql = window.matchMedia('(max-width: 767px)'); mql.addEventListener('change', cb); return () => mql.removeEventListener('change', cb); }, []),
@@ -126,9 +133,10 @@ export default function Dashboard({ onPageChange }: DashboardProps) {
   // 「团队」在优化布局下从「更多」里打开；现有布局的「更多」仍是原来的 4 个
   const MORE_TABS: DashboardTab[] = layout === 'optimized' ? ['riskAI', 'plans', 'gantt', 'other', 'team'] : ['riskAI', 'plans', 'gantt', 'other'];
   const MOBILE_QUICK_TABS = QUICK_TABS.filter(k => canUseDashboardTab(state.currentUser, k));
-  const MOBILE_MORE_TABS = MORE_TABS.filter(k => canUseDashboardTab(state.currentUser, k));
-  // 标签栏：「团队」只在优化布局显示
-  const visibleTabItems = (layout === 'optimized' ? tabItems : CURRENT_TAB_ITEMS).filter(t => canUseDashboardTab(state.currentUser, t.key));
+  // 工作台合并：手机端「更多」里不再出现「后续计划」「其他」
+  const MOBILE_MORE_TABS = withoutMergedTabs(MORE_TABS, merged).filter(k => canUseDashboardTab(state.currentUser, k));
+  // 标签栏：「团队」只在优化布局显示；工作台合并后不再出现「后续计划」「其他」
+  const visibleTabItems = withoutMergedTabs(layout === 'optimized' ? tabItems : CURRENT_TAB_ITEMS, merged).filter(t => canUseDashboardTab(state.currentUser, t.key));
   const activeInMore = MOBILE_MORE_TABS.includes(tab);
   const [showMoreTabs, setShowMoreTabs] = useState(false);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
@@ -323,6 +331,15 @@ export default function Dashboard({ onPageChange }: DashboardProps) {
                 <AssistantTodayPanels />
                 <MyPrivacyCard />
                 <MyTodayTab onOpenDetail={openDetail} onPageChange={onPageChange} />
+                {/* 工作台合并：「我的今日」原有的卡片全部保留、顺序不变，新内容追加在它们后面
+                    （本周和以后、团队工作量、更多）。单独兜住加载和错误，不影响上面的原有卡片 */}
+                {merged && (
+                  <TabErrorBoundary name="我的今日的新增内容">
+                    <Suspense fallback={null}>
+                      <MyTodayMergedExtras onOpenDetail={openDetail} />
+                    </Suspense>
+                  </TabErrorBoundary>
+                )}
               </Suspense>
             </TabErrorBoundary>
           )}

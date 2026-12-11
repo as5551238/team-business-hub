@@ -1,5 +1,5 @@
 /**
- * 项目中心（优化布局）
+ * 项目中心（新布局（试用））
  *
  * 对照演示（TBH回归初衷总纲Demo.html）的 viewProjects、viewProj、closure、spcCard、aiReview、toolsHtml，
  * 以及新建项目弹层和 openModal、openDrawer。页面结构、类名和文字沿用演示，数据换成应用里的真实数据：
@@ -7,9 +7,11 @@
  * - 方法与步骤进度、闭环、复核助手、横向展开、SPC 提示的处理记录：lib/methods、lib/projectMethods（保存在本人设备上）
  * - 相似项目：lib/spread；控制图：lib/spc
  * 新建项目、生成调查任务和预防任务、把经验沉淀到知识库，都调用 store 里现有的 action。
+ * 列表另有批量操作（开关 batch 打开时，见 DemoBatch）。
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useStore } from '@/store/useStore';
+import { usePermissions } from '@/store/hooks';
 import type { Action } from '@/store/types';
 import type { Project } from '@/types';
 import {
@@ -25,6 +27,7 @@ import { findSimilarProjects } from '@/lib/spread';
 import { MIN_SPC_POINTS, controlLimits, formatNumber, outOfControlIndices, pickSpcTask, type ControlLimits, type SpcPoint } from '@/lib/spc';
 import { DemoDrawer, DemoMask, DemoModal, DemoToast, Pbar } from './DemoUi';
 import { demoLog, demoToast, isSpcOn, turnSpcOn } from './DemoShared';
+import { DemoBatchHead, DemoBatchToolbar, DemoRowCheckbox, useDemoBatch } from './DemoBatch';
 
 /** 演示里弹层内输入框和下拉框的样式 */
 const INPUT_STYLE = { width: '100%', border: '1px solid var(--line)', borderRadius: 9, padding: '7px 9px' } as const;
@@ -38,6 +41,7 @@ type AddProjectPayload = Extract<Action, { type: 'ADD_PROJECT' }>['payload'];
 
 export function DemoProjectsPage() {
   const { state, dispatch } = useStore();
+  const { can } = usePermissions();
   const { goals, members, projects, currentUser } = state;
   const uid = currentUser?.id;
 
@@ -69,7 +73,10 @@ export function DemoProjectsPage() {
     bumpVersion(value => value + 1);
   }, [state.projects]);
 
-  const visibleProjects = projects.filter(p => !p.deletedAt);
+  const allProjects = projects.filter(p => !p.deletedAt);
+  // 列表批量操作（新）：受开关 batch 控制。开关打开且没有勾选「显示已完成」时，已完成的项目不显示；开关关闭时就是 allProjects
+  const batch = useDemoBatch('project', allProjects, can('projects_edit'), can('projects_delete'));
+  const visibleProjects = batch.rows;
   const activeGoals = goals.filter(g => !g.deletedAt);
   const goalTitleOf = (id: string | null) => (id ? goals.find(g => g.id === id && !g.deletedAt)?.title ?? '' : '');
   const memberNameOf = (id: string | null | undefined) => (id ? members.find(m => m.id === id)?.name ?? '未知' : '未指定');
@@ -166,6 +173,9 @@ export function DemoProjectsPage() {
         <>
           <h1>项目中心</h1>
           <p className="sub">页面保持不变。新增的只有一处：新建项目时，可以选一种做事方法。</p>
+          {/* 列表批量操作（新）：标题下方是「显示已完成（N）」「全选」和「批量操作」；开关 batch 关闭时不显示 */}
+          {batch.on && <DemoBatchHead batch={batch} />}
+          <DemoBatchToolbar batch={batch} />
           <div className="card">
             <div className="card-h">
               <h2>全部项目</h2>
@@ -182,6 +192,9 @@ export function DemoProjectsPage() {
                 goalTitle={goalTitleOf(project.goalId)}
                 ownerName={memberNameOf(project.leaderId)}
                 onOpen={() => openProject(project.id)}
+                checkbox={batch.batchMode ? (
+                  <DemoRowCheckbox title={project.title} selected={batch.isSelected(project.id)} onToggle={() => batch.toggleSelect(project.id)} />
+                ) : undefined}
               />
             ))}
           </div>
@@ -234,12 +247,13 @@ export function DemoProjectsPage() {
   );
 }
 
-/** 项目列表里的一行 */
-function ProjectRow({ project, goalTitle, ownerName, onOpen }: {
+/** 项目列表里的一行。进入批量模式后，行首多一个勾选框（checkbox）；点勾选框不会打开项目 */
+function ProjectRow({ project, goalTitle, ownerName, onOpen, checkbox }: {
   project: Project;
   goalTitle: string;
   ownerName: string;
   onOpen: () => void;
+  checkbox?: ReactNode;
 }) {
   const record = getMethodState(project.id);
   const method = record ? getMethod(record.methodId) : undefined;
@@ -251,12 +265,15 @@ function ProjectRow({ project, goalTitle, ownerName, onOpen }: {
       tabIndex={0}
       onClick={onOpen}
       onKeyDown={event => {
+        // 只处理焦点在这一行上时的按键：焦点在行内的勾选框上时（例如按空格键勾选），不打开项目
+        if (event.target !== event.currentTarget) return;
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
           onOpen();
         }
       }}
     >
+      {checkbox}
       <div className="t">
         <b>{project.title}</b>
         <div className="krs">

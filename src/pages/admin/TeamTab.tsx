@@ -1,10 +1,31 @@
 // TeamTab 组件 - 团队管理
-import { useState, useMemo } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { useStore } from '@/store/useStore';
 import { usePermissions } from '@/store/hooks';
-import { Users, Plus, Shield, Briefcase, Mail, Calendar, Trash2, ChevronDown, ChevronUp, Edit2, Save, X, Phone, MessageCircle, User, Copy, RefreshCw, Check } from 'lucide-react';
+import { Users, Plus, Shield, Briefcase, Mail, Calendar, Trash2, ChevronDown, ChevronUp, Edit2, Save, X, Phone, MessageCircle, User, Copy, RefreshCw, Check, KeyRound } from 'lucide-react';
 import type { MemberRole, Permission, PermissionModule } from '@/types';
 import { inputCls, roleLabels, roleColors, permissionDesc, allPermissions, getRoleDefaultPermission, memberToEditForm, type EditForm } from './constants';
+import { isFeatureOnNoMaster } from '@/lib/assistant/core';
+import { clearPasswordChecked, fetchPasswordStatus, resetPasswordByAdmin, type PasswordStatus, type ResetPasswordResult } from '@/lib/accountPassword';
+import { AdminPasswordStep } from '@/components/account/PasswordStep';
+
+/** 重置密码的结果说明（给管理员看）；锁定时要带上等待的秒数，单独处理 */
+const RESET_PASSWORD_TEXT: Record<Exclude<ResetPasswordResult['kind'], 'locked'>, string> = {
+  ok: '已重置，该成员下次登录时需要重新设置密码',
+  not_admin: '只有管理员可以重置密码',
+  no_member: '没有找到这位成员的信息',
+  admin_password_required: '请先设置管理密码，再来重置成员密码。',
+  admin_password_wrong: '管理密码不正确。',
+  audit_failed: '重置没有完成，请稍后再试或联系负责人。',
+  unavailable: '密码功能暂时不可用，请稍后再试',
+};
+function resetPasswordText(result: ResetPasswordResult): string {
+  return result.kind === 'locked' ? `管理密码输错次数过多，请 ${result.waitSeconds} 秒后再试。` : RESET_PASSWORD_TEXT[result.kind];
+}
+/** 云端的查询结果换算成「管理员有没有管理密码」；查不到时不知道 */
+function toAdminPwdState(status: PasswordStatus): 'set' | 'none' | 'unknown' {
+  return status.kind === 'set' ? 'set' : status.kind === 'none' ? 'none' : 'unknown';
+}
 
 export function TeamTab() {
   const { state, dispatch } = useStore();
@@ -17,6 +38,27 @@ export function TeamTab() {
   const [addForm, setAddForm] = useState({ name: '', nickname: '', wechatId: '', phone: '', email: '', role: 'member' as MemberRole, department: '' });
   const [copied, setCopied] = useState(false);
   const [regenerating, setRegenerating] = useState(false);
+  // 账号密码（所有设备一致）：管理员重置某位成员的登录密码。这里只显示重置成功的提示，失败的原因显示在窗口里
+  const [resettingId, setResettingId] = useState<string | null>(null);
+  const [resetMessage, setResetMessage] = useState<{ memberId: string; text: string } | null>(null);
+  // 重置前要输入管理员自己的管理密码，云端核对通过后才执行
+  const [resetTarget, setResetTarget] = useState<{ id: string; name: string } | null>(null);
+  const [adminPassword, setAdminPassword] = useState('');
+  const [resetError, setResetError] = useState('');
+  // 管理员自己的管理密码：只用于重置成员密码
+  const adminId = isAdmin && isFeatureOnNoMaster('acpwd') && currentUser ? currentUser.id : null;
+  const [adminPwdState, setAdminPwdState] = useState<'set' | 'none' | 'unknown'>('unknown');
+  const [adminPwdOpen, setAdminPwdOpen] = useState(false);
+  const [adminPwdBusy, setAdminPwdBusy] = useState(false);
+  const [adminPwdMsg, setAdminPwdMsg] = useState('');
+
+  useEffect(() => {
+    if (!adminId) return;
+    let alive = true;
+    // 打开团队页时问一次：管理员有没有管理密码（决定入口按钮上的文字）
+    fetchPasswordStatus(adminId).then(status => { if (alive) setAdminPwdState(toAdminPwdState(status)); });
+    return () => { alive = false; };
+  }, [adminId]);
 
   const currentTeam = state.teams.find(t => t.id === state.currentTeamId);
 
@@ -72,6 +114,51 @@ export function TeamTab() {
   }
   function handleToggleStatus(member: { id: string; status: string }) {
     dispatch({ type: 'UPDATE_MEMBER', payload: { id: member.id, updates: { status: member.status === 'active' ? 'inactive' as const : 'active' as const } } });
+  }
+  /** 账号密码：打开重置窗口，需要管理员输入自己的管理密码 */
+  function handleResetPassword(memberId: string, name: string) {
+    if (!isAdmin || !currentUser || resettingId || adminPwdOpen) return;
+    setResetMessage(null);
+    setAdminPassword('');
+    setResetError('');
+    setResetTarget({ id: memberId, name });
+  }
+  function closeResetPassword() {
+    if (resettingId) return; // 正在重置时不能关窗口，等云端给出结果
+    setResetTarget(null);
+    setAdminPassword('');
+    setResetError('');
+  }
+  /** 确认重置：云端核对管理密码通过后才执行 */
+  async function confirmResetPassword() {
+    if (!resetTarget || !currentUser || resettingId) return;
+    // 没有输入管理密码时不请求云端，免得白白计一次输错
+    if (!adminPassword) { setResetError('请输入管理密码'); return; }
+    setResettingId(resetTarget.id);
+    const result = await resetPasswordByAdmin(resetTarget.id, currentUser.id, adminPassword);
+    // 管理密码用完就清掉，不在界面上保留
+    setAdminPassword('');
+    setResettingId(null);
+    if (result.kind === 'ok') {
+      // 这位成员的密码已经没有了；这台设备上如果记着「他已核对过密码」，一并清掉
+      clearPasswordChecked(resetTarget.id);
+      setResetMessage({ memberId: resetTarget.id, text: resetPasswordText(result) });
+      setResetTarget(null);
+      return;
+    }
+    setResetError(resetPasswordText(result));
+  }
+  /** 打开「设置管理密码」。打开页面时没查到结果的，现在再查一次 */
+  async function openAdminPassword() {
+    if (!adminId || adminPwdBusy) return;
+    setAdminPwdMsg('');
+    if (adminPwdState === 'unknown') {
+      setAdminPwdBusy(true);
+      const status = await fetchPasswordStatus(adminId);
+      setAdminPwdBusy(false);
+      setAdminPwdState(toAdminPwdState(status));
+    }
+    setAdminPwdOpen(true);
   }
   function startEditing(member: any) { setEditingId(member.id); setEditForm(memberToEditForm(member)); }
   function cancelEditing() { setEditingId(null); }
@@ -164,6 +251,21 @@ export function TeamTab() {
                 <div><div className="text-xs font-medium text-muted-foreground mb-1">权限说明</div><span className={`text-xs px-1.5 py-0.5 rounded ${roleColors[member.role]}`}><Shield size={10} className="inline mr-1" />{permissionDesc[member.role]}</span></div>
                 {canEdit && <button onClick={() => startEditing(member)} className="text-xs px-3 py-1.5 rounded-lg border border-primary text-primary hover:bg-primary/5 font-medium flex items-center gap-1"><Edit2 size={12} /> 编辑信息</button>}
                 {hasPermission('team_manage') && <button onClick={e => { e.stopPropagation(); handleDeleteMember(member.id, member.name); }} className="text-xs px-3 py-1.5 rounded-lg border border-red-200 text-red-600 hover:bg-red-50 flex items-center gap-1"><Trash2 size={12} /> 删除成员</button>}
+                {/* 账号密码：管理员可以重置非管理员成员的登录密码；开关关闭时不显示 */}
+                {isAdmin && isFeatureOnNoMaster('acpwd') && member.role !== 'admin' && (
+                  <button
+                    type="button"
+                    data-testid={`reset-password-${member.id}`}
+                    disabled={resettingId === member.id}
+                    onClick={e => { e.stopPropagation(); handleResetPassword(member.id, member.name); }}
+                    className="min-h-[36px] text-xs px-3 py-1.5 rounded-lg border border-amber-300 text-amber-700 hover:bg-amber-50 flex items-center gap-1 disabled:opacity-50"
+                  >
+                    <KeyRound size={12} /> {resettingId === member.id ? '正在重置...' : '重置密码'}
+                  </button>
+                )}
+                {resetMessage && resetMessage.memberId === member.id && (
+                  <div role="status" data-testid="reset-password-msg" className="text-xs rounded-lg px-3 py-2 text-green-700 bg-green-50">{resetMessage.text}</div>
+                )}
               </div>
             )}
             {isAdmin && selectedMember === member.id && member.role !== 'admin' && (
@@ -255,8 +357,29 @@ export function TeamTab() {
               <div className="text-xs text-muted-foreground">{currentUser.department} · {roleLabels[currentUser.role]}</div>
               <div className="text-xs text-muted-foreground mt-0.5">{currentUser.phone} · {currentUser.email}</div>
             </div>
-            <button onClick={() => setSelectedMember(currentUser.id)} className="text-xs px-3 py-1.5 rounded-lg border border-primary text-primary hover:bg-primary/5">编辑我的信息</button>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {/* 管理密码只用于重置成员密码；开关关闭时不显示 */}
+              {adminId && (
+                <button
+                  type="button"
+                  data-testid="admin-password-entry"
+                  onClick={openAdminPassword}
+                  disabled={adminPwdBusy}
+                  className="min-h-[36px] text-xs px-3 py-1.5 rounded-lg border border-amber-300 text-amber-700 hover:bg-amber-50 flex items-center gap-1 disabled:opacity-50"
+                >
+                  <KeyRound size={12} /> {adminPwdState === 'set' ? '修改管理密码' : '设置管理密码'}
+                </button>
+              )}
+              <button onClick={() => setSelectedMember(currentUser.id)} className="text-xs px-3 py-1.5 rounded-lg border border-primary text-primary hover:bg-primary/5">编辑我的信息</button>
+            </div>
           </div>
+          {/* 还没有设置管理密码时提醒尽快设置：在管理员设置之前，别人可能用管理员的姓名登录并抢先设置，再用它重置成员的密码 */}
+          {adminId && adminPwdState === 'none' && (
+            <div role="note" data-testid="admin-password-hint" className="mt-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+              请尽快设置。在你设置之前，别人可能用你的姓名登录并抢先设置管理密码，请留意。
+            </div>
+          )}
+          {adminPwdMsg && <div role="status" data-testid="admin-password-msg" className="mt-3 text-xs text-green-700 bg-green-50 rounded-lg px-3 py-2">{adminPwdMsg}</div>}
         </div>
       )}
       <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
@@ -266,6 +389,45 @@ export function TeamTab() {
           {inactiveMembers.length > 0 && <div className="px-5 py-3 bg-muted/30"><div className="text-xs font-medium text-muted-foreground mb-2">已停用</div>{inactiveMembers.map(m => renderMemberCard(m, false))}</div>}
         </div>
       </div>
+      {resetTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div className="fixed inset-0 bg-black/50" data-testid="reset-password-backdrop" onClick={closeResetPassword} />
+          <div role="dialog" aria-modal="true" aria-label="重置登录密码" data-testid="reset-password-dialog" className="relative bg-card rounded-xl shadow-xl border border-border w-full max-w-sm p-6 space-y-4">
+            <h3 className="font-semibold">重置登录密码</h3>
+            <p className="text-sm text-muted-foreground text-left">重置后，「{resetTarget.name}」下次登录时需要重新设置密码。请输入你的管理密码以确认。</p>
+            <div>
+              <label htmlFor="reset-admin-password" className="block text-sm font-medium mb-1 text-left">你的管理密码</label>
+              <input
+                id="reset-admin-password"
+                type="password"
+                data-testid="reset-admin-password"
+                autoComplete="off"
+                className="w-full border border-border rounded-lg px-3 py-2.5 text-sm min-h-[36px] focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary"
+                placeholder="请输入你的管理密码"
+                value={adminPassword}
+                onChange={e => { setAdminPassword(e.target.value); setResetError(''); }}
+                onKeyDown={e => { if (e.key === 'Enter') confirmResetPassword(); }}
+              />
+            </div>
+            {resetError && <div role="alert" data-testid="reset-password-error" className="text-sm text-red-600 bg-red-50 rounded-lg px-3 py-2 text-left">{resetError}</div>}
+            <div className="flex justify-end gap-3">
+              <button type="button" data-testid="reset-password-cancel" onClick={closeResetPassword} disabled={resettingId !== null} className="min-h-[36px] px-4 py-2 rounded-lg text-sm font-medium hover:bg-muted disabled:opacity-50">取消</button>
+              <button type="button" data-testid="reset-password-confirm" onClick={confirmResetPassword} disabled={resettingId !== null} className="min-h-[36px] px-4 py-2 rounded-lg text-sm font-medium bg-amber-600 text-white hover:bg-amber-600/90 disabled:opacity-50">
+                {resettingId ? '正在重置...' : '确认重置'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {adminPwdOpen && (
+        <AdminPasswordStep
+          userId={adminId ?? ''}
+          memberName={currentUser?.name}
+          hasPassword={adminPwdState === 'set' ? true : adminPwdState === 'none' ? false : null}
+          onSaved={() => { setAdminPwdOpen(false); setAdminPwdState('set'); setAdminPwdMsg(adminPwdState === 'set' ? '管理密码已修改' : '管理密码已设置'); }}
+          onBack={() => setAdminPwdOpen(false)}
+        />
+      )}
       {showAddDialog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="fixed inset-0 bg-black/50" onClick={() => setShowAddDialog(false)} />

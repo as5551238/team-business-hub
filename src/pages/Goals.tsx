@@ -25,11 +25,20 @@ import { DirectionBar } from '@/components/goals/DirectionBar';
 import { PersonalGoalsCard } from '@/components/goals/PersonalGoalsCard';
 import { GoalUpdates, GoalUpdatesPicker } from '@/components/goals/GoalUpdates';
 import { DEFAULT_VIEW_MODE } from '@/lib/defaultViews';
+import { isFeatureOn, useAssistantFeatures } from '@/lib/assistant/core';
+import { applyShowDoneFilter } from '@/lib/batchOps';
+import { useBatchOps, useShowDonePref } from '@/components/batch/useBatchOps';
+import { BatchToolbar } from '@/components/batch/BatchToolbar';
+import { BatchListControls } from '@/components/batch/BatchListControls';
 
 export default function Goals() {
   const { state, dispatch } = useStore();
   const { getName: getMemberName } = useMemberLookup();
   const { can } = usePermissions();
+  // 列表批量操作（新）：受开关 batch 控制；开关关闭时，页面与原来完全一致
+  useAssistantFeatures();
+  const batchOn = isFeatureOn('batch');
+  const [showDone, setShowDone] = useShowDonePref('goal', batchOn);
   const { tags } = useTags();
   const { isTeamView, viewingMember, viewingMemberId, setViewingMember } = useViewingMember();
   const { onlineUsers } = useCollabPresence(state.currentUser?.id || '', state.currentUser?.name || '');
@@ -78,7 +87,8 @@ export default function Goals() {
   const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
 
   // filteredGoals MUST be declared before useEffect that references it (TDZ fix)
-  const filteredGoals = useMemo(() => {
+  // matchedGoals 是应用了原有筛选条件的目标
+  const matchedGoals = useMemo(() => {
     let result = state.goals.filter(g => !g.deletedAt);
     if (selectedStatuses.size > 0) result = result.filter(g => selectedStatuses.has(g.status));
     if (selectedPriorities.size > 0) result = result.filter(g => selectedPriorities.has(g.priority));
@@ -111,6 +121,19 @@ export default function Goals() {
     }
     return result;
   }, [state.goals, selectedStatuses, selectedPriorities, selectedLevels, selectedCategories, selectedTags, selectedMembers, searchText, timeRange, todayStr, isTeamView, viewingMember]);
+
+  // 「显示已完成」没有勾选时，不显示已完成的目标；状态筛选里明确选了「已完成」时照常显示。功能开关关闭时原样返回
+  const shownGoals = useMemo(
+    () => applyShowDoneFilter(matchedGoals, { enabled: batchOn, showDone, doneInStatusFilter: selectedStatuses.has('done') }),
+    [matchedGoals, batchOn, showDone, selectedStatuses],
+  );
+  const filteredGoals = shownGoals.visible;
+
+  const batchOps = useBatchOps({
+    enabled: batchOn, kind: 'goal', slice: state, dispatch,
+    canEdit: can('goals_edit'), canDelete: can('goals_delete'),
+    batchMode, selectedIds, setSelectedIds, visibleItems: filteredGoals,
+  });
 
   // P3#11 fix: reset focusedId when it's no longer in the filtered list
   useEffect(() => {
@@ -285,9 +308,16 @@ export default function Goals() {
             </span>
           )}
           <EmptyState title="管理团队目标，确保业务方向一致性" compact />
+          {batchOn && (
+            <BatchListControls
+              showDone={showDone} onShowDoneChange={setShowDone} hiddenDone={shownGoals.hiddenDone}
+              batchMode={batchMode} hasItems={filteredGoals.length > 0}
+              allSelected={batchOps.allSelected} someSelected={batchOps.someSelected} onSelectAll={batchOps.selectAll}
+            />
+          )}
         </div>
         <div className="flex items-center gap-2">
-          {batchMode && selectedIds.size > 0 && (
+          {!batchOn && batchMode && selectedIds.size > 0 && (
             <div className="flex items-center gap-2 bg-primary/5 border border-primary/20 rounded-lg px-3 py-1.5 mr-2">
               <span className="text-xs font-medium">已选 {selectedIds.size} 项</span>
                <button className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => { if (!can('goals_delete')) return; handleBatchDelete(); }}>
@@ -324,6 +354,15 @@ export default function Goals() {
           </button>
         </div>
       </div>
+
+      {batchOn && !showKpi && batchMode && (batchOps.selected.length > 0 || batchOps.undo || batchOps.notice) && (
+        <BatchToolbar
+          kind="goal" selected={batchOps.selected} slice={state} members={activeMembers}
+          canEdit={can('goals_edit')} canDelete={can('goals_delete')}
+          undo={batchOps.undo} notice={batchOps.notice}
+          onRun={batchOps.run} onUndo={batchOps.undoLast} onClear={batchOps.clearSelection} onNotice={batchOps.showNotice}
+        />
+      )}
 
       {/* 优化布局专属：标题区下方的「目标 | 指标」切换。现有布局下不渲染 */}
       {layout === 'optimized' && (

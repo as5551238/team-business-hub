@@ -37,6 +37,65 @@
 }
 
 /* ======================================================================
+ * 开关打开后新增的内容
+ * 「列表批量操作（新）」的操作栏、「工作台合并」的「本周和以后」卡片都是应用原有的组件，
+ * 与上面「打开完整页面」的内容一样放在 .dl-legacy 里：颜色变量按 index.css 还原，
+ * 输入框的文字颜色也不会被最前面的规则改成黑色。
+ * ====================================================================== */
+
+/* 列表页标题下方的批量操作行：「显示已完成」「全选」在左，「批量操作」按钮在右；放不下时换行 */
+.dl .dl-batch-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0 0 12px;
+}
+
+/* 批量模式下列表行上的勾选框：大小不变，可点范围向四周扩大（做法与「今天的焦点」的完成框相同） */
+.dl .dl-row-check {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.dl .dl-row-check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  cursor: pointer;
+}
+.dl .dl-row-check::after {
+  content: "";
+  position: absolute;
+  inset: -10px;
+  border-radius: 12px;
+}
+
+/* ======================================================================
+ * 右上角悬浮的「新建」按钮（「工作台合并」开关打开时，见 DemoShell）
+ * 按钮固定在窗口右上角，占住的位置是：距右边界 16 到 60 像素、距顶部 6 到 50 像素。
+ * 外壳在最外层加上 dl-floating-create，在这个位置留白，不压住已有的按钮。
+ * 768 像素以下不显示这个按钮（底部导航里已经有「新建」），所以下面两条规则只在电脑宽度生效。
+ * ====================================================================== */
+
+/* 768 到 960 像素：左侧栏变成页面顶部的一行（见 demo.css），品牌、视角切换和导航按钮从左往右排，
+   右上角可能是导航按钮。这一行右侧留出 80 像素，里面的内容不会排到悬浮按钮下面 */
+@media (min-width: 768px) and (max-width: 960px) {
+  .dl.dl-floating-create .side { padding-right: 80px; }
+}
+
+/* 961 像素以上：左侧栏在左边，右上角是页面内容。按演示做的页面在按钮的高度内只有左边的标题；
+   应用原有的页面（直接放在页面内容区里的 .dl-legacy，例如帮助、Agent 协作）第一行会紧贴在按钮下面，
+   这里在上方多留一点距离 */
+@media (min-width: 961px) {
+  .dl.dl-floating-create .main > .dl-legacy { padding-top: 12px; }
+}
+
+/* ======================================================================
  * 手机版外壳
  * 屏幕宽度小于 768 像素时，DemoShell 在最外层加上 dl-mobile，不再渲染左侧栏（.side），
  * 改为渲染顶部标题栏（DemoMobileTopbar）和底部导航栏（DemoMobileNav）。

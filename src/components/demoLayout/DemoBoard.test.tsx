@@ -108,9 +108,12 @@ describe('DemoBoardData', () => {
 // ---------- 页面 ----------
 
 describe('工作台（DemoTodayPage）', () => {
-  it('显示六个标签和「我的今日」的各张卡片，焦点里是今天的任务', () => {
+  it('显示五个标签（工作台合并后没有「后续计划」）和「我的今日」的各张卡片，焦点里是今天的任务', () => {
     render(<DemoTodayPage />);
-    for (const text of ['工作台', '我的今日 · 主要部分', '业务现况', '风险智能', '后续计划', '甘特图', '团队']) expect(screen.getByText(text)).toBeTruthy();
+    for (const text of ['工作台', '我的今日 · 主要部分', '业务现况', '风险智能', '甘特图', '团队']) expect(screen.getByText(text)).toBeTruthy();
+    // 「后续计划」并入「我的今日」（开关 wbmerge，默认打开）：标签栏里没有它，取而代之的是「本周和以后」
+    expect(screen.queryByRole('button', { name: '后续计划' })).toBeNull();
+    expect(screen.getByTestId('week-and-beyond-card')).toBeTruthy();
     for (const text of ['今天的焦点', '伙伴的建议', '收进任何东西', '与我相关', '需要我回应', '收到的认可']) expect(screen.getByText(text)).toBeTruthy();
     expect(screen.getByText('完成天津过程审核报告')).toBeTruthy();
     // 演示在「管理者视角」下不显示「习惯与生活」（myToday 里的 if (S.who === 'me')）

@@ -1,4 +1,4 @@
-import { useNavLayout, getNavLayout, inMainNav, navLabel, NAV_LAYOUT_LABELS, NAV_LAYOUT_PARALLEL_UNTIL, type NavLayout } from '@/lib/navLayout';
+import { useNavLayout, getNavLayout, inMainNav, navLabel, NAV_LAYOUT_LABELS, NAV_LAYOUT_PARALLEL_UNTIL, NAV_V2_ENABLED, type NavLayout } from '@/lib/navLayout';
 import React, { useState, useMemo, useCallback, useEffect, useRef, useSyncExternalStore, lazy, Suspense } from 'react';
 import { useStore } from '@/store/useStore';
 import { useViewingMember, useMemberLookup, useActiveMembers, usePermissions } from '@/store/hooks';
@@ -19,6 +19,11 @@ import { MobileShell, useIsMobileViewport } from '@/components/mobile/MobileShel
 import { isH5Mode } from '@/lib/h5Mode';
 import { PWAInstallPrompt } from '@/components/PWAInstallPrompt';
 import { MobileMoreSheet } from '@/components/layout/MobileMoreSheet';
+import { ThemeMenu } from '@/components/ThemeMenu';
+import { FloatingCreateButton, type FloatingCreateKind } from '@/components/layout/FloatingCreateButton';
+import { isItemDeleted } from '@/lib/deletedItems';
+import { resetOfflineBanner, useOfflineBannerDismissed } from '@/lib/offlineBanner';
+import type { ConnectionMode } from '@/store/types';
 // 「我的成长」抽屉只在打开时才加载，新增面板的代码不进入首屏脚本
 const GrowthDrawer = lazy(() => import('@/components/assistant/AssistantPanels').then(m => ({ default: m.GrowthDrawer })));
 import { useAssistantFeatures, isFeatureOn, uid } from '@/lib/assistant/core';
@@ -42,7 +47,7 @@ import {
   Settings, Cloud, CloudOff, Loader2, FileText, Eye, Users2,
   LogOut, BookOpen, Building2, PanelLeftClose, PanelLeft,
   ChevronsLeft, ChevronsRight, Plus, Minus, Maximize2, Edit2, Trash2, Check,
-  Moon, Sun, Monitor, Sparkles, MessageSquare, Bot, CircleHelp
+  Sparkles, MessageSquare, Bot, CircleHelp
 } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { CURRENT_USER_KEY } from '@/store/types';
@@ -80,6 +85,46 @@ function sidebarItemsOf(layout: NavLayout): typeof navItems {
 }
 
 // --- Extracted React.memo sub-components ---
+
+/** 侧边栏底部的布局切换：两个选项并排（现有布局 / 新布局（试用）），当前布局高亮；点当前布局不重复切换 */
+function LayoutSwitch({ layout, onToggle }: { layout: NavLayout; onToggle: () => void }) {
+  const optionClass = (active: boolean) => `flex-1 rounded-md px-2 py-1.5 text-xs transition-colors ${active ? 'bg-sidebar-accent text-white font-medium' : 'text-sidebar-foreground/60 hover:text-sidebar-foreground'}`;
+  return (
+    <div role="group" aria-label="布局切换" data-testid="nav-layout-switch">
+      <button type="button" onClick={() => { if (layout !== 'current') onToggle(); }}
+        aria-pressed={layout === 'current'}
+        data-testid="nav-layout-toggle-current"
+        className={optionClass(layout === 'current')}>
+        {NAV_LAYOUT_LABELS.current}
+      </button>
+      <button type="button" onClick={() => { if (layout !== 'optimized') onToggle(); }}
+        aria-pressed={layout === 'optimized'}
+        data-testid="nav-layout-toggle"
+        title={'两种布局并行到 ' + NAV_LAYOUT_PARALLEL_UNTIL + '，可以随时切回'}
+        className={optionClass(layout === 'optimized')}>
+        {NAV_LAYOUT_LABELS.optimized}
+      </button>
+    </div>
+  );
+}
+
+/** 侧边栏底部连接状态那一行的文字 */
+function connectionLabel(mode: ConnectionMode, pendingWrites: number): string {
+  return mode === 'supabase' ? '云端同步' : mode === 'loading' ? '连接中...' : mode === 'offline' ? `网络离线${pendingWrites > 0 ? ` · ${pendingWrites}项待同步` : ''}` : '本地模式';
+}
+
+/** 侧边栏底部连接状态那一行的文字颜色 */
+function connectionLabelClass(mode: ConnectionMode): string {
+  return mode === 'supabase' ? 'text-green-400' : mode === 'loading' ? 'text-amber-400' : mode === 'offline' ? 'text-red-400' : 'text-white/40';
+}
+
+/** 侧边栏底部连接状态那一行的图标 */
+function ConnectionIcon({ mode }: { mode: ConnectionMode }) {
+  if (mode === 'supabase') return <Cloud size={14} className="text-green-400" />;
+  if (mode === 'loading') return <Loader2 size={14} className="animate-spin text-amber-400" />;
+  if (mode === 'offline') return <CloudOff size={14} className="text-red-400" />;
+  return <CloudOff size={14} className="text-white/40" />;
+}
 
 interface MemberFilterDropdownProps {
   isTeamView: boolean;
@@ -266,11 +311,15 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
   const assistantFeatures = useAssistantFeatures();
   // 「帮助与更新说明」：所有角色都能用，入口受同名开关控制
   const helpOn = assistantFeatures.master && assistantFeatures.on.help;
+  // 电脑端右上角悬浮的「新建」按钮：受「工作台合并」开关控制（上面已经订阅了开关变化，这里读到的是最新值）
+  const floatingCreateOn = isFeatureOn('wbmerge');
   const [offlineWrites, setOfflineWrites] = useState(0);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
   const [quickCreateOpen, setQuickCreateOpen] = useState(false);
   const [quickCreateType, setQuickCreateType] = useState<'task' | 'goal' | 'project' | 'note'>('task');
+  // 离线横幅关闭后，侧边栏底部的「网络离线」一行才可以点击（点一下重新显示横幅）
+  const offlineBannerDismissed = useOfflineBannerDismissed();
   const [density, setDensity] = useState<DensityMode>(() => {
     try { const d = localStorage.getItem('tbh-density'); if (d === 'comfortable' || d === 'compact') return d; } catch {} return 'comfortable';
   });
@@ -288,9 +337,10 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
   const user = state.currentUser;
   const isAdmin = isAdminRole(user?.role);
   const unreadCount = useMemo(() => state.notifications.filter(n => !n.read).length, [state.notifications]);
-  const overdueCount = useMemo(() => { const today = new Date().toISOString().split('T')[0]; return state.tasks.filter(t => (t.leaderId === user?.id || (t.supporterIds ?? []).includes(user?.id || '')) && t.status !== 'done' && t.status !== 'cancelled' && t.dueDate && t.dueDate < today).length; }, [state.tasks, user?.id]);
-  const activeGoalsCount = useMemo(() => state.goals.filter(g => g.status === 'in_progress').length, [state.goals]);
-  const activeProjectsCount = useMemo(() => state.projects.filter(p => p.status === 'in_progress').length, [state.projects]);
+  // 侧边栏上的数量只统计没有删除的事项（删除后的事项仍留在列表里，带有 deletedAt）
+  const overdueCount = useMemo(() => { const today = new Date().toISOString().split('T')[0]; return state.tasks.filter(t => !isItemDeleted(t) && (t.leaderId === user?.id || (t.supporterIds ?? []).includes(user?.id || '')) && t.status !== 'done' && t.status !== 'cancelled' && t.dueDate && t.dueDate < today).length; }, [state.tasks, user?.id]);
+  const activeGoalsCount = useMemo(() => state.goals.filter(g => !isItemDeleted(g) && g.status === 'in_progress').length, [state.goals]);
+  const activeProjectsCount = useMemo(() => state.projects.filter(p => !isItemDeleted(p) && p.status === 'in_progress').length, [state.projects]);
   const visibleMembers = isAdmin ? activeMembers : activeMembers.filter(m => m.id === currentUser?.id);
   // Memoize visibleMembers for React.memo props comparison
   const visibleMembersMemo = useMemo(() => visibleMembers, [isAdmin, activeMembers, currentUser?.id]);
@@ -359,6 +409,8 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
       const today = new Date().toISOString().split('T')[0];
       const existingKeys = new Set(notifsRef.current.map(n => n.relatedId + ':' + n.type));
       for (const t of tasksRef.current) {
+        // 已删除的任务不再生成提醒
+        if (isItemDeleted(t)) continue;
         if (!t.reminderDate || t.status === 'done' || t.status === 'cancelled') continue;
         if (t.leaderId !== user?.id && !(t.supporterIds ?? []).includes(user?.id || '')) continue;
         if (t.reminderDate <= today) {
@@ -381,6 +433,8 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
       const threeDaysLater = new Date(Date.now() + 3 * 86400000).toISOString().split('T')[0];
       const existingKeys = new Set(notifsRef.current.map(n => n.relatedId + ':' + n.type));
       for (const t of tasksRef.current) {
+        // 已删除的任务不再生成提醒（逾期、即将到期都不生成）
+        if (isItemDeleted(t)) continue;
         if (t.status === 'done' || t.status === 'cancelled') continue;
         if (!t.dueDate) continue;
         if (t.leaderId !== user?.id && !(t.supporterIds ?? []).includes(user?.id || '')) continue;
@@ -396,9 +450,11 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
         // Approaching deadline check (1-3 days)
         else if (t.dueDate <= threeDaysLater) {
           const daysLeft = Math.ceil((new Date(t.dueDate).getTime() - new Date(today).getTime()) / 86400000);
-          const key = t.id + ':approaching';
-          if (existingKeys.has(key)) continue;
-          dispatch({ type: 'ADD_NOTIFICATION', payload: { id: 'napr_' + t.id + '_' + t.dueDate, type: 'sync' as const, title: '任务即将到期', message: `"${t.title}" 将于 ${t.dueDate} 到期（还有${daysLeft}天）`, relatedId: t.id, relatedType: 'task' as const, memberId: currentUser?.id || '', read: false, createdAt: new Date().toISOString() } });
+          // 这条提醒在通知列表里的类型是 sync，按「事项编号:approaching」找不到已经生成的提醒。
+          // 改为按通知编号判断：同一事项在同一截止日期只生成、推送一次（截止日期改了会再提醒一次）
+          const notificationId = 'napr_' + t.id + '_' + t.dueDate;
+          if (notifsRef.current.some(n => n.id === notificationId)) continue;
+          dispatch({ type: 'ADD_NOTIFICATION', payload: { id: notificationId, type: 'sync' as const, title: '任务即将到期', message: `"${t.title}" 将于 ${t.dueDate} 到期（还有${daysLeft}天）`, relatedId: t.id, relatedType: 'task' as const, memberId: currentUser?.id || '', read: false, createdAt: new Date().toISOString() } });
           // Also send WeChat/browser push for approaching deadlines
           try { sendBrowserNotification('任务即将到期', { body: `"${t.title}" 将于${t.dueDate}到期（还有${daysLeft}天）`, tag: 'approaching-' + t.id }); } catch {}
           pushTaskEvent('reminder', { ...t, dueDate: t.dueDate || undefined }, memberLookup.getName);
@@ -407,6 +463,8 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
       // Phase3-P2: Knowledge due-date reminders (approaching / due today / auto-archive)
       const sevenDaysLater = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0];
       for (const k of knowledgeRef.current) {
+        // 已删除的知识库条目同样不再生成提醒，也不会被自动归档
+        if (isItemDeleted(k)) continue;
         if (!k.dueDate) continue;
         const dueDay = k.dueDate.slice(0, 10);
         if (k.status === 'archived' || k.status === 'draft') continue;
@@ -668,6 +726,11 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
     recordAction();
   }, [onPageChange]);
 
+  // 右上角悬浮的「新建」：打开现有的快速新建窗口，并预设对应的类型
+  const handleFloatingCreate = useCallback((kind: FloatingCreateKind) => {
+    setQuickCreateType(kind);
+    setQuickCreateOpen(true);
+  }, []);
   const handleMarkAllRead = useCallback(() => dispatch({ type: 'MARK_ALL_NOTIFICATIONS_READ' }), [dispatch]);
   const handleMarkRead = useCallback((id: string) => dispatch({ type: 'MARK_NOTIFICATION_READ', payload: id }), [dispatch]);
   const handleNotificationNavigate = useCallback((page: Page, itemId: string, itemType: string) => {
@@ -763,27 +826,6 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
           <button className="md:hidden" onClick={() => setSidebarOpen(false)}><X size={18} /></button>
         </div>
 
-        {/* 布局切换：与优化布局一致，放在侧栏顶部的分段控件（两个选项并排，当前布局高亮）。
-            收窄或隐藏侧栏时不显示（与原来的底部开关相同）。总开关关闭时，「优化布局」这个选项会被 navLayout.ts 注入的样式隐藏 */}
-        {!sidebarNarrow && !sidebarCollapsed && (
-          <div className="px-3 pt-3" role="group" aria-label="布局切换">
-            <div className="flex bg-white/5 rounded-lg p-0.5">
-              <button type="button" onClick={() => { if (navLayout !== 'current') toggleLayout(); }}
-                aria-pressed={navLayout === 'current'}
-                className={`flex-1 rounded-md px-2 py-1.5 text-xs transition-colors ${navLayout === 'current' ? 'bg-sidebar-accent text-white font-medium' : 'text-sidebar-foreground/60 hover:text-sidebar-foreground'}`}>
-                {NAV_LAYOUT_LABELS.current}
-              </button>
-              <button type="button" onClick={() => { if (navLayout !== 'optimized') toggleLayout(); }}
-                aria-pressed={navLayout === 'optimized'}
-                data-testid="nav-layout-toggle"
-                title={'两种布局并行到 ' + NAV_LAYOUT_PARALLEL_UNTIL + '，可以随时切回'}
-                className={`flex-1 rounded-md px-2 py-1.5 text-xs transition-colors ${navLayout === 'optimized' ? 'bg-sidebar-accent text-white font-medium' : 'text-sidebar-foreground/60 hover:text-sidebar-foreground'}`}>
-                {NAV_LAYOUT_LABELS.optimized}
-              </button>
-            </div>
-          </div>
-        )}
-
         <nav aria-label="侧边栏" className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
           {sidebarItems.filter(item => {
             if (!inMainNav(item.page, navLayout)) return false;
@@ -828,6 +870,9 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
           </nav>
         {(() => { if (sidebarNarrow || sidebarCollapsed) return null; return (
           <div className="px-3 py-2 border-t border-sidebar-border/40 space-y-1">
+            {/* 布局切换：放在侧边栏底部、「帮助与更新说明」上方，两个选项并排，当前布局高亮。
+                收窄或隐藏侧栏时整个区域不显示。总开关关闭时（构建时设置 VITE_NAV_V2=0）不显示切换 */}
+            {NAV_V2_ENABLED && <LayoutSwitch layout={navLayout} onToggle={toggleLayout} />}
             {navLayout === 'optimized' && canOpenPage(user, 'admin') && (
               <button onClick={() => handlePageClick('admin')} className="w-full flex items-center gap-2 px-3 py-1.5 text-xs text-sidebar-foreground/80 hover:bg-sidebar-accent rounded transition-colors" data-testid="nav-settings" title="设置与管理中心">
                 <Settings size={14} /><span>设置</span>
@@ -844,20 +889,19 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
         <div className={`px-3 py-3 border-t border-white/10 space-y-1 ${sidebarNarrow ? 'flex flex-col items-center' : ''}`}>
           {!sidebarNarrow && !sidebarCollapsed ? (
             <>
-              <div className="flex items-center gap-2 px-3 py-1.5">
-                {connectionMode === 'supabase' ? (
-                  <Cloud size={14} className="text-green-400" />
-                ) : connectionMode === 'loading' ? (
-                  <Loader2 size={14} className="animate-spin text-amber-400" />
-                ) : connectionMode === 'offline' ? (
-                  <CloudOff size={14} className="text-red-400" />
-                ) : (
-                  <CloudOff size={14} className="text-white/40" />
-                )}
-                <span className={`text-xs ${connectionMode === 'supabase' ? 'text-green-400' : connectionMode === 'loading' ? 'text-amber-400' : connectionMode === 'offline' ? 'text-red-400' : 'text-white/40'}`}>
-                  {connectionMode === 'supabase' ? '云端同步' : connectionMode === 'loading' ? '连接中...' : connectionMode === 'offline' ? `网络离线${offlineWrites > 0 ? ` · ${offlineWrites}项待同步` : ''}` : '本地模式'}
-                </span>
-              </div>
+              {/* 网络连接状态。离线横幅被关闭后，这一行变为可以点击：点一下重新显示横幅 */}
+              {offlineBannerDismissed ? (
+                <button type="button" onClick={resetOfflineBanner} title="重新显示网络提示" data-testid="offline-status-reopen"
+                  className="w-full flex items-center gap-2 px-3 py-1.5 rounded hover:bg-sidebar-accent text-left transition-colors">
+                  <ConnectionIcon mode={connectionMode} />
+                  <span className={`text-xs ${connectionLabelClass(connectionMode)}`}>{connectionLabel(connectionMode, offlineWrites)}</span>
+                </button>
+              ) : (
+                <div className="flex items-center gap-2 px-3 py-1.5" data-testid="connection-status">
+                  <ConnectionIcon mode={connectionMode} />
+                  <span className={`text-xs ${connectionLabelClass(connectionMode)}`}>{connectionLabel(connectionMode, offlineWrites)}</span>
+                </div>
+              )}
               {(() => {
                 const level = computeUserLevel();
                 const desc = getLevelDescription(level);
@@ -903,7 +947,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
       </aside>
 
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden pb-14 md:pb-0">
-        <header className="h-14 bg-background border-b border-border flex items-center px-4 gap-4 flex-shrink-0 safe-area-top">
+        <header className={`h-14 bg-background border-b border-border flex items-center pl-4 pr-4 gap-4 flex-shrink-0 safe-area-top ${floatingCreateOn ? 'md:pr-[76px]' : ''}`}>
           <button className="md:hidden p-1.5 -ml-1.5 rounded-md hover:bg-muted" aria-label="切换侧边栏" onClick={() => setSidebarOpen(true)}>
             <Menu size={20} />
           </button>
@@ -970,10 +1014,8 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
           <button className="hidden md:flex p-1.5 rounded-md hover:bg-muted transition-colors" aria-label="切换密度模式" onClick={toggleDensity} title={density === 'comfortable' ? '切换紧凑模式' : '切换舒适模式'}>
             {density === 'comfortable' ? <Maximize2 size={16} className="text-muted-foreground" /> : <Minus size={16} className="text-primary" />}
           </button>
-          {/* Theme toggle: light ↔ dark ↔ system */}
-          <button className="hidden md:flex p-1.5 rounded-md hover:bg-muted transition-colors" aria-label="切换主题" onClick={toggleTheme} title={`当前: ${theme === 'system' ? '跟随系统' : theme === 'dark' ? '暗色模式' : '亮色模式'} (点击切换)`}>
-            {theme === 'dark' ? <Moon size={16} className="text-primary" /> : theme === 'light' ? <Sun size={16} className="text-muted-foreground" /> : <Monitor size={16} className="text-muted-foreground" />}
-          </button>
+          {/* 主题菜单：浅色、深色、跟随系统、施耐德风格主题，点开后选择（只在电脑宽度下显示，与原来的位置相同） */}
+          <ThemeMenu className="hidden md:flex" />
           {/* Online collaborators indicator with page-awareness */}
           {onlineUsers.length > 1 && (
             <div className="hidden md:flex items-center gap-1" title={`${onlineUsers.length} 人在线协作`}>
@@ -1085,6 +1127,9 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
         }}
       />
       <QuickCreateModal open={quickCreateOpen} onClose={() => setQuickCreateOpen(false)} initialType={quickCreateType} />
+      {/* 电脑端右上角悬浮的「新建」：现有布局的所有页面都显示，固定在窗口右上角；手机端不显示（底部导航里已经有快速新建）。
+          新布局（试用）的界面由演示外壳渲染（上面的分支），这里不显示 */}
+      <FloatingCreateButton visible={floatingCreateOn && !isMobile} onCreate={handleFloatingCreate} />
       {/* Mobile long-press context menu */}
       {contextMenu && <MobileContextMenu x={contextMenu.x} y={contextMenu.y} items={contextMenuItems} onClose={() => setContextMenu(null)} onAction={handleContextAction} />}
       {showGrowth && <Suspense fallback={null}><GrowthDrawer onClose={() => setShowGrowth(false)} /></Suspense>}

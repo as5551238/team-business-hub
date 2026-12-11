@@ -3,6 +3,7 @@ import type { Action } from './types';
 import { supabaseInsert, supabaseUpdate, supabaseDelete, logActivity } from './supabase';
 import { genId } from './utils';
 import { needMutate, reducerCanDelete, notifyAssigned, calcGoalLevel, calcGoalProgress, clampTitle, clampDesc, markPendingDelete, diffAssigned, resolveInheritedPriority, executeAutomationActions, matchCondition, tsNow, validateStatusFlow, fireAutomationRules } from './shared';
+import { isNotificationRelatedTo, removeNotificationsForItem } from './notificationSlice';
 
 export function goalReducer(state: AppState, action: Action): AppState | null {
   switch (action.type) {
@@ -145,7 +146,9 @@ export function goalReducer(state: AppState, action: Action): AppState | null {
     case 'DELETE_GOAL': {
       if (!reducerCanDelete(state, 'goals_delete')) return state;
       const gid = action.payload;
-      const s = needMutate(state, ['goals', 'projects', 'tasks']);
+      // 这个目标有相关通知时才需要同时改动通知列表
+      const hasRelatedNotifications = state.notifications.some(n => isNotificationRelatedTo(n, gid, 'goal'));
+      const s = needMutate(state, hasRelatedNotifications ? ['goals', 'projects', 'tasks', 'notifications'] : ['goals', 'projects', 'tasks']);
       const now = tsNow();
       const deletedGoal = s.goals.find(g => g.id === gid);
       if (deletedGoal) {
@@ -172,6 +175,8 @@ export function goalReducer(state: AppState, action: Action): AppState | null {
           supabaseUpdate('goals', g.id, { parent_id: null, level: 0, updated_at: now });
         });
       }
+      // 这个目标的相关通知（待审批、指派等）一并移除；以后恢复这个目标时不需要恢复通知
+      removeNotificationsForItem(s, gid, 'goal');
       return s;
     }
     case 'RESTORE_GOAL': {

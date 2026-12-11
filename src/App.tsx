@@ -5,6 +5,9 @@ import { isFeatureOn } from '@/lib/assistant/core';
 import { canOpenPage } from '@/lib/assistant/scope';
 import { AdminOnlyNotice } from '@/components/assistant/AdminOnlyNotice';
 import { KEEP_OPTIONS, readLoginState, isLoginValid, persistLogin, clearLoginState, hasDevicePassword, verifyDevicePassword, getKeepChoice, type KeepChoice } from '@/lib/assistant/loginPrefs';
+// 账号密码（所有设备一致）：规则与云端调用，以及「设置密码 / 输入密码」界面
+import { passwordRequired, fetchPasswordStatus, markPasswordChecked, PASSWORD_UNAVAILABLE_NOTICE } from '@/lib/accountPassword';
+import { PasswordStep, SessionPasswordGate, LoginNoticeBar, setLoginNotice } from '@/components/account/PasswordStep';
 const BusinessLoopPage = lazy(() => import('@/pages/BusinessLoopPage'));
 const AgentHubPage = lazy(() => import('@/pages/AgentHubPage'));
 // 「伙伴」页面只在优化布局下进入；按需加载，现有布局不会加载它的代码
@@ -58,10 +61,26 @@ const LOGIN_KEY = 'tbh-current-user';
 const TEAM_KEY = 'tbh-current-team';
 import { genId } from '@/store/utils';
 
+/**
+ * 登录后进入哪个页面。
+ * 登录后的页面只由地址栏决定，而地址栏里可能留着上次退出前所在的页面，所以一次新的登录成功后回到工作台。
+ * 例外：从系统通知点进来时还没有登录，通知要求打开的页面要先记住，登录后仍然进入那个页面。
+ */
+let notifyTargetHash: string | null = null;
+function rememberNotifyTarget(hash: string): void { notifyTargetHash = hash; }
+/** 取出通知要求打开的页面（取过即清除，所以只对紧接着的那次登录有效） */
+export function takeNotifyTarget(): string | null { const target = notifyTargetHash; notifyTargetHash = null; return target; }
+/** 一次新的登录成功后，地址栏应该是哪个页面：通知要求打开的页面保留，其余一律回到工作台 */
+export function landingHash(currentHash: string, notifyHash: string | null): string {
+  return notifyHash && currentHash === notifyHash ? currentHash : '#/dashboard';
+}
+
 const PAGE_LABELS: Record<Page, string> = { biz: '整体业务', agents: 'Agent 协作', dashboard: '工作台', goals: '目标管理', projects: '项目中心', tasks: '任务中心', insight: '数据洞察', knowledge: '知识库', admin: '管理中心', health: '生产监控', privacy: '隐私设置', partner: '伙伴', help: '帮助与更新说明' };
 function navLabel(p: Page) { return PAGE_LABELS[p] || p; }
 
-function LoginScreen({ onLogin }: { onLogin: (userId: string) => void }) {
+// 登录成功时调用。第二个参数为 true 表示账号密码已经在登录流程里处理过（输入了密码、设置了密码，或者调用不可用已放行），
+// 进入应用时不再重复检查；刷新页面恢复登录状态时不带这个参数，需要在进入应用前检查是否还没设置密码。
+function LoginScreen({ onLogin }: { onLogin: (userId: string, passwordHandled?: boolean) => void }) {
   const { state, dispatch } = useStore();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [authMethod, setAuthMethod] = useState<'search' | 'wechat' | 'phone' | 'email'>('search');
@@ -88,6 +107,10 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string) => void }) {
   const afterPw = useRef<() => void>(() => {});
   const [pwInput, setPwInput] = useState('');
   const [pwError, setPwError] = useState('');
+  // 账号密码（所有设备一致）：确认身份、通过本机密码之后，需要密码的成员在这里输入密码或先设置密码
+  const [acctGate, setAcctGate] = useState<{ userId: string; mode: 'setup' | 'enter' } | null>(null);
+  const afterAcct = useRef<() => void>(() => {});
+  const acctBusy = useRef(false);
   // 登录页的默认选项沿用这位成员上次的选择
   const [keepOn, setKeepOn] = useState(() => getKeepChoice() !== 'none');
   const [keepChoice, setKeepChoice] = useState<KeepChoice>(() => { const k = getKeepChoice(); return k === 'none' ? '7' : k; });
@@ -280,27 +303,65 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string) => void }) {
     }
     const newId = genId('m');
     dispatch({ type: 'ADD_MEMBER', payload: { id: newId, name: name.trim(), nickname: name.trim(), phone: phone.trim(), wechatId: wechatId.trim(), email: email.trim(), role: 'member' as const, department: '', avatar: name.trim().charAt(0).toUpperCase(), status: 'active' as const, permissions: [], teamId: '__default__' } });
-    try { if (isFeatureOn('login')) persistLogin(newId, '', keepOn ? keepChoice : 'none'); else { localStorage.setItem(LOGIN_KEY, newId); localStorage.setItem('tbh-login-time', String(Date.now())); } } catch {}
-    setVerifiedUserId(newId);
-    dispatch({ type: 'SET_CURRENT_USER', payload: newId });
-    dispatch({ type: 'SET_VIEWING_MEMBER', payload: newId });
-    setStep('team');
+    // 新注册的成员同样要经过账号密码这一步，通过之后再去选择团队
+    gateThen(newId, () => {
+      try { if (isFeatureOn('login')) persistLogin(newId, '', keepOn ? keepChoice : 'none'); else { localStorage.setItem(LOGIN_KEY, newId); localStorage.setItem('tbh-login-time', String(Date.now())); } } catch {}
+      setVerifiedUserId(newId);
+      dispatch({ type: 'SET_CURRENT_USER', payload: newId });
+      dispatch({ type: 'SET_VIEWING_MEMBER', payload: newId });
+      setStep('team');
+    }, { role: 'member' });
   }
 
   /**
    * 登录自主：确认是哪位成员之后，如果这台设备上为他设过密码，必须先验证密码，验证通过才继续后面的步骤。
    * 所有登录方式（姓名搜索、手机验证码、邮箱、注册时匹配到已有成员）都要经过这里，
    * 否则没有所属团队的成员会在「选择团队」这一步被直接当作已登录，密码验证就被绕过了。
+   *
+   * 账号密码（所有设备一致）：本机密码之后是账号密码这一步，需要密码的成员输入密码或设置密码之后才继续。
+   * 注册的新成员也经过这里；刚添加的成员此时还不在成员名单里，所以由 member 参数直接给出他的角色。
    */
-  function gateThen(userId: string, next: () => void) {
-    // 身份确认后（密码验证通过，或没有设密码）记录本人的「保持登录」选择。
+  function gateThen(userId: string, next: () => void, member?: { role?: string | null }) {
+    // 身份确认后（两道密码都已通过，或者没有设密码）记录本人的「保持登录」选择。
     // 所有登录方式都会经过这里，包括没有所属团队、需要先选择或创建团队的成员。
     const proceed = () => {
       try { if (isFeatureOn('login')) persistLogin(userId, '', keepOn ? keepChoice : 'none'); } catch {}
       next();
     };
-    if (isFeatureOn('login') && hasDevicePassword(userId)) { afterPw.current = proceed; setPwInput(''); setPwError(''); setPwGate({ userId }); setLoginPending(false); return; }
-    proceed();
+    const withAccount = () => accountGateThen(userId, member ?? state.members.find(m => m.id === userId), proceed);
+    if (isFeatureOn('login') && hasDevicePassword(userId)) { afterPw.current = withAccount; setPwInput(''); setPwError(''); setPwGate({ userId }); setLoginPending(false); return; }
+    withAccount();
+  }
+  /**
+   * 账号密码（所有设备一致）：需要密码的成员，输入密码或设置密码通过之后才继续。
+   * 查不到密码状态（网络故障、云端函数缺失）时不阻止登录，按原来的方式继续，进入应用后给出一条提示，
+   * 以免需要密码的第一天所有人都无法登录。
+   */
+  function accountGateThen(userId: string, member: { role?: string | null } | undefined, next: () => void) {
+    if (!passwordRequired(member)) { next(); return; }
+    if (acctBusy.current) return; // 同一时间只检查一次，避免连续点击登录时重复发起
+    acctBusy.current = true;
+    setLoginPending(true);
+    fetchPasswordStatus(userId).then(status => {
+      acctBusy.current = false;
+      setLoginPending(false);
+      if (status.kind === 'unavailable') { setLoginNotice(PASSWORD_UNAVAILABLE_NOTICE); next(); return; }
+      afterAcct.current = next;
+      setAcctGate({ userId, mode: status.kind === 'set' ? 'enter' : 'setup' });
+    });
+  }
+  /**
+   * 账号密码这一步已经通过，或者没有完成但不拦截（提示已经由密码界面显示）：接着走登录后面的步骤。
+   * 通过时说明云端已经有这位成员的密码，在本机记下，以后打开应用就不用再等云端回答。
+   */
+  function passAccountGate() {
+    if (acctGate) markPasswordChecked(acctGate.userId);
+    finishAccountGate();
+  }
+  function finishAccountGate() {
+    const go = afterAcct.current;
+    setAcctGate(null);
+    go();
   }
   async function submitPassword() {
     if (!pwGate) return;
@@ -339,7 +400,10 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string) => void }) {
     } catch {}
     if (member && member.role === 'member') { dispatch({ type: 'SET_VIEWING_MEMBER', payload: userId }); }
     else { dispatch({ type: 'SET_VIEWING_MEMBER', payload: null }); }
-    onLogin(userId);
+    // 一次新的登录成功：地址栏里如果留着上次的页面，改为工作台（系统通知要求打开的页面保留）
+    const landing = landingHash(window.location.hash, takeNotifyTarget());
+    if (landing !== window.location.hash) window.location.hash = landing;
+    onLogin(userId, true);
   }
 
   async function handleJoinTeam() {
@@ -381,6 +445,21 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string) => void }) {
 
   function handleSelectTeam(teamId: string) {
     if (verifiedUserId) finalizeLogin(verifiedUserId, teamId);
+  }
+
+  // 账号密码（所有设备一致）：通过之前只显示这一步，不显示登录表单，也不进入「选择团队」
+  if (acctGate) {
+    return (
+      <PasswordStep
+        key={`${acctGate.userId}:${acctGate.mode}`}
+        mode={acctGate.mode}
+        userId={acctGate.userId}
+        memberName={state.members.find(m => m.id === acctGate.userId)?.name}
+        onPass={passAccountGate}
+        onSkip={finishAccountGate}
+        onBack={() => setAcctGate(null)}
+      />
+    );
   }
 
   // Team selection step
@@ -670,6 +749,8 @@ function AppInner({ loggedIn }: { loggedIn: string }) {
     return (
     <>
       <DegradedBanner />
+      {/* 登录后的一条不显眼的提示，例如密码功能暂时不可用、已按原方式登录 */}
+      <LoginNoticeBar />
       {showConsent && (
         <Suspense fallback={null}>
           <ConsentDialog
@@ -719,6 +800,8 @@ function App() {
         const page = url.includes('/goal') ? 'goals' : url.includes('/project') ? 'projects' : url.includes('/task') ? 'tasks' : null;
         if (page) {
           window.location.hash = `#/${page}`;
+          // 还没有登录时先记住通知要打开的页面，登录后仍然进入这个页面，不被「回到工作台」覆盖
+          rememberNotifyTarget(`#/${page}`);
           // Dispatch item navigation after a short delay for page to load
           const itemId = url.split('/').pop();
           if (itemId) {
@@ -741,6 +824,7 @@ function App() {
         if (action === 'snooze' && actionUrl) {
           const page = actionUrl.includes('/goal') ? 'goals' : actionUrl.includes('/project') ? 'projects' : 'tasks';
           window.location.hash = `#/${page}`;
+          rememberNotifyTarget(`#/${page}`);
         }
       }
     };
@@ -803,11 +887,29 @@ function AppShell() {
     setLoggedIn(currentUserId);
   }, [currentUserId]);
 
-  return loggedIn ? (
-    <FeatureFlagProvider teamId={appState.currentTeamId}>
-      <AppInner loggedIn={loggedIn} />
-    </FeatureFlagProvider>
-  ) : <LoginScreen onLogin={(id) => setLoggedIn(id)} />;
+  // 账号密码（所有设备一致）：刚在登录页完成登录的成员，账号密码已经在登录流程里处理过，进入应用时不再重复检查；
+  // 刷新页面恢复登录状态的不带这个标记，进入应用前由 SessionPasswordGate 检查是否还没有设置密码
+  const [passwordHandled, setPasswordHandled] = useState<string | null>(null);
+  const signedInMember = loggedIn ? appState.members.find(m => m.id === loggedIn) : undefined;
+
+  if (!loggedIn) {
+    return <LoginScreen onLogin={(id, handled) => { setPasswordHandled(handled ? id : null); setLoggedIn(id); }} />;
+  }
+  return (
+    <SessionPasswordGate
+      userId={loggedIn}
+      role={signedInMember?.role}
+      memberName={signedInMember?.name}
+      handled={passwordHandled === loggedIn}
+      onPassed={() => setPasswordHandled(null)}
+    >
+      {() => (
+        <FeatureFlagProvider teamId={appState.currentTeamId}>
+          <AppInner loggedIn={loggedIn} />
+        </FeatureFlagProvider>
+      )}
+    </SessionPasswordGate>
+  );
 }
 
 export default App;

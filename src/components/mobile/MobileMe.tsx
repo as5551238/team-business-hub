@@ -12,7 +12,7 @@
 import { useState, type ReactNode } from 'react';
 import { useStore } from '@/store/useStore';
 import { getRoleLabel } from '@/lib/roleUtils';
-import { useTheme } from '@/hooks/useTheme';
+import { themeDisplayName, useTheme } from '@/hooks/useTheme';
 import { requestNotificationPermission, isNotificationSupported } from '@/lib/browserNotify';
 import { loadPolicy, savePolicy, type NotifyPolicy } from '@/lib/notificationPolicy';
 import { Target, FolderKanban, BookOpen, BarChart3, Settings, ShieldCheck, Sun, Moon, Bell, BellOff, ChevronRight, Sparkles, Workflow, Bot, Sprout, CircleHelp } from 'lucide-react';
@@ -137,7 +137,7 @@ export function MobileMe({ onNavigate, onOpenAssistant }: Props) {
               {theme === 'dark' ? <Moon size={18} /> : <Sun size={18} />}
             </span>
             <span className="text-sm flex-1">外观</span>
-            <span className="text-xs text-muted-foreground">{theme === 'dark' ? '深色' : theme === 'light' ? '浅色' : '跟随系统'}</span>
+            <span className="text-xs text-muted-foreground">{themeDisplayName(theme)}</span>
           </button>
           {isNotificationSupported() && (
             <button onClick={handleNotify} className="w-full flex items-center gap-3 p-3 text-left active:bg-muted transition-colors" aria-label="开启消息通知">

@@ -12,6 +12,7 @@ import {
   statusLabels, statusColors, typeLabels, typeColors,
   bizLabels, bizColors, progressColor
 } from './constants';
+import { batchRowAriaLabel } from '@/components/batch/batchRow';
 
 export const GoalCard = React.memo(function GoalCard({ goal, members, projects, expanded, hasChildren, onToggle, tags, onOpenDetail, commentCount, batchMode, selected, onToggleSelect }: {
   goal: Goal;
@@ -61,7 +62,7 @@ export const GoalCard = React.memo(function GoalCard({ goal, members, projects, 
         <div className="flex items-start gap-2 md:gap-3 mb-3">
           {batchMode ? (
             <button className="flex-shrink-0 mt-1" onClick={e => { e.stopPropagation(); onToggleSelect(); }}>
-              <input type="checkbox" checked={selected} readOnly className="w-4 h-4 rounded" />
+              <input type="checkbox" checked={selected} readOnly aria-label={batchRowAriaLabel(goal.title)} className="w-4 h-4 rounded" />
             </button>
           ) : null}
           <div className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground flex-shrink-0 mt-0.5" title="拖拽调整层级">
@@ -285,7 +286,7 @@ export function GoalListView({ goals, members, onOpenDetail, commentCounts, batc
       <div key={goal.id} data-item-id={goal.id} data-item-type="goal" className="flex items-center gap-2 px-3 md:px-4 py-2.5 md:py-3 hover:bg-muted/30 transition-colors group cursor-pointer border-b border-border/50" style={{ paddingLeft: (16 + depth * 24) + 'px' }} onClick={() => onOpenDetail(goal.id)}>
         {batchMode && (
           <button className="flex-shrink-0" onClick={e => { e.stopPropagation(); onToggleSelect(goal.id); }}>
-            <input type="checkbox" checked={selectedIds.has(goal.id)} readOnly className="w-3.5 h-3.5 rounded" />
+            <input type="checkbox" checked={selectedIds.has(goal.id)} readOnly aria-label={batchRowAriaLabel(goal.title)} className="w-3.5 h-3.5 rounded" />
           </button>
         )}
         {depth > 0 && <span className="text-xs text-primary/40 flex-shrink-0 select-none w-4">{connector}</span>}

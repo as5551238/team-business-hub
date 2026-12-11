@@ -7,9 +7,9 @@
  */
 import { useSyncExternalStore } from 'react';
 
-export type FeatureKey = 'greet' | 'prio' | 'align' | 'prog' | 'succ' | 'grow' | 'ext' | 'biz' | 'agents' | 'login' | 'greetPlus' | 'layers' | 'rhythm' | 'focus' | 'qcase' | 'tpl' | 'help';
+export type FeatureKey = 'greet' | 'prio' | 'align' | 'prog' | 'succ' | 'grow' | 'ext' | 'biz' | 'agents' | 'login' | 'greetPlus' | 'layers' | 'rhythm' | 'focus' | 'qcase' | 'tpl' | 'help' | 'batch' | 'wbmerge' | 'acpwd';
 
-export const FEATURE_KEYS: readonly FeatureKey[] = ['greet', 'prio', 'align', 'prog', 'succ', 'grow', 'ext', 'biz', 'agents', 'login', 'greetPlus', 'layers', 'rhythm', 'focus', 'qcase', 'tpl', 'help'];
+export const FEATURE_KEYS: readonly FeatureKey[] = ['greet', 'prio', 'align', 'prog', 'succ', 'grow', 'ext', 'biz', 'agents', 'login', 'greetPlus', 'layers', 'rhythm', 'focus', 'qcase', 'tpl', 'help', 'batch', 'wbmerge', 'acpwd'];
 
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
   greet: '开场问候',
@@ -29,6 +29,9 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   qcase: '质量问题库',
   tpl: '模版库',
   help: '帮助与更新说明',
+  batch: '列表批量操作（新）',
+  wbmerge: '工作台合并',
+  acpwd: '账号密码',
 };
 
 const FLAGS_KEY = 'tbh-assistant-features';
@@ -54,6 +57,8 @@ function commit(next: FeatureState) { state = next; listeners.forEach(l => l());
 
 export function getFeatureState(): FeatureState { return state; }
 export function isFeatureOn(k: FeatureKey): boolean { return state.master && state.on[k]; }
+/** 只看分项开关本身，不受总开关影响。用于账号密码这类不应随界面总开关一起关闭的功能。 */
+export function isFeatureOnNoMaster(k: FeatureKey): boolean { return state.on[k]; }
 
 export function setMaster(v: boolean): void {
   const next = { ...state, master: v };

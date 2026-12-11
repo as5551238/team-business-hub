@@ -3,6 +3,7 @@ import type { Action } from './types';
 import { supabaseInsert, supabaseUpdate, supabaseDelete, logActivity } from './supabase';
 import { genId } from './utils';
 import { needMutate, reducerCanDelete, notifyAssigned, calcProjectProgress, calcGoalProgress, clampTitle, clampDesc, markPendingDelete, diffAssigned, resolveInheritedPriority, matchCondition, executeAutomationActions, validateStatusFlow, tsNow, fireAutomationRules } from './shared';
+import { isNotificationRelatedTo, removeNotificationsForItem } from './notificationSlice';
 import { calcDualTrack } from '@/lib/kpiScoring';
 import { learnFromCompletedTask } from '@/lib/delayPrediction';
 
@@ -310,7 +311,9 @@ export function taskReducer(state: AppState, action: Action): AppState | null {
     case 'DELETE_TASK': {
       if (!reducerCanDelete(state, 'tasks_delete')) return state;
       const tid = action.payload;
-      const s = needMutate(state, ['tasks']);
+      // 这条任务有相关通知时才需要同时改动通知列表
+      const hasRelatedNotifications = state.notifications.some(n => isNotificationRelatedTo(n, tid, 'task'));
+      const s = needMutate(state, hasRelatedNotifications ? ['tasks', 'notifications'] : ['tasks']);
       const now = tsNow();
       const t = s.tasks.find(t => t.id === tid);
       if (t) {
@@ -333,6 +336,8 @@ export function taskReducer(state: AppState, action: Action): AppState | null {
           }
         });
       }
+      // 这条任务的相关通知（提醒、逾期、指派等）一并移除；以后恢复这条任务时不需要恢复通知
+      removeNotificationsForItem(s, tid, 'task');
       logActivity({ memberId: state.currentUser?.id, action: '删除', targetType: '任务', targetId: tid, targetTitle: t?.title || '' });
       return s;
     }

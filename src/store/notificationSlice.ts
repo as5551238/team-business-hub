@@ -1,8 +1,29 @@
-import type { AppState } from '@/types';
+import type { AppState, ItemType, Notification } from '@/types';
 import { isSupabaseConfigured } from '@/supabase/client';
 import type { Action } from './types';
-import { supabaseUpsert, supabaseUpdate, supabaseInsert, supabaseInsertSilent } from './supabase';
+import { supabaseUpsert, supabaseUpdate, supabaseInsert, supabaseInsertSilent, supabaseDelete } from './supabase';
 import { needMutate } from './shared';
+
+/** 这条通知是否与某个事项相关：事项类型相同，并且关联的编号就是这条事项的编号 */
+export function isNotificationRelatedTo(notification: Pick<Notification, 'relatedId' | 'relatedType'>, itemId: string, itemType: ItemType): boolean {
+  return notification.relatedId === itemId && notification.relatedType === itemType;
+}
+
+/**
+ * 删除事项时一并移除与它相关的通知（任务提醒、已逾期、指派等）。
+ * 本地立即移除，同时在数据服务里删除对应的记录，这样刷新页面或同步之后它们不会再回来。
+ * 以后撤销删除（恢复这条事项）时不需要恢复通知：仍然适用的提醒会由定时检查重新生成。
+ *
+ * 传入的 s 必须是本次操作新产生的状态对象，并且 notifications 已经复制过一份，所以这里直接在上面改。
+ * 返回移除的条数。
+ */
+export function removeNotificationsForItem(s: AppState, itemId: string, itemType: ItemType): number {
+  const related = s.notifications.filter(n => isNotificationRelatedTo(n, itemId, itemType));
+  if (related.length === 0) return 0;
+  s.notifications = s.notifications.filter(n => !isNotificationRelatedTo(n, itemId, itemType));
+  related.forEach(n => { if (n.id) supabaseDelete('notifications', n.id); });
+  return related.length;
+}
 
 export function notificationReducer(state: AppState, action: Action): AppState | null {
   switch (action.type) {

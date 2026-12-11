@@ -1,7 +1,7 @@
 /**
- * 「原来管理中心的页签现在在哪里」对照表 — 只在优化布局显示，放在管理中心页面最上方
+ * 「原来管理中心的页签现在在哪里」对照表 — 只在新布局（试用）显示，放在管理中心页面最上方
  *
- * 管理中心页面本身保持不变：这张表只是说明优化布局下原来的各个页签分别在哪里。
+ * 管理中心页面本身保持不变：这张表只是说明新布局（试用）下原来的各个页签分别在哪里。
  * 可以收起，收起状态记在这台设备上。
  */
 import { useEffect, useState } from 'react';
@@ -10,7 +10,7 @@ import { ChevronDown, ChevronRight, Compass } from 'lucide-react';
 interface GuideRow {
   /** 原来管理中心里的页签 */
   from: string[];
-  /** 优化布局下在哪里 */
+  /** 新布局（试用）下在哪里 */
   to: string;
 }
 
@@ -53,7 +53,7 @@ export function AdminRelocationGuide() {
       </button>
       {!collapsed && (
         <div className="px-4 pb-3 space-y-2">
-          <p className="text-xs text-muted-foreground">本页本身保持不变：下面的各个页签仍在原处，这张表只说明优化布局下它们分别在哪里。</p>
+          <p className="text-xs text-muted-foreground">本页本身保持不变：下面的各个页签仍在原处，这张表只说明新布局（试用）下它们分别在哪里。</p>
           <dl className="grid grid-cols-1 lg:grid-cols-2 gap-x-8 gap-y-1.5">
             {GUIDE_ROWS.map((row, index) => (
               <div key={`${index}-${row.to}`} className="flex items-start gap-2 text-xs py-0.5">

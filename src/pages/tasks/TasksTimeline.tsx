@@ -5,6 +5,7 @@ import { Calendar, MessageSquare } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { StatusBadge, PriorityBadge } from './TasksComponents';
 import { getTodayStr, isOverdue, type BatchProps } from './constants';
+import { batchRowAriaLabel } from '@/components/batch/batchRow';
 
 interface TaskTimelineViewProps {
   timelineBuckets: [string, Task[]][];
@@ -34,7 +35,7 @@ export function TaskTimelineView({ timelineBuckets, commentCounts, batchProps, o
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
               {tasks.map(task => (
                 <div key={task.id} className="bg-card rounded-lg border border-border shadow-sm p-3 hover:shadow-md hover:border-primary/20 transition-all cursor-pointer" onClick={() => onOpenDetail(task)}>
-      {batchProps.batchMode && <div className="mb-2" onClick={e => e.stopPropagation()}><input type="checkbox" checked={batchProps.selectedIds.has(task.id)} className="rounded" onChange={() => batchProps.onToggleSelect(task.id)} /></div>}
+      {batchProps.batchMode && <div className="mb-2" onClick={e => e.stopPropagation()}><input type="checkbox" checked={batchProps.selectedIds.has(task.id)} aria-label={batchRowAriaLabel(task.title)} className="rounded" onChange={() => batchProps.onToggleSelect(task.id)} /></div>}
                   <div className="flex items-center gap-2 mb-1.5">
                     <PriorityBadge priority={task.priority} />
                     <StatusBadge status={task.status} />

@@ -5,6 +5,7 @@ import { ChevronRight } from 'lucide-react';
 import { TaskCard, StatusBadge, PriorityBadge } from './TasksComponents';
 import { isOverdue, type BatchProps } from './constants';
 import { useVirtualScroll } from '@/hooks/useVirtualScroll';
+import { batchRowAriaLabel } from '@/components/batch/batchRow';
 
 export interface TaskTableViewProps {
   sortedTasks: Task[];
@@ -51,7 +52,7 @@ export function TaskTableView({
               const od = isOverdue(task);
               return (
                 <tr key={task.id} className={cn('border-b border-border/50 hover:bg-muted/30 cursor-pointer transition-colors', od && 'bg-red-50/30')} onClick={() => setDetailItem({ type: 'task', id: task.id })}>
-                  {batchProps.batchMode && <td className="px-2" onClick={e => e.stopPropagation()}><input type="checkbox" checked={batchProps.selectedIds.has(task.id)} className="rounded" onChange={() => batchProps.onToggleSelect(task.id)} /></td>}
+                  {batchProps.batchMode && <td className="px-2" onClick={e => e.stopPropagation()}><input type="checkbox" checked={batchProps.selectedIds.has(task.id)} aria-label={batchRowAriaLabel(task.title)} className="rounded" onChange={() => batchProps.onToggleSelect(task.id)} /></td>}
                   <td className="px-4 py-2.5"><div className="flex items-center gap-2 min-w-[200px]">{task.parentId && <ChevronRight className="w-3.5 h-3.5 text-purple-400 flex-shrink-0" />}<span className={cn('truncate', task.status === 'done' && 'line-through text-muted-foreground')}>{task.title}</span>{getTaskTitle(task.parentId || undefined) && <span className="text-[10px] text-purple-600 bg-purple-50 px-1 py-0.5 rounded whitespace-nowrap flex-shrink-0">{getTaskTitle(task.parentId || undefined)}</span>}</div></td>
                   <td className="px-4 py-2.5"><StatusBadge status={task.status} /></td>
                   <td className="px-4 py-2.5"><PriorityBadge priority={task.priority} /></td>

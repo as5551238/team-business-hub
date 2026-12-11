@@ -23,10 +23,19 @@ import { METHODS, getMethod } from '@/lib/methods';
 import { applyMethod } from '@/lib/projectMethods';
 import { MethodPanelDock } from '@/components/projects/MethodPanel';
 import { DEFAULT_VIEW_MODE } from '@/lib/defaultViews';
+import { isFeatureOn, useAssistantFeatures } from '@/lib/assistant/core';
+import { applyShowDoneFilter } from '@/lib/batchOps';
+import { useBatchOps, useShowDonePref } from '@/components/batch/useBatchOps';
+import { BatchToolbar } from '@/components/batch/BatchToolbar';
+import { BatchListControls } from '@/components/batch/BatchListControls';
 
 export default function Projects() {
   const { state, dispatch } = useStore();
   const { can } = usePermissions();
+  // 列表批量操作（新）：受开关 batch 控制；开关关闭时，页面与原来完全一致
+  useAssistantFeatures();
+  const batchOn = isFeatureOn('batch');
+  const [showDone, setShowDone] = useShowDonePref('project', batchOn);
   const { tags } = useTags();
   const { isTeamView, viewingMember, setViewingMember, viewingMemberId } = useViewingMember();
   const { onlineUsers } = useCollabPresence(state.currentUser?.id || '', state.currentUser?.name || '');
@@ -139,7 +148,12 @@ export default function Projects() {
     searchQuery,
     projectSearchFilterFn,
   );
-  const filteredProjects = searchFilteredProjects;
+  // 「显示已完成」没有勾选时，不显示已完成的项目；状态筛选里明确选了「已完成」时照常显示。功能开关关闭时原样返回
+  const shownProjects = useMemo(
+    () => applyShowDoneFilter(searchFilteredProjects, { enabled: batchOn, showDone, doneInStatusFilter: selectedStatuses.has('done') }),
+    [searchFilteredProjects, batchOn, showDone, selectedStatuses],
+  );
+  const filteredProjects = shownProjects.visible;
 
   const topProjects = useMemo(() => filteredProjects.filter(p => !p.parentId), [filteredProjects]);
   const activeFilterCount = (selectedStatuses.size > 0 ? 1 : 0) + (selectedPriorities.size > 0 ? 1 : 0) + (selectedLevels.size > 0 ? 1 : 0) + (selectedCategories.size > 0 ? 1 : 0) + (selectedTags.size > 0 ? 1 : 0) + (personFilter.length > 0 ? 1 : 0) + (timeFilter !== 'all' ? 1 : 0) + (searchQuery.trim().length > 0 ? 1 : 0);
@@ -161,6 +175,12 @@ export default function Projects() {
   useEffect(() => { if (showCreateDialog && formData.title) projectDraft.saveDraft(formData); }, [showCreateDialog, formData, projectDraft]);
 
   const batchProps = useMemo((): BatchProps => ({ batchMode, selectedIds, onToggleSelect: (id: string) => { setSelectedIds(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; }); } }), [batchMode, selectedIds]);
+
+  const batchOps = useBatchOps({
+    enabled: batchOn, kind: 'project', slice: state, dispatch,
+    canEdit: can('projects_edit'), canDelete: can('projects_delete'),
+    batchMode, selectedIds, setSelectedIds, visibleItems: filteredProjects,
+  });
 
   const toggleSelectAll = useCallback(() => {
     if (selectedIds.size === filteredProjects.length) setSelectedIds(new Set());
@@ -206,9 +226,16 @@ export default function Projects() {
           <h2 className="text-lg font-bold">项目中心</h2>
           {onlineUsers.length > 1 && <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground ml-2"><Users size={12} /> {onlineUsers.length}人在线</span>}
           <EmptyState title="管理团队项目，推进目标落地执行" compact />
+          {batchOn && (
+            <BatchListControls
+              showDone={showDone} onShowDoneChange={setShowDone} hiddenDone={shownProjects.hiddenDone}
+              batchMode={batchMode} hasItems={filteredProjects.length > 0}
+              allSelected={batchOps.allSelected} someSelected={batchOps.someSelected} onSelectAll={batchOps.selectAll}
+            />
+          )}
         </div>
         <div className="flex items-center gap-2">
-          {batchMode && selectedIds.size > 0 && (
+          {!batchOn && batchMode && selectedIds.size > 0 && (
             <div className="flex items-center gap-2 bg-primary/5 border border-primary/20 rounded-lg px-3 py-1.5 mr-2">
               <span className="text-xs font-medium">已选 {selectedIds.size} 项</span>
                <button className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => { if (!can('projects_delete')) return; batchDelete(); }}>
@@ -230,6 +257,15 @@ export default function Projects() {
           <AiActionButton label="AI项目规划" onClick={() => setShowAIFlow(true)} />
         </div>
       </div>
+
+      {batchOn && batchMode && (batchOps.selected.length > 0 || batchOps.undo || batchOps.notice) && (
+        <BatchToolbar
+          kind="project" selected={batchOps.selected} slice={state} members={activeMembers}
+          canEdit={can('projects_edit')} canDelete={can('projects_delete')}
+          undo={batchOps.undo} notice={batchOps.notice}
+          onRun={batchOps.run} onUndo={batchOps.undoLast} onClear={batchOps.clearSelection} onNotice={batchOps.showNotice}
+        />
+      )}
 
       <ViewModeSwitch items={viewRegistry.getAll(PROJECTS_VIEW_NS).filter(v => !isMobile || MOBILE_SUPPORTED_VIEWS.includes(v.id as ViewMode)).map(v => ({ value: v.id, label: v.label, icon: v.icon }))} value={mobileViewFallback ? 'list' : viewMode} onChange={v => startViewTransition(() => setViewMode(v as ViewMode))} />
 

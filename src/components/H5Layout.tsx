@@ -13,12 +13,12 @@ import { useAssistantFeatures } from '@/lib/assistant/core';
 import { QuickCreateModal } from '@/components/QuickCreateModal';
 import { PWAInstallPrompt } from '@/components/PWAInstallPrompt';
 import { requestNotificationPermission, isNotificationSupported } from '@/lib/browserNotify';
-import { useTheme } from '@/hooks/useTheme';
+import { ThemeMenu } from '@/components/ThemeMenu';
 import { isInWeChat } from '@/lib/pwaInstall';
 import { stripHtml } from '@/lib/h5Mode';
 import { ordinaryNotes } from '@/lib/noteList';
 import DOMPurify from 'dompurify';
-import { Sun, CheckSquare, Target, User, Plus, Bell, BellOff, Settings, Moon, BookOpen, ExternalLink, Smartphone, X, Search, ChevronRight, CircleHelp } from 'lucide-react';
+import { Sun, CheckSquare, Target, User, Plus, Bell, BellOff, Settings, BookOpen, ExternalLink, Smartphone, X, Search, ChevronRight, CircleHelp } from 'lucide-react';
 
 // 「帮助与更新说明」按需加载：不打开它的时候不加载这部分代码
 const HelpPage = lazy(() => import('@/pages/HelpPage'));
@@ -41,7 +41,6 @@ export function H5Layout({ children }: H5LayoutProps) {
   const [quickCreateType, setQuickCreateType] = useState<'task' | 'goal' | 'project' | 'note'>('task');
   const [notifyPermission, setNotifyPermission] = useState<NotificationPermission | 'default'>('default');
   const [readingNote, setReadingNote] = useState<any | null>(null);
-  const { theme, toggleTheme } = useTheme();
   const features = useAssistantFeatures();
   // 「帮助与更新说明」：所有角色都能用，入口受同名开关控制
   const helpOn = features.master && features.on.help;
@@ -104,9 +103,8 @@ export function H5Layout({ children }: H5LayoutProps) {
             )}
             {activeTab === 'me' && !helpOpen && (
               <>
-                <button onClick={toggleTheme} className="p-1.5 rounded-md hover:bg-muted transition-colors" aria-label="切换主题">
-                  {theme === 'dark' ? <Moon size={16} /> : <Sun size={16} />}
-                </button>
+                {/* 主题菜单：浅色、深色、跟随系统、施耐德风格主题 */}
+                <ThemeMenu />
                 {isNotificationSupported() && (
                   <button onClick={handleRequestNotify} className="p-1.5 rounded-md hover:bg-muted transition-colors" aria-label="通知设置">
                     {notifyPermission === 'granted' ? <Bell size={16} /> : <BellOff size={16} />}

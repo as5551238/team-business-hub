@@ -17,7 +17,7 @@ import {
   markTagsOf, hasAnyMark, withMarkTags, isAncestorOf, NOTE_MARK_NAMES,
 } from '@/store/noteMeta';
 import { htmlToText, matchSnippet, extractOutline, extractMarkNames } from '@/lib/noteSearch';
-import { listNoteTemplates, saveCustomTemplate, type NoteTemplate } from '@/lib/noteTemplates';
+import { listNoteTemplates, saveCustomTemplate, resolveNewNoteFolder, type NoteTemplate } from '@/lib/noteTemplates';
 import { saveNoteSnapshot, listNoteVersions } from '@/lib/noteVersioning';
 import { aiNoteAnalysis, isNoteAiThrottled, type NoteAiResult } from '@/lib/noteAi';
 import { buildShareText, buildMailtoUrl, buildSharePayload, canUseWebShare } from '@/lib/noteShare';
@@ -163,7 +163,8 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
   useEffect(() => { return () => { if (debounceRef.current) clearTimeout(debounceRef.current); }; }, []);
 
   function handleNewNote(template?: NoteTemplate) {
-    const folder = template ? template.folder : (folderFilter === '全部' ? '工作' : folderFilter);
+    // 保存到哪个文件夹：选中了具体文件夹就进这个文件夹；选中「全部」时，从模板新建的用模板自带的文件夹，普通新建的放进「工作」
+    const folder = resolveNewNoteFolder(folderFilter, template);
     const memberId = currentUser?.id || '';
     addNote({
       title: template ? template.title : '新建笔记',
@@ -437,7 +438,7 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
           <input className="w-full pl-8 pr-3 py-1.5 text-sm border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary/20" placeholder="搜索笔记（标题+正文）..." title="已优化中文分词与HTML误命中过滤" value={noteSearch} onChange={e => setNoteSearch(e.target.value)} />
         </div>
-        <select className="border border-border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" value={folderFilter} onChange={e => handleFolderSelect(e.target.value)}>{FOLDERS.map(f => <option key={f} value={f}>{f}</option>)}<option value="__new__">+ 新建文件夹</option></select>
+        <select data-testid="note-folder-filter" aria-label="按文件夹筛选" className="border border-border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" value={folderFilter} onChange={e => handleFolderSelect(e.target.value)}>{FOLDERS.map(f => <option key={f} value={f}>{f}</option>)}<option value="__new__">+ 新建文件夹</option></select>
         <select className="border border-border rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)}><option value="全部分类">全部分类</option>{noteCategories.map(c => <option key={c} value={c}>{c}</option>)}</select>
         <button className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border ${markOnly ? 'bg-primary/10 text-primary border-primary/30' : 'text-muted-foreground border-border hover:bg-muted'}`} onClick={() => setMarkOnly(v => !v)} title="只看有标记（重要/问题/待办）的笔记">标记</button>
         <button className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border ${viewMode === 'trash' ? 'bg-primary/10 text-primary border-primary/30' : 'text-muted-foreground border-border hover:bg-muted'}`} onClick={() => { setViewMode(v => v === 'trash' ? 'notes' : 'trash'); setSelectedNoteId(null); }} title="回收站（软删除，30天可恢复）">
@@ -446,8 +447,8 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
         {viewMode === 'notes' && (
           <div className="relative">
             <div className="flex items-center gap-1">
-              <button onClick={() => handleNewNote()} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90"><Plus size={14} /> 新建笔记</button>
-              <button onClick={() => setShowTplMenu(v => !v)} className="inline-flex items-center px-2 py-1.5 rounded-lg text-sm border border-border text-muted-foreground hover:bg-muted" title="从模板新建"><FileText size={14} /></button>
+              <button onClick={() => handleNewNote()} data-testid="new-note" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90"><Plus size={14} /> 新建笔记</button>
+              <button onClick={() => setShowTplMenu(v => !v)} data-testid="new-note-from-template" className="inline-flex items-center px-2 py-1.5 rounded-lg text-sm border border-border text-muted-foreground hover:bg-muted" title="从模板新建"><FileText size={14} /></button>
             </div>
             {showTplMenu && (
               <>

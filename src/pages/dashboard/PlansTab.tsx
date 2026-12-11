@@ -1,5 +1,9 @@
 /**
  * 后续计划 Tab — 今日待办 + 即将到期
+ *
+ * 「工作台合并」开关打开后这个页签不再出现：「即将到期」并入「我的今日」的「本周和以后」
+ * （见 components/dashboard/WeekAndBeyondCard），「今日待办」与「我的今日」的「到期今日」重复，不再单独显示。
+ * 开关关闭时这个页签与原来相同。
  */
 import { useMemo } from 'react';
 import { Zap, CheckCircle2, Calendar } from 'lucide-react';

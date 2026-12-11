@@ -6,10 +6,12 @@
  *   逾期任务 / 今日到期 / 被阻塞 / @我未读 / 待我审批目标 / AI 风险信号
  * 每种条目都有明确的"处理"与"稍后"两个动作。
  * "稍后"对任务是真实改期（UPDATE_TASK），对其他类型记录在本地 snooze 表。
+ * 已删除的任务、目标不再出现在清单里（删除后它们仍留在列表中，带有 deletedAt）。
  */
 
 import type { Task, Goal, Comment } from '@/types';
 import type { RiskAlert } from '@/lib/ai/aiMorningBriefing';
+import { isItemDeleted } from '@/lib/deletedItems';
 
 export type InboxKind = 'overdue' | 'dueToday' | 'blocked' | 'mention' | 'approval' | 'risk';
 
@@ -115,20 +117,30 @@ const NO_GOAL = { goalId: null, goalTitle: null, goalProgress: null } as const;
 /**
  * 构建收件箱条目（已按优先级排序，已过滤 snooze / dismiss 的非任务项）。
  * 任务类条目即使被 snooze（改期）也会按新的截止日自然重新归类，因此不在此过滤。
+ * 已删除的任务和目标不参与：既不生成条目，也不作为其他条目关联的目标。
  */
 export function buildInboxItems(src: InboxSource, snooze: Record<string, number> = {}, dismiss: Record<string, number> = {}, now = Date.now()): InboxItem[] {
-  const { tasks, goals, comments, risks, userId, isAdmin, today } = src;
+  const { comments, risks, userId, isAdmin, today } = src;
   if (!userId) return [];
   const mine = (t: Task) => t.leaderId === userId || (t.supporterIds ?? []).includes(userId);
   const open = (t: Task) => t.status !== 'done' && t.status !== 'cancelled';
-  const goalById = new Map(goals.map(g => [g.id, g]));
+  // 已删除的事项不再出现（删除后它们仍留在列表里，带有 deletedAt）
+  const liveTasks = src.tasks.filter(t => !isItemDeleted(t));
+  const liveGoals = src.goals.filter(g => !isItemDeleted(g));
+  // 评论所评论的任务或目标已删除时，这条 @我 也不再显示（项目不在输入数据里，无法判断，保持原样）
+  const parentDeleted = (c: Comment) => {
+    const parent = c.itemType === 'task' ? src.tasks.find(t => t.id === c.itemId)
+      : c.itemType === 'goal' ? src.goals.find(g => g.id === c.itemId) : undefined;
+    return parent ? isItemDeleted(parent) : false;
+  };
+  const goalById = new Map(liveGoals.map(g => [g.id, g]));
   const anchor = (t: Task) => {
     const g = t.goalId ? goalById.get(t.goalId) : undefined;
     return g ? { goalId: g.id, goalTitle: g.title, goalProgress: Math.round(g.progress || 0) } : NO_GOAL;
   };
   const out: InboxItem[] = [];
 
-  for (const t of tasks) {
+  for (const t of liveTasks) {
     if (!mine(t) || !open(t)) continue;
     const a = anchor(t);
     if (t.dueDate && t.dueDate < today) out.push({ id: t.id, kind: 'overdue', title: t.title, sub: `逾期 ${t.dueDate.slice(5)}`, detailType: 'task', detailId: t.id, taskId: t.id, commentId: null, priority: 1, ...a });
@@ -138,12 +150,13 @@ export function buildInboxItems(src: InboxSource, snooze: Record<string, number>
 
   for (const c of comments) {
     if (!(c.mentionedMemberIds ?? []).includes(userId) || c.isRead) continue;
+    if (parentDeleted(c)) continue;
     const it: InboxItem = { id: c.id, kind: 'mention', title: c.content?.slice(0, 80) || '(无内容)', sub: `${c.memberName} · @了我`, detailType: c.itemType === 'goal' || c.itemType === 'project' ? c.itemType : 'task', detailId: c.itemId, taskId: null, commentId: c.id, priority: 1, ...NO_GOAL };
     if (!isDismissed(it, dismiss) && !isSnoozed(it, snooze, now)) out.push(it);
   }
 
   if (isAdmin) {
-    for (const g of goals) {
+    for (const g of liveGoals) {
       if (g.approvalStatus !== 'pending') continue;
       const it: InboxItem = { id: g.id, kind: 'approval', title: g.title, sub: '目标待审批', detailType: 'goal', detailId: g.id, taskId: null, commentId: null, priority: 2, ...NO_GOAL };
       if (!isDismissed(it, dismiss) && !isSnoozed(it, snooze, now)) out.push(it);
@@ -152,8 +165,8 @@ export function buildInboxItems(src: InboxSource, snooze: Record<string, number>
 
   for (const r of risks) {
     if (!r.itemId) continue;
-    const t = tasks.find(x => x.id === r.itemId);
-    if (t && !mine(t)) continue; // 只收与我相关的风险
+    const t = src.tasks.find(x => x.id === r.itemId);
+    if (t && (isItemDeleted(t) || !mine(t))) continue; // 已删除的任务、与我无关的风险都不收
     const it: InboxItem = { id: r.itemId, kind: 'risk', title: r.itemTitle, sub: r.description.slice(0, 60), detailType: 'task', detailId: r.itemId, taskId: null, commentId: null, priority: r.severity === 'critical' ? 1 : 2, ...NO_GOAL };
     if (!isDismissed(it, dismiss) && !isSnoozed(it, snooze, now)) out.push(it);
   }

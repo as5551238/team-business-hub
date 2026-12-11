@@ -1,5 +1,5 @@
 /**
- * 伙伴（优化布局）
+ * 伙伴（新布局（试用））
  *
  * 对照演示（TBH回归初衷总纲Demo.html）的 viewBuddy、personalBuddy、teamBuddy、aiSection（AICARDS、AISTEPS）和 auditHtml。
  * 页面结构、类名和文字沿用演示，数据换成应用里的真实数据：
@@ -34,6 +34,7 @@ import {
   clockText, demoLog, demoToast, localDayIndex, localDayText, partnerDataOf, readDemoStorage, readRiskActionLinks,
   useDemoNow, writeDemoStorage, writeRiskActionLinks,
 } from './DemoShared';
+import { NAV_LAYOUT_LABELS } from '@/lib/navLayout';
 
 type PartnerTab = 'me' | 'team';
 type Log = (kind: string, text: string) => void;
@@ -93,7 +94,7 @@ export function DemoPartnerPage() {
   return (
     <>
       <h1>伙伴</h1>
-      <p className="sub">优化布局：所有 AI 和自动化的入口合并到这里，你只需要面对一个伙伴。</p>
+      <p className="sub">{NAV_LAYOUT_LABELS.optimized}：所有 AI 和自动化的入口合并到这里，你只需要面对一个伙伴。</p>
       <div className="tabs" style={{ marginBottom: 12 }}>
         <button className={tab !== 'team' ? 'on' : ''} aria-pressed={tab !== 'team'} onClick={() => setTab('me')}>个人伙伴</button>
         <button className={tab === 'team' ? 'on' : ''} aria-pressed={tab === 'team'} onClick={() => setTab('team')}>团队伙伴</button>

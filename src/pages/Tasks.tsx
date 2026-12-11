@@ -1,6 +1,10 @@
 import React, { useState, useMemo, useRef, useCallback, useEffect, Suspense, useTransition, useSyncExternalStore } from 'react';
 import { ExternalBar } from '@/components/assistant/AssistantPanels';
-import { isFeatureOn } from '@/lib/assistant/core';
+import { isFeatureOn, useAssistantFeatures } from '@/lib/assistant/core';
+import { applyShowDoneFilter } from '@/lib/batchOps';
+import { useBatchOps, useShowDonePref } from '@/components/batch/useBatchOps';
+import { BatchToolbar } from '@/components/batch/BatchToolbar';
+import { BatchListControls } from '@/components/batch/BatchListControls';
 import { visibleTasks, rangeFromViewing, type VisibilityTask } from '@/lib/assistant/visibility';
 import { useStore } from '@/store/useStore';
 import { useTags, useViewingMember, useMemberLookup, useItemLookupMaps, usePermissions } from '@/store/hooks';
@@ -26,6 +30,10 @@ import {
 export default function Tasks() {
   const { state, dispatch } = useStore();
   const { can } = usePermissions();
+  // 列表批量操作（新）：受开关 batch 控制；开关关闭时，页面与原来完全一致
+  useAssistantFeatures();
+  const batchOn = isFeatureOn('batch');
+  const [showDone, setShowDone] = useShowDonePref('task', batchOn);
   const { tags } = useTags();
   const { isTeamView, viewingMember, setViewingMember, viewingMemberId } = useViewingMember();
   const { onlineUsers } = useCollabPresence(state.currentUser?.id || '', state.currentUser?.name || '');
@@ -130,7 +138,12 @@ export default function Tasks() {
     searchQuery,
     searchFilterFn,
   );
-  const filteredTasks = searchFilteredTasks;
+  // 「显示已完成」没有勾选时，不显示已完成的任务；状态筛选里明确选了「已完成」时照常显示。功能开关关闭时原样返回
+  const shownTasks = useMemo(
+    () => applyShowDoneFilter(searchFilteredTasks, { enabled: batchOn, showDone, doneInStatusFilter: selectedStatuses.has('done') }),
+    [searchFilteredTasks, batchOn, showDone, selectedStatuses],
+  );
+  const filteredTasks = shownTasks.visible;
 
   // P3#11 fix: reset focusedId when it's no longer in the filtered list
   useEffect(() => {
@@ -211,6 +224,12 @@ export default function Tasks() {
 
   const batchProps = useMemo((): BatchProps => ({ batchMode, selectedIds, onToggleSelect: (id: string) => { setSelectedIds(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; }); } }), [batchMode, selectedIds]);
 
+  const batchOps = useBatchOps({
+    enabled: batchOn, kind: 'task', slice: state, dispatch,
+    canEdit: can('tasks_edit'), canDelete: can('tasks_delete'),
+    batchMode, selectedIds, setSelectedIds, visibleItems: filteredTasks,
+  });
+
   function togglePerson(id: string) { setSelectedPersons(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; }); }
   function toggleSetItem(setter: React.Dispatch<React.SetStateAction<Set<string>>>) { return (value: string) => { setter(prev => { const next = new Set(prev); if (next.has(value)) next.delete(value); else next.add(value); return next; }); }; }
   const toggleStatus = toggleSetItem(setSelectedStatuses);
@@ -275,13 +294,20 @@ export default function Tasks() {
          <div className="p-4 sm:p-6 space-y-4">
           <ExternalBar tasksMode />
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className={cn('flex items-center gap-2 sm:gap-3 min-w-0', batchOn && 'flex-wrap')}>
               <h1 className="text-lg sm:text-xl font-bold whitespace-nowrap">任务中心</h1>
               {onlineUsers.length > 1 && <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground"><Users size={12} /> {onlineUsers.length}人在线</span>}
               <span className="text-xs sm:text-sm text-muted-foreground bg-muted px-1.5 sm:px-2 py-0.5 rounded whitespace-nowrap">{filteredTasks.length}/{state.tasks.length}</span>
+              {batchOn && (
+                <BatchListControls
+                  showDone={showDone} onShowDoneChange={setShowDone} hiddenDone={shownTasks.hiddenDone}
+                  batchMode={batchMode} hasItems={filteredTasks.length > 0}
+                  allSelected={batchOps.allSelected} someSelected={batchOps.someSelected} onSelectAll={batchOps.selectAll}
+                />
+              )}
             </div>
             <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
-              {batchMode && selectedIds.size > 0 && (
+              {!batchOn && batchMode && selectedIds.size > 0 && (
                 <div className="flex items-center gap-2 bg-primary/5 border border-primary/20 rounded-lg px-3 py-1.5 mr-1">
                   <span className="text-xs font-medium">已选 {selectedIds.size} 项</span>
                     <button className="inline-flex items-center gap-1 text-xs px-2 py-1 rounded bg-destructive text-destructive-foreground hover:bg-destructive/90" onClick={() => { if (!can('tasks_delete')) return; batchDelete(); }}><Trash2 size={12} /> 删除</button>
@@ -297,6 +323,15 @@ export default function Tasks() {
               <button className="flex items-center gap-1.5 bg-primary text-primary-foreground px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-medium hover:bg-primary/90 transition-colors" onClick={() => setShowCreateDialog(true)}><Plus className="w-4 h-4" /> <span className="hidden sm:inline">新建任务</span></button>
             </div>
           </div>
+
+          {batchOn && batchMode && (batchOps.selected.length > 0 || batchOps.undo || batchOps.notice) && (
+            <BatchToolbar
+              kind="task" selected={batchOps.selected} slice={state} members={activeMembers}
+              canEdit={can('tasks_edit')} canDelete={can('tasks_delete')}
+              undo={batchOps.undo} notice={batchOps.notice}
+              onRun={batchOps.run} onUndo={batchOps.undoLast} onClear={batchOps.clearSelection} onNotice={batchOps.showNotice}
+            />
+          )}
 
           <div className={cn('flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1 transition-opacity', viewPending && 'opacity-50')}>
             {viewRegistry.getAll(TASKS_VIEW_NS).filter(v => !isMobile || MOBILE_SUPPORTED_VIEWS.includes(v.id as ViewMode)).map(v => {

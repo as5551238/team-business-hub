@@ -91,6 +91,22 @@ describe('MobileMoreSheet — 移动端"更多"抽屉', () => {
     expect(screen.getByText('深色模式 · 点击切换')).toBeTruthy();
   });
 
+  // 7.1 选择施耐德风格主题时，名称要显示对
+  it('shows the schneider theme name when it is selected', () => {
+    renderSheet({ theme: 'schneider' });
+    expect(screen.getByText('施耐德风格主题 · 点击切换')).toBeTruthy();
+  });
+
+  // 7.2 其余三种主题的说法保持不变
+  it.each([
+    ['light', '浅色模式 · 点击切换'],
+    ['system', '跟随系统 · 点击切换'],
+    ['dark', '深色模式 · 点击切换'],
+  ])('keeps the original label for the %s theme', (theme, label) => {
+    renderSheet({ theme });
+    expect(screen.getByText(label)).toBeTruthy();
+  });
+
   // 8. Escape 关闭
   it('closes on Escape key', () => {
     renderSheet();

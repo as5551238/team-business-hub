@@ -66,17 +66,22 @@ describe('帮助与更新说明：开关', () => {
 });
 
 describe('帮助与更新说明：更新说明与上手指南', () => {
-  it('显示两次更新，最新的在最上面；每条都有日期、影响对象、改了什么和上手指南', () => {
+  it('显示三次更新，最新的在最上面；每条都有日期、影响对象、改了什么和上手指南', () => {
     render(<HelpPage />);
     const items = screen.getAllByTestId('update-item');
-    expect(items).toHaveLength(2);
-    const [latest, earlier] = items;
-    expect(within(latest).getByText('员工反馈优化第一期')).toBeTruthy();
-    expect(within(latest).getByText('2026-12-09')).toBeTruthy();
+    expect(items).toHaveLength(3);
+    const [latest, second, earlier] = items;
+    expect(within(latest).getByText('第二轮优化：提醒、批量操作、工作台、密码登录')).toBeTruthy();
+    expect(within(latest).getByText('2026-12-11')).toBeTruthy();
     expect(within(latest).getByText('影响：全体成员')).toBeTruthy();
     expect(latest.textContent).toContain('改了什么');
     expect(latest.textContent).toContain('3 分钟上手指南');
-    expect(latest.textContent).toContain('知识库新增「质量问题库」和「模版」');
+    expect(latest.textContent).toContain('从 2026 年 12 月 14 日起，除管理员外，所有成员登录时需要设置登录密码');
+    // 管理员的管理密码：提醒尽快设置，并写明原因
+    expect(latest.textContent).toContain('管理员需要尽快设置管理密码');
+    expect(latest.textContent).toContain('在管理员设置之前，别人可能用管理员的姓名登录并抢先设置管理密码');
+    expect(within(second).getByText('员工反馈优化第一期')).toBeTruthy();
+    expect(second.textContent).toContain('知识库新增「质量问题库」和「模版」');
     expect(within(earlier).getByText('助手功能上线')).toBeTruthy();
     expect(within(earlier).getByText('2026-12-04')).toBeTruthy();
   });

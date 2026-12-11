@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { NAV_LAYOUT_LABELS } from './navLayout';
 import { DEFAULT_GUIDE_ROLE, ROLE_GUIDES, guideForRole, guideRoleFor, type GuideRole, type RoleGuide } from './roleGuides';
 
 const byRole = (role: GuideRole): RoleGuide => {
@@ -40,6 +41,16 @@ describe('按角色的上手指南', () => {
     const text = byRole('member').steps.join('\n');
     for (const key of ['任务中心', '质量问题库', '新建记录', '提交反馈']) expect(text).toContain(key);
     for (const adminOnly of ['管理中心', '管理者视角', '团队整体']) expect(text).not.toContain(adminOnly);
+  });
+
+  it('指南里的布局名称与界面一致：提到新布局时写「新布局（试用）」，不再出现旧名称「优化布局」', () => {
+    const text = ROLE_GUIDES.map(g => [g.summary, ...g.steps].join('\n')).join('\n');
+    expect(text).not.toContain('优化布局');
+    expect(text).toContain('新布局（试用）');
+    // 两个名称都是界面上能找到的
+    expect(NAV_LAYOUT_LABELS.optimized).toBe('新布局（试用）');
+    expect(NAV_LAYOUT_LABELS.current).toBe('现有布局');
+    expect(text).toContain(NAV_LAYOUT_LABELS.current);
   });
 
   it('按成员的角色选指南：员工、经理和负责人、管理员', () => {

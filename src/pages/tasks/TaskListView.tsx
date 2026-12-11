@@ -3,6 +3,7 @@ import type { Task, TaskStatus } from '@/types';
 import { Calendar, FileText } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { TaskRow } from './TasksComponents';
+import { showInlineSelectAll } from '@/components/batch/batchRow';
 import { getTodayStr, type BatchProps } from './constants';
 
 export interface TaskListViewProps {
@@ -36,6 +37,8 @@ export function TaskListView({
   const allShownTaskIds = topTasks.filter(t => !shownIds || shownIds.has(t.id)).map(t => t.id);
   const allSelected = allShownTaskIds.length > 0 && allShownTaskIds.every(id => batchProps.selectedIds.has(id));
   const someSelected = allShownTaskIds.some(id => batchProps.selectedIds.has(id));
+  // 功能开关打开时，全选统一放在标题行，这里原来的全选行不再显示
+  const inlineSelectAll = showInlineSelectAll();
 
   function getAllDescendants(parentId: string, visited = new Set<string>()): Task[] {
     if (visited.has(parentId)) return [];
@@ -48,8 +51,8 @@ export function TaskListView({
 
   return (
     <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
-      {listGroups.length > 0 && listGroups[0].tasks.length > 0 && (
-        <div className="px-4 py-2 border-b border-border flex items-center gap-2 bg-muted/30">
+      {inlineSelectAll && listGroups.length > 0 && listGroups[0].tasks.length > 0 && (
+        <div className="px-4 py-2 border-b border-border flex items-center gap-2 bg-muted/30" data-testid="task-list-select-all">
           <span onClick={e => e.stopPropagation()}><input type="checkbox" checked={allSelected} ref={el => { if (el) el.indeterminate = someSelected && !allSelected; }} onChange={e => { e.stopPropagation(); if (allSelected) batchProps.onToggleSelect && allShownTaskIds.forEach(id => batchProps.selectedIds.has(id) && batchProps.onToggleSelect(id)); else allShownTaskIds.forEach(id => { if (!batchProps.selectedIds.has(id)) batchProps.onToggleSelect(id); }); }} className="cursor-pointer" /></span>
           <span className="text-xs text-muted-foreground">{allSelected ? '取消全选' : '全选'} ({listGroups.flatMap(g => g.tasks).length})</span>
         </div>

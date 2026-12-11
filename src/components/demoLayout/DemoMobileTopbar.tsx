@@ -1,16 +1,17 @@
 /**
- * 优化布局手机版的顶部标题栏（屏幕宽度小于 768 像素时显示，见 DemoShell）
+ * 新布局（试用）手机版的顶部标题栏（屏幕宽度小于 768 像素时显示，见 DemoShell）
  *
  * 只有两样：左边是品牌，右边是「布局」入口。点「布局」在标题栏下方展开一个小面板，
- * 可以在「现有布局 / 优化布局」之间切换（切换方式与左侧栏相同）。左侧栏里的两组切换控件和
+ * 可以在「现有布局 / 新布局（试用）」之间切换（切换方式与左侧栏相同，名称也取自同一处）。左侧栏里的两组切换控件和
  * 导航按钮不再平铺在顶部。
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
-import type { NavLayout } from '@/lib/navLayout';
+import { NAV_LAYOUT_LABELS, type NavLayout } from '@/lib/navLayout';
 import { useEscapeClose } from './DemoBoardView';
 
-const LAYOUT_OPTIONS: ReadonlyArray<[NavLayout, string]> = [['current', '现有布局'], ['optimized', '优化布局']];
+/** 两个布局选项：顺序是现有布局、新布局（试用），名称与应用其他地方相同（lib/navLayout） */
+const LAYOUT_OPTIONS: ReadonlyArray<[NavLayout, string]> = [['current', NAV_LAYOUT_LABELS.current], ['optimized', NAV_LAYOUT_LABELS.optimized]];
 
 interface DemoMobileTopbarProps {
   layout: NavLayout;

@@ -4,9 +4,10 @@
  * 顶部切换「目标 / 指标」；团队目标列表里每条下面是「进展更新」（这条目标上的评论，用 store 已有的 ADD_COMMENT 发布）；
  * 「我的目标」只保存在本人设备上（lib/personalSpace），「方向一栏」也只保存在本设备（lib/directionBar）。
  */
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import type { Goal } from '@/types';
 import { useStore } from '@/store/useStore';
+import { usePermissions } from '@/store/hooks';
 import { QUICK_REPLY } from '@/components/goals/GoalUpdates';
 import { getDirection, isDirectionOn, saveDirection, setDirectionOn, type DirectionContent } from '@/lib/directionBar';
 import { addGrowthGoal, dismissNudge, habitStreak, toggleHabitToday, updateGrowthGoal, type GrowthGoal } from '@/lib/personalSpace';
@@ -15,6 +16,7 @@ import { demoToast } from './DemoShared';
 import { useDemoPersonal, useDemoView, useEscapeClose } from './DemoBoardView';
 import { CountdownRows, HabitDots } from './DemoBoardParts';
 import { clampPercent, goalKpiLine, krTitles } from './DemoBoardData';
+import { DemoBatchHead, DemoBatchToolbar, DemoRowCheckbox, useDemoBatch } from './DemoBatch';
 
 const INPUT_STYLE = { width: '100%', border: '1px solid var(--line)', borderRadius: 9, padding: '7px 9px' } as const;
 const SELECT_STYLE = { width: '100%', border: '1px solid var(--line)', borderRadius: 9, padding: '7px 9px' } as const;
@@ -29,6 +31,7 @@ const WIZARD = [
 export default function DemoGoalsPage() {
   const view = useDemoView();
   const { mine } = view;
+  const { can } = usePermissions();
   const [mainTab, setMainTab] = useState<'goal' | 'kpi'>('goal');
   const [dirOn, setDirOn] = useState(isDirectionOn);
   const [direction, setDirection] = useState<DirectionContent>(getDirection);
@@ -37,7 +40,10 @@ export default function DemoGoalsPage() {
   useEscapeClose(wizardOpen, closeWizard);
 
   // 还没有完成、也没有取消的目标
-  const goals = useMemo(() => view.goals.filter(goal => goal.status !== 'cancelled'), [view.goals]);
+  const openGoals = useMemo(() => view.goals.filter(goal => goal.status !== 'cancelled'), [view.goals]);
+  // 列表批量操作（新）：受开关 batch 控制。开关打开且没有勾选「显示已完成」时，已完成的目标不显示；开关关闭时就是 openGoals
+  const batch = useDemoBatch('goal', openGoals, can('goals_edit'), can('goals_delete'));
+  const goals = batch.rows;
   const year = new Date().getFullYear();
 
   const tabs = (
@@ -55,8 +61,9 @@ export default function DemoGoalsPage() {
         {tabs}
         <div className="card">
           <div className="card-h"><h2>团队指标</h2><span className="hint">和目标放在一起看</span></div>
-          {goals.length === 0 && <div className="why">还没有目标。</div>}
-          {goals.map(goal => (
+          {/* 「指标」只看进度，不做批量操作，这里列出全部目标（与改动前相同） */}
+          {openGoals.length === 0 && <div className="why">还没有目标。</div>}
+          {openGoals.map(goal => (
             <div key={goal.id} className="kv">
               <span>{goal.title}<div className="why">{goalKpiLine(goal)}</div></span>
               <b>{clampPercent(goal.progress)}%</b>
@@ -79,6 +86,9 @@ export default function DemoGoalsPage() {
       <h1>目标</h1>
       <p className="sub">页面和做法保持不变。这里新增的内容都可以关闭，或者只对自己可见。</p>
       {tabs}
+      {/* 列表批量操作（新）：标题下方是「显示已完成（N）」「全选」和「批量操作」；开关 batch 关闭时不显示 */}
+      {batch.on && <DemoBatchHead batch={batch} />}
+      <DemoBatchToolbar batch={batch} />
       <div className="card">
         <div className="card-h">
           <h2>团队目标（{year} 年度）</h2>
@@ -104,7 +114,16 @@ export default function DemoGoalsPage() {
         )}
         <div style={{ marginTop: 12 }}>
           {goals.length === 0 && <div className="why">还没有目标。</div>}
-          {goals.map(goal => <GoalRow key={goal.id} goal={goal} canReply={!mine} />)}
+          {goals.map(goal => (
+            <GoalRow
+              key={goal.id}
+              goal={goal}
+              canReply={!mine}
+              checkbox={batch.batchMode ? (
+                <DemoRowCheckbox title={goal.title} selected={batch.isSelected(goal.id)} onToggle={() => batch.toggleSelect(goal.id)} />
+              ) : undefined}
+            />
+          ))}
         </div>
       </div>
 
@@ -130,8 +149,8 @@ export default function DemoGoalsPage() {
   );
 }
 
-/** 一条团队目标：标题、负责人、关键结果、进展更新、进度（演示里的 prow 和 goalUpdates） */
-function GoalRow({ goal, canReply }: { goal: Goal; canReply: boolean }) {
+/** 一条团队目标：标题、负责人、关键结果、进展更新、进度（演示里的 prow 和 goalUpdates）。进入批量模式后，行首多一个勾选框（checkbox） */
+function GoalRow({ goal, canReply, checkbox }: { goal: Goal; canReply: boolean; checkbox?: ReactNode }) {
   const { state, dispatch } = useStore();
   const me = state.currentUser;
   const [draft, setDraft] = useState('');
@@ -166,6 +185,7 @@ function GoalRow({ goal, canReply }: { goal: Goal; canReply: boolean }) {
 
   return (
     <div className="prow" style={{ cursor: 'default' }}>
+      {checkbox}
       <div className="t">
         <b>{goal.title}</b>
         <div className="krs">负责人 {owner} · 关键结果：{krs.length > 0 ? krs.join('；') : '还没有填写'}</div>

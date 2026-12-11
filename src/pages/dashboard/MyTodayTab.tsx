@@ -5,6 +5,7 @@
 import { useMemo } from 'react';
 import { useStore } from '@/store/useStore';
 import { useViewingMember } from '@/store/hooks';
+import { todayISO } from '@/lib/assistant/core';
 import { activeGoals, activeTasks, activeProjects } from '@/store/shared';import {
   Clock, AlertTriangle, AtSign, CheckCircle2, Target, FolderKanban,
   CheckSquare, ChevronRight, Plus, Sparkles, Calendar, ArrowRight,
@@ -30,7 +31,8 @@ export default function MyTodayTab({ onOpenDetail, onPageChange }: MyTodayTabPro
   const goals = activeGoals(state.goals);
   const projects = activeProjects(state.projects);
 
-  const today = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  // 「今天」按本地日期算，与「本周和以后」等其他卡片用同一个「今天」；用世界时（UTC）的日期在北京时间 0 点到 8 点会差一天
+  const today = useMemo(() => todayISO(), []);
   const greeting = useMemo(() => {
     const h = new Date().getHours();
     if (h < 6) return '夜深了';
