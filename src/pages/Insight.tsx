@@ -527,7 +527,7 @@ export default function Insight() {
                       <td className="px-5 py-3 text-center">{m.projects}</td>
                       <td className="px-5 py-3 text-center">{m.tasks}</td>
                       <td className="px-5 py-3 text-center text-green-600 font-medium">{m.done}</td>
-                      <td className="px-5 py-3 text-center"><div className="inline-flex items-center gap-2"><div className="w-16 h-1.5 bg-muted rounded-full overflow-hidden"><div className="h-full rounded-full" style={{ width: `${m.rate}%`, backgroundColor: m.rate >= 70 ? '#10b981' : m.rate >= 40 ? '#3b82f6' : '#f59e0b' }} /></div><span className="font-medium">{m.rate}%</span></div></td>
+                      <td className="px-5 py-3 text-center"><div className="inline-flex items-center gap-2"><div className="w-16 h-1.5 bg-muted rounded-full overflow-hidden"><div className="h-full rounded-full" style={{ width: `${m.rate}%`, backgroundColor: m.rate >= 70 ? chartColors.done : m.rate >= 40 ? chartColors.sky : chartColors.amber }} /></div><span className="font-medium">{m.rate}%</span></div></td>
                       <td className="px-5 py-3 text-center"><span className={m.overdue > 0 ? 'text-red-600 font-medium' : 'text-muted-foreground'}>{m.overdue}</span></td>
                     </tr>
                   ))}

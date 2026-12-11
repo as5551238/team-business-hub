@@ -64,3 +64,19 @@ describe('移动端「我的」：外观一行显示的主题名称', () => {
     expect(appearanceLabel()).toBe('施耐德风格主题');
   });
 });
+
+
+describe('移动端「我的」：施耐德2027 的图层开关', () => {
+  it('「偏好」里有五个图层开关，不论当前选的是哪个主题都在；可以单独关闭并保存在本机', () => {
+    render(<MobileMe onNavigate={() => {}} />);
+    const preferences = screen.getByRole('region', { name: '偏好' });
+    const switches = within(preferences).getAllByRole('switch');
+    expect(switches.map(switchEl => switchEl.getAttribute('aria-label'))).toEqual(['导航外观', '工作台横幅', '我的成长面板', '快捷入口', '报告与模版外观']);
+    expect(switches.every(switchEl => switchEl.getAttribute('aria-checked') === 'true')).toBe(true);
+    fireEvent.click(switches[1]);
+    expect(switches[1].getAttribute('aria-checked')).toBe('false');
+    expect(JSON.parse(localStorage.getItem('tbh-theme-layers-2027') || '{}').band).toBe(false);
+    fireEvent.click(switches[1]);
+    expect(switches[1].getAttribute('aria-checked')).toBe('true');
+  });
+});

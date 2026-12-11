@@ -4,7 +4,7 @@
  * - 窄屏：「更多」抽屉里
  * 入口受同名开关控制；所有角色都能看到（与「设置」不同，「设置」只对管理员开放）
  */
-import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll, beforeAll } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { AppState, Member } from '@/types';
 import type { NavLayout } from '@/lib/navLayout';
@@ -120,5 +120,40 @@ describe('优化布局：帮助与更新说明的入口', () => {
     setMaster(false);
     const view = render(<DemoShell currentPage="dashboard" onPageChange={() => {}}>x</DemoShell>);
     expect(within(view.container.querySelector('.side') as HTMLElement).queryByTestId('nav-help')).toBeNull();
+  });
+});
+
+
+describe('优化布局：「外观」入口（所有角色都能用）', () => {
+  beforeAll(() => {
+    // 弹窗的焦点管理会用到 requestAnimationFrame，jsdom 默认没有
+    if (!window.requestAnimationFrame) {
+      Object.defineProperty(window, 'requestAnimationFrame', { configurable: true, writable: true, value: (callback: (time: number) => void) => window.setTimeout(() => callback(Date.now()), 0) });
+    }
+  });
+
+  it('宽屏：左侧栏有「外观」；点开是选择主题和调整施耐德2027 图层的弹窗，按 Esc 关闭', () => {
+    render(<DemoShell currentPage="goals" onPageChange={vi.fn()}>页面内容</DemoShell>);
+    fireEvent.click(screen.getByTestId('nav-appearance'));
+    const dialog = screen.getByTestId('appearance-dialog');
+    expect(within(dialog).getAllByRole('radio').length).toBe(5);
+    expect(within(dialog).getAllByRole('switch').length).toBe(5);
+    fireEvent.click(within(dialog).getByTestId('appearance-theme-se2027'));
+    expect(localStorage.getItem('tbh-theme')).toBe('se2027');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('appearance-dialog')).toBeNull();
+    expect(localStorage.getItem('tbh-theme')).toBe('se2027');
+  });
+
+  it('窄屏：「更多」抽屉里有「外观」，点开同样的弹窗；它不是页面，不会触发页面跳转', () => {
+    setViewport(375);
+    const onPageChange = vi.fn();
+    render(<DemoShell currentPage="goals" onPageChange={onPageChange}>页面内容</DemoShell>);
+    const bottomNav = screen.getByRole('navigation', { name: '主导航' });
+    fireEvent.click(within(bottomNav).getByRole('button', { name: '更多' }));
+    const sheet = screen.getByRole('dialog', { name: '更多' });
+    fireEvent.click(within(sheet).getByRole('button', { name: /外观/ }));
+    expect(screen.getByTestId('appearance-dialog')).toBeTruthy();
+    expect(onPageChange).not.toHaveBeenCalledWith('__appearance');
   });
 });
