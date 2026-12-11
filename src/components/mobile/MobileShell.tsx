@@ -5,7 +5,7 @@
  * 移动端拥有自己的信息架构：5 个触控位（今日 / 任务 / ＋ / 助手 / 我的），
  * 其余页面作为子页面从「我的」进入，顶部显示返回栏。全部功能仍可达。
  */
-import { useState, useSyncExternalStore, useCallback, lazy, Suspense, Component, type ReactNode } from 'react';
+import { useState, useEffect, useRef, useSyncExternalStore, useCallback, lazy, Suspense, Component, type ReactNode } from 'react';
 import { useStore } from '@/store/useStore';
 import { isFeatureOn, useAssistantFeatures } from '@/lib/assistant/core';
 import { isHelpFeedbackNotice } from '@/lib/helpFeedback';
@@ -94,15 +94,22 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
     if (currentPage !== 'dashboard') onPageChange('dashboard');
   }, [currentPage, onPageChange]);
 
+  /** 打开详情时等待页面挂载的延时 */
+  const openDetailTimers = useRef<number[]>([]);
   const openDetail = useCallback((id: string, type: 'goal' | 'project' | 'task') => {
     const page = pageForDetailType(type);
     const needNav = currentPage !== page;
     if (needNav) onPageChange(page);
-    // 页面挂载后再派发，确保监听器已就位
-    window.setTimeout(() => {
+    // 页面挂载后再派发，确保监听器已就位。外壳卸载时取消还没到时间的延时，避免页面已经关闭后还去派发
+    openDetailTimers.current.push(window.setTimeout(() => {
       window.dispatchEvent(new CustomEvent('tbh-open-detail', { detail: { itemId: id, itemType: type } }));
-    }, needNav ? 260 : 0);
+    }, needNav ? 260 : 0));
   }, [currentPage, onPageChange]);
+
+  useEffect(() => {
+    const timers = openDetailTimers.current;
+    return () => { timers.forEach(id => window.clearTimeout(id)); };
+  }, []);
 
   // 个人聚焦：「今日」页里的条目（业务优先级、逾期提示等）请求打开详情时，打开对应的那一条任务，不停留在任务列表
   useOpenDetailRequests(openDetail, isFeatureOn('focus') && currentPage === 'dashboard');

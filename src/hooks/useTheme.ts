@@ -88,7 +88,7 @@ function getSystemTheme(): 'light' | 'dark' {
 function applyTheme(theme: Theme, resolved: 'light' | 'dark') {
   const root = document.documentElement;
   root.classList.toggle('dark', resolved === 'dark');
-  if (theme === 'schneider' || theme === 'se2027') {
+  if (isLightOnly(theme)) {
     root.setAttribute('data-theme', theme);
   } else {
     root.removeAttribute('data-theme');
@@ -119,7 +119,7 @@ export function useTheme() {
   }, []);
 
   // 实际显示的样子：跟随系统时看系统偏好；施耐德风格主题和施耐德2027 只有浅色
-  const resolved: 'light' | 'dark' = theme === 'system' ? getSystemTheme() : (theme === 'schneider' || theme === 'se2027') ? 'light' : theme;
+  const resolved: 'light' | 'dark' = resolveTheme(theme);
 
   useEffect(() => {
     applyTheme(theme, resolved);
@@ -158,10 +158,15 @@ export function useTheme() {
   return { theme, resolved, setTheme, toggleTheme };
 }
 
-/** 主题实际显示为浅色还是深色（与 useTheme 里的判断相同） */
+/** 只有浅色一种样子的主题（不带深色主题的类名）：施耐德风格主题、施耐德2027。新增这类主题时只改这里 */
+function isLightOnly(theme: Theme): theme is 'schneider' | 'se2027' {
+  return theme === 'schneider' || theme === 'se2027';
+}
+
+/** 主题实际显示为浅色还是深色。useTheme 和启动同步都用这一个判断，规则只写一处 */
 function resolveTheme(theme: Theme): 'light' | 'dark' {
   if (theme === 'system') return typeof window.matchMedia === 'function' ? getSystemTheme() : 'light';
-  return (theme === 'schneider' || theme === 'se2027') ? 'light' : theme;
+  return isLightOnly(theme) ? 'light' : theme;
 }
 
 /**

@@ -170,6 +170,38 @@ describe('主题菜单：收起', () => {
     fireEvent.keyDown(option('深色'), { key: 'Tab' });
     expect(screen.queryByRole('menu')).toBeNull();
   });
+
+  it('没有图层开关时：在第一项上按 Shift+Tab 离开，也收起', () => {
+    render(<ThemeMenu />);
+    fireEvent.click(trigger());
+    act(() => option('浅色').focus());
+    fireEvent.keyDown(option('浅色'), { key: 'Tab', shiftKey: true });
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('选了施耐德2027 时：从主题列表的最后一项按 Tab，焦点移到下方的图层开关，菜单不收起；在最后一个开关上再按 Tab 才收起', () => {
+    localStorage.setItem(STORAGE_KEY, 'se2027');
+    render(<ThemeMenu />);
+    fireEvent.click(trigger());
+    act(() => option('施耐德2027').focus());
+    fireEvent.keyDown(option('施耐德2027'), { key: 'Tab' });
+    expect(screen.getByRole('menu')).toBeTruthy();
+    expect(screen.getByTestId('theme-menu-layers')).toBeTruthy();
+    const lastSwitch = screen.getByTestId('se27-layer-charts');
+    act(() => lastSwitch.focus());
+    fireEvent.keyDown(lastSwitch, { key: 'Tab' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(screen.queryByTestId('theme-menu-layers')).toBeNull();
+  });
+
+  it('选了施耐德2027 时：在第一项上按 Shift+Tab 离开，菜单收起', () => {
+    localStorage.setItem(STORAGE_KEY, 'se2027');
+    render(<ThemeMenu />);
+    fireEvent.click(trigger());
+    act(() => option('浅色').focus());
+    fireEvent.keyDown(option('浅色'), { key: 'Tab', shiftKey: true });
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
 });
 
 describe('主题菜单：主题选择只有一份', () => {
