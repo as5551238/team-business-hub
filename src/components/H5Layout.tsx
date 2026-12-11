@@ -9,7 +9,7 @@ import { getRoleLabel } from '@/lib/roleUtils';
 import { useStore } from '@/store/useStore';
 import { noteVisibleTo } from '@/store/hooks';
 import { isNoteDeleted } from '@/store/noteMeta';
-import { useAssistantFeatures } from '@/lib/assistant/core';
+import { useAssistantFeatures, todayISO } from '@/lib/assistant/core';
 import { QuickCreateModal } from '@/components/QuickCreateModal';
 import { PWAInstallPrompt } from '@/components/PWAInstallPrompt';
 import { requestNotificationPermission, isNotificationSupported } from '@/lib/browserNotify';
@@ -47,7 +47,7 @@ export function H5Layout({ children }: H5LayoutProps) {
   const [helpOpen, setHelpOpen] = useState(false);
 
   const userId = state.currentUser?.id;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   const myTasks = userId ? state.tasks.filter(t =>
     (t.leaderId === userId || (t.supporterIds ?? []).includes(userId)) &&
     t.status !== 'done' && t.status !== 'cancelled'

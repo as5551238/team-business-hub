@@ -5,6 +5,7 @@
 import { useState, useMemo } from 'react';
 import { useStore } from '@/store/useStore';
 import { useFeatureFlag } from '@/lib/featureFlags';
+import { todayISO } from '@/lib/assistant/core';
 import { activeGoals, activeProjects, activeTasks } from '@/store/shared';
 import { Clock, AlertTriangle, AtSign, Lock, ChevronRight, CheckCircle2, Target, FolderKanban, CheckSquare } from 'lucide-react';
 
@@ -21,7 +22,7 @@ export function MyTodayView({ onOpenDetail }: MyTodayProps) {
   const tasks = activeTasks(state.tasks);
   const goals = activeGoals(state.goals);
 
-  const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+  const today = todayISO(); // YYYY-MM-DD，按本地日期
 
   // Due today
   const dueToday = useMemo(() =>

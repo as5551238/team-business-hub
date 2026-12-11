@@ -25,7 +25,8 @@ import { DirectionBar } from '@/components/goals/DirectionBar';
 import { PersonalGoalsCard } from '@/components/goals/PersonalGoalsCard';
 import { GoalUpdates, GoalUpdatesPicker } from '@/components/goals/GoalUpdates';
 import { DEFAULT_VIEW_MODE } from '@/lib/defaultViews';
-import { isFeatureOn, useAssistantFeatures } from '@/lib/assistant/core';
+import { isFeatureOn, useAssistantFeatures, todayISO } from '@/lib/assistant/core';
+import { toLocalDateISO } from '@/lib/localDate';
 import { applyShowDoneFilter } from '@/lib/batchOps';
 import { useBatchOps, useShowDonePref } from '@/components/batch/useBatchOps';
 import { BatchToolbar } from '@/components/batch/BatchToolbar';
@@ -84,7 +85,7 @@ export default function Goals() {
   const activeMembers = useMemo(() => state.members.filter(m => m.status === 'active'), [state.members]);
   const goalTemplates = useMemo(() => state.templates.filter(t => t.type === 'goal'), [state.templates]);
 
-  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const todayStr = useMemo(() => todayISO(), []);
 
   // filteredGoals MUST be declared before useEffect that references it (TDZ fix)
   // matchedGoals 是应用了原有筛选条件的目标
@@ -103,17 +104,17 @@ export default function Goals() {
     if (timeRange === 'today') {
       result = result.filter(g => g.startDate <= todayStr && g.endDate >= todayStr);
     } else if (timeRange === 'this_week') {
-      const d = new Date(todayStr); const day = d.getDay(); const mon = new Date(d); mon.setDate(d.getDate() - (day === 0 ? 6 : day - 1)); const ws = mon.toISOString().split('T')[0];
-      const sun = new Date(mon); sun.setDate(mon.getDate() + 6); const we = sun.toISOString().split('T')[0];
+      const d = new Date(todayStr); const day = d.getDay(); const mon = new Date(d); mon.setDate(d.getDate() - (day === 0 ? 6 : day - 1)); const ws = toLocalDateISO(mon);
+      const sun = new Date(mon); sun.setDate(mon.getDate() + 6); const we = toLocalDateISO(sun);
       result = result.filter(g => g.startDate <= we && g.endDate >= ws);
     } else if (timeRange === 'this_month') {
-      const ms = new Date(new Date(todayStr).getFullYear(), new Date(todayStr).getMonth(), 1).toISOString().split('T')[0];
-      const me = new Date(new Date(todayStr).getFullYear(), new Date(todayStr).getMonth() + 1, 0).toISOString().split('T')[0];
+      const ms = toLocalDateISO(new Date(new Date(todayStr).getFullYear(), new Date(todayStr).getMonth(), 1));
+      const me = toLocalDateISO(new Date(new Date(todayStr).getFullYear(), new Date(todayStr).getMonth() + 1, 0));
       result = result.filter(g => g.startDate <= me && g.endDate >= ms);
     } else if (timeRange === 'this_quarter') {
       const nowDate = new Date(todayStr); const qi = Math.floor(nowDate.getMonth() / 3);
-      const qs = new Date(nowDate.getFullYear(), qi * 3, 1).toISOString().split('T')[0];
-      const qe = new Date(nowDate.getFullYear(), qi * 3 + 3, 0).toISOString().split('T')[0];
+      const qs = toLocalDateISO(new Date(nowDate.getFullYear(), qi * 3, 1));
+      const qe = toLocalDateISO(new Date(nowDate.getFullYear(), qi * 3 + 3, 0));
       result = result.filter(g => g.startDate <= qe && g.endDate >= qs);
     }
     if (!isTeamView && viewingMember) {
@@ -247,8 +248,8 @@ export default function Goals() {
 
   const [formData, setFormData] = useState({
     title: '', description: '', type: 'okr' as GoalType, priority: 'medium' as TaskPriority,
-    startDate: new Date().toISOString().split('T')[0],
-    endDate: new Date(Date.now() + 90 * 86400000).toISOString().split('T')[0],
+    startDate: todayISO(),
+    endDate: toLocalDateISO(new Date(Date.now() + 90 * 86400000)),
     parentId: '', krTitle: '', krTarget: '', krUnit: '', category: '', repeatCycle: 'none' as RepeatCycle,
   });
 
@@ -277,7 +278,7 @@ export default function Goals() {
     setShowCreateDialog(false);
     setShowTemplateDropdown(false);
     goalDraft.clearDraft();
-    setFormData({ title: '', description: '', type: 'okr', priority: 'medium', startDate: new Date().toISOString().split('T')[0], endDate: new Date(Date.now() + 90 * 86400000).toISOString().split('T')[0], parentId: '', krTitle: '', krTarget: '', krUnit: '', category: '', repeatCycle: 'none' });
+    setFormData({ title: '', description: '', type: 'okr', priority: 'medium', startDate: todayISO(), endDate: toLocalDateISO(new Date(Date.now() + 90 * 86400000)), parentId: '', krTitle: '', krTarget: '', krUnit: '', category: '', repeatCycle: 'none' });
   }
 
   function applyTemplate(tpl: typeof goalTemplates[0]) {

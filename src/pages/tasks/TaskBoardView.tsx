@@ -9,6 +9,7 @@ import {
   type BatchProps, type KanbanGroupBy
 } from './constants';
 import { useCollabBroadcast } from '@/lib/collab';
+import { toLocalDateISO } from '@/lib/localDate';
 
 export interface TaskBoardViewProps {
   filteredTasks: Task[];
@@ -159,7 +160,7 @@ export function TaskBoardView({
 
   if (kanbanGroupBy === 'time') {
     const weekEnd = new Date(); weekEnd.setDate(weekEnd.getDate() + 7);
-    const weekEndStr = weekEnd.toISOString().split('T')[0];
+    const weekEndStr = toLocalDateISO(weekEnd);
     const timeCols = [
       { key: 'overdue', label: '已逾期', color: 'border-t-red-500' },
       { key: 'today', label: '今天', color: 'border-t-orange-500' },

@@ -13,6 +13,7 @@ import { callLLM } from '@/lib/ai/llmService';
 import { loadAIConfig } from '@/lib/ai/types';
 import { collectSnapshot } from '@/lib/ai/dataCollector';
 import { detectRisks } from '@/lib/ai/analysisEngine';
+import { todayISO } from '@/lib/assistant/core';
 
 export interface MorningBriefing {
   date: string;
@@ -58,7 +59,7 @@ export interface RiskAlert {
 // ===== 本地生成（无需LLM） =====
 
 export function generateMorningBriefingLocal(state: AppState): MorningBriefing {
-  const today = new Date().toISOString().split('T')[0];
+  const today = todayISO();
   const tasks = Object.values(state.tasks);
   const goals = Object.values(state.goals);
   const members = Object.values(state.members);

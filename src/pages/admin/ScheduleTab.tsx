@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import { inputCls, emptyEvtForm, getCalendarDays, repeatLabels, WEEKDAYS, PRESET_COLORS } from './constants';
 import type { EvtForm } from './constants';
+import { todayISO } from '@/lib/assistant/core';
+import { toLocalDateISO } from '@/lib/localDate';
 
 export function ScheduleTab() {
   const { state } = useStore();
@@ -33,7 +35,7 @@ export function ScheduleTab() {
       const end = evt.endDate.split('T')[0];
       let d = new Date(start);
       const endD = new Date(end);
-      while (d <= endD) { const key = d.toISOString().split('T')[0]; if (!map[key]) map[key] = []; map[key].push(evt); d.setDate(d.getDate() + 1); }
+      while (d <= endD) { const key = toLocalDateISO(d); if (!map[key]) map[key] = []; map[key].push(evt); d.setDate(d.getDate() + 1); }
     });
     return map;
   }, [events]);
@@ -67,7 +69,7 @@ export function ScheduleTab() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div><h2 className="text-lg font-bold">日程管理</h2><p className="text-sm text-muted-foreground mt-0.5">管理团队日程与重要事项</p></div>
         <div className="flex items-center gap-2">
-          <button onClick={() => openAdd(new Date().toISOString().split('T')[0])} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90"><Plus size={16} /> 新建日程</button>
+          <button onClick={() => openAdd(todayISO())} className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90"><Plus size={16} /> 新建日程</button>
         </div>
       </div>
 

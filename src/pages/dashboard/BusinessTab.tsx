@@ -7,6 +7,7 @@ import { isManagerRole, isAdminOrManagerRole } from '@/lib/roleUtils';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, LineChart, Line, XAxis, YAxis } from 'recharts';
 import { getFunnelMetrics } from '@/lib/analytics';
+import { toLocalDateISO } from '@/lib/localDate';
 import { CHART_COLORS, StatCard, useFilteredData } from './shared';
 import type { DashboardTabProps } from './shared';
 import { AIFocusWidget } from '@/components/AIFocusWidget';
@@ -56,18 +57,19 @@ export default function BusinessTab({ onOpenDetail, onPageChange }: DashboardTab
   const trendData = useMemo(() => {
     const days = Array.from({ length: 7 }, (_, i) => {
       const d = new Date(); d.setDate(d.getDate() - (6 - i));
-      return d.toISOString().split('T')[0];
+      return toLocalDateISO(d);
     });
     const completedMap: Record<string, number> = {};
     const createdMap: Record<string, number> = {};
     for (const d of days) { completedMap[d] = 0; createdMap[d] = 0; }
     for (const t of memberTasks) {
+      // 完成时间、创建时间也换算成本地日期，才能和上面的日期对上
       if (t.status === 'done' && t.completedAt) {
-        const day = t.completedAt.slice(0, 10);
+        const day = toLocalDateISO(new Date(t.completedAt));
         if (day in completedMap) completedMap[day]++;
       }
       if (t.createdAt) {
-        const day = t.createdAt.slice(0, 10);
+        const day = toLocalDateISO(new Date(t.createdAt));
         if (day in createdMap) createdMap[day]++;
       }
     }

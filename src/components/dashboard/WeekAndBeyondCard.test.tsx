@@ -9,7 +9,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { setFeature, setMaster } from '@/lib/assistant/core';
+import { setFeature, setMaster, todayISO } from '@/lib/assistant/core';
 import { addDays } from './weekAndBeyond';
 
 const mocks = vi.hoisted(() => ({ dispatch: vi.fn() }));
@@ -44,7 +44,7 @@ vi.mock('@/store/useStore', () => ({
 
 import WeekAndBeyondCard from './WeekAndBeyondCard';
 
-const TODAY = new Date().toISOString().slice(0, 10);
+const TODAY = todayISO(); // 按本地日期，与卡片不传「今天」时的口径一致
 /** dueInDays 是几天以后到期；null 表示没有截止日期 */
 const task = (id: string, dueInDays: number | null, extra: Partial<FakeTask> = {}): FakeTask => ({
   id, title: id, dueDate: dueInDays === null ? null : addDays(TODAY, dueInDays),

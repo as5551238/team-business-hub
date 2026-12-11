@@ -4,6 +4,8 @@ import { useStore } from '@/store/useStore';
 import { useViewingMember, useReviewList, usePermissions } from '@/store/hooks';
 import { isAdminRole } from '@/lib/roleUtils';
 import { canUseReportTab, canUseTeamFeatures } from '@/lib/assistant/scope';
+import { todayISO } from '@/lib/assistant/core';
+import { toLocalDateISO } from '@/lib/localDate';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from 'recharts';
 import { BarChart3, Target, CheckCircle2, Clock, TrendingUp, Users, FolderKanban, FileText, Lightbulb, Save, Calendar, Brain, Sparkles, MoveHorizontal } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -22,22 +24,22 @@ const periodLabels: Record<string, string> = { day: '日', week: '周', month: '
 
 function getPeriodRange(period: string, customStart: string, customEnd: string): [string, string] {
   const now = new Date();
-  if (period === 'day') { const d = now.toISOString().split('T')[0]; return [d, d]; }
+  if (period === 'day') { const d = toLocalDateISO(now); return [d, d]; }
   if (period === 'week') {
     const day = now.getDay();
     const mon = new Date(now); mon.setDate(now.getDate() - (day === 0 ? 6 : day - 1));
     const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
-    return [mon.toISOString().split('T')[0], sun.toISOString().split('T')[0]];
+    return [toLocalDateISO(mon), toLocalDateISO(sun)];
   }
   if (period === 'month') {
-    const first = new Date(now.getFullYear(), now.getMonth(), 1).toISOString().split('T')[0];
-    const last = new Date(now.getFullYear(), now.getMonth() + 1, 0).toISOString().split('T')[0];
+    const first = toLocalDateISO(new Date(now.getFullYear(), now.getMonth(), 1));
+    const last = toLocalDateISO(new Date(now.getFullYear(), now.getMonth() + 1, 0));
     return [first, last];
   }
   if (period === 'quarter') {
     const q = Math.floor(now.getMonth() / 3);
-    const first = new Date(now.getFullYear(), q * 3, 1).toISOString().split('T')[0];
-    const last = new Date(now.getFullYear(), q * 3 + 3, 0).toISOString().split('T')[0];
+    const first = toLocalDateISO(new Date(now.getFullYear(), q * 3, 1));
+    const last = toLocalDateISO(new Date(now.getFullYear(), q * 3 + 3, 0));
     return [first, last];
   }
   if (period === 'year') { return [`${now.getFullYear()}-01-01`, `${now.getFullYear()}-12-31`]; }
@@ -129,7 +131,7 @@ export default function Insight() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [showAIReview, setShowAIReview] = useState(false);
 
-  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const todayStr = useMemo(() => todayISO(), []);
 
   const mid = viewingMember?.id || null;
   const memberFilter = useCallback((items: any[], field: string) => {
@@ -155,7 +157,7 @@ export default function Insight() {
       const monday = new Date(d);
       const day = monday.getDay();
       monday.setDate(monday.getDate() - (day === 0 ? 6 : day - 1));
-      const key = getWeekKey(monday.toISOString().split('T')[0]);
+      const key = getWeekKey(toLocalDateISO(monday));
       weekMap[key] = { completed: 0, created: 0 };
     }
     activeTasks.forEach(t => {
@@ -163,7 +165,7 @@ export default function Insight() {
       const completed = t.completedAt?.split('T')[0] || '';
       const startBound = new Date(now);
       startBound.setDate(startBound.getDate() - 84);
-      const startBoundStr = startBound.toISOString().split('T')[0];
+      const startBoundStr = toLocalDateISO(startBound);
       if (created && created >= startBoundStr) {
         const wk = getWeekKey(created);
         if (weekMap[wk]) weekMap[wk].created++;

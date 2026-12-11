@@ -8,6 +8,8 @@ import { KEEP_OPTIONS, readLoginState, isLoginValid, persistLogin, clearLoginSta
 // 账号密码（所有设备一致）：规则与云端调用，以及「设置密码 / 输入密码」界面
 import { passwordRequired, fetchPasswordStatus, markPasswordChecked, PASSWORD_UNAVAILABLE_NOTICE } from '@/lib/accountPassword';
 import { PasswordStep, SessionPasswordGate, LoginNoticeBar, setLoginNotice } from '@/components/account/PasswordStep';
+// 通行凭证：登录后取得，保存在本机，之后每次请求都带上
+import { obtainTicket, loadTicket, TICKET_UNAVAILABLE_TEXT, type IssueTicketResult } from '@/lib/appTicket';
 const BusinessLoopPage = lazy(() => import('@/pages/BusinessLoopPage'));
 const AgentHubPage = lazy(() => import('@/pages/AgentHubPage'));
 // 「伙伴」页面只在优化布局下进入；按需加载，现有布局不会加载它的代码
@@ -40,7 +42,7 @@ import { supplierShareTokenFromHash } from '@/lib/qualityShare';
 import { StoreProvider, useStore } from '@/store/useStore';
 import { UserPlus, LogIn, Phone, MessageCircle, Mail, ArrowRight, Search, RefreshCw, Users, Key, Building2 } from 'lucide-react';
 import { setCurrentTeamId } from '@/store/supabase';
-import { setRLSContext, getSupabaseClient } from '@/supabase/client';
+import { setRLSContext, getSupabaseClient, refreshSupabaseHeaders } from '@/supabase/client';
 import { wechatOAuthLogin, phoneOtpLogin, emailMagicLink } from '@/lib/authBridge';
 
 // Per-page ErrorBoundary - one page crash won't take down others
@@ -111,9 +113,16 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string, passwordHandled?: 
   const [pwInput, setPwInput] = useState('');
   const [pwError, setPwError] = useState('');
   // 账号密码（所有设备一致）：确认身份、通过本机密码之后，需要密码的成员在这里输入密码或先设置密码
-  const [acctGate, setAcctGate] = useState<{ userId: string; mode: 'setup' | 'enter' } | null>(null);
+  const [acctGate, setAcctGate] = useState<{ userId: string; mode: 'setup' | 'enter'; forAdmin: boolean } | null>(null);
   const afterAcct = useRef<() => void>(() => {});
   const acctBusy = useRef(false);
+  // 通行凭证：账号密码这一步输入的密码（取得凭证时要交给云端核对），以及这次登录是否已经请他输入过密码
+  const acctPassword = useRef('');
+  const acctAsked = useRef(false);
+  // 取得凭证的请求编号：期间又发起了一次时，前一次迟到的结果不再使用
+  const ticketSeq = useRef(0);
+  // 加入、创建或选定团队之后没有取到凭证：记住这个团队，点「重试」时只重新取凭证，不重复加入或创建
+  const [retryTeam, setRetryTeam] = useState<string | null>(null);
   // 登录页的默认选项沿用这位成员上次的选择
   const [keepOn, setKeepOn] = useState(() => getKeepChoice() !== 'none');
   const [keepChoice, setKeepChoice] = useState<KeepChoice>(() => { const k = getKeepChoice(); return k === 'none' ? '7' : k; });
@@ -122,7 +131,8 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string, passwordHandled?: 
     try {
       // 登录自主开启时按本人选择的时长判断（选「不保持」时登录状态只存在会话存储里）；关闭时保持原来的 8 小时
       const st = readLoginState();
-      if (st && !isLoginValid(st, isFeatureOn('login'))) {
+      // 恢复登录状态同样要有有效的通行凭证：没有的（例如更新到需要凭证的版本之后）按已退出登录处理
+      if (st && (!isLoginValid(st, isFeatureOn('login')) || !loadTicket())) {
         clearLoginState();
         try { localStorage.removeItem('tbh-login-attempts'); } catch {}
         return;
@@ -323,15 +333,21 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string, passwordHandled?: 
    *
    * 账号密码（所有设备一致）：本机密码之后是账号密码这一步，需要密码的成员输入密码或设置密码之后才继续。
    * 注册的新成员也经过这里；刚添加的成员此时还不在成员名单里，所以由 member 参数直接给出他的角色。
+   *
+   * 通行凭证：账号密码之后、继续后面的步骤之前先取得凭证（见 ticketThen），取不到时不继续。
    */
   function gateThen(userId: string, next: () => void, member?: { role?: string | null }) {
-    // 身份确认后（两道密码都已通过，或者没有设密码）记录本人的「保持登录」选择。
+    // 新的一次登录尝试：之前输入过的密码不再沿用
+    acctPassword.current = '';
+    acctAsked.current = false;
+    // 身份确认（两道密码都已通过，或者没有设密码）并且取得通行凭证之后，记录本人的「保持登录」选择。
     // 所有登录方式都会经过这里，包括没有所属团队、需要先选择或创建团队的成员。
     const proceed = () => {
       try { if (isFeatureOn('login')) persistLogin(userId, '', keepOn ? keepChoice : 'none'); } catch {}
       next();
     };
-    const withAccount = () => accountGateThen(userId, member ?? state.members.find(m => m.id === userId), proceed);
+    const who = member ?? state.members.find(m => m.id === userId);
+    const withAccount = () => accountGateThen(userId, who, () => ticketThen(userId, who, proceed));
     if (isFeatureOn('login') && hasDevicePassword(userId)) { afterPw.current = withAccount; setPwInput(''); setPwError(''); setPwGate({ userId }); setLoginPending(false); return; }
     withAccount();
   }
@@ -350,21 +366,63 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string, passwordHandled?: 
       setLoginPending(false);
       if (status.kind === 'unavailable') { setLoginNotice(PASSWORD_UNAVAILABLE_NOTICE); next(); return; }
       afterAcct.current = next;
-      setAcctGate({ userId, mode: status.kind === 'set' ? 'enter' : 'setup' });
+      acctAsked.current = true;
+      setAcctGate({ userId, mode: status.kind === 'set' ? 'enter' : 'setup', forAdmin: false });
     });
   }
   /**
-   * 账号密码这一步已经通过，或者没有完成但不拦截（提示已经由密码界面显示）：接着走登录后面的步骤。
-   * 通过时说明云端已经有这位成员的密码，在本机记下，以后打开应用就不用再等云端回答。
+   * 账号密码这一步已经通过：接着走登录后面的步骤。通过时说明云端已经有这位成员的密码，
+   * 在本机记下，以后打开应用就不用再等云端回答。输入的密码留给取得通行凭证时核对。
    */
-  function passAccountGate() {
+  function passAccountGate(password: string) {
     if (acctGate) markPasswordChecked(acctGate.userId);
+    acctPassword.current = password;
+    finishAccountGate();
+  }
+  /** 账号密码这一步没有完成、但不拦截（提示已经由密码界面显示）：带着已经输入的密码（可能为空）继续 */
+  function skipAccountGate(password: string) {
+    acctPassword.current = password;
     finishAccountGate();
   }
   function finishAccountGate() {
     const go = afterAcct.current;
     setAcctGate(null);
     go();
+  }
+  /**
+   * 取得通行凭证：向云端取得并保存到本机，取不到时返回失败。
+   * 成功后马上让云端客户端重新创建并带上它，所以调用方在它完成之后的请求都会带上凭证。
+   */
+  async function requestTicket(userId: string, teamId: string): Promise<IssueTicketResult> {
+    const result = await obtainTicket(userId, teamId, acctPassword.current);
+    if (result.ok) refreshSupabaseHeaders();
+    return result;
+  }
+  /**
+   * 通行凭证：向云端取得凭证，之后才继续登录后面的步骤（next）。
+   * 成员只属于一个团队时直接取得带团队的凭证；还没有团队、或者要在几个团队里选一个的，
+   * 先取得不带团队的凭证（团队编号传空字符串），加入、创建或选定团队后在 finalizeLogin 里重新取得。
+   * 账号密码这一步输入的密码一并交给云端核对。
+   * 取不到凭证（包括网络错误）时不继续：留在登录页，说明暂时无法登录。
+   */
+  function ticketThen(userId: string, member: { role?: string | null } | undefined, next: () => void) {
+    const seq = ++ticketSeq.current;
+    const teams = state.teamMembers.filter(tm => tm.memberId === userId).map(tm => tm.teamId);
+    setLoginPending(true);
+    requestTicket(userId, teams.length === 1 ? teams[0] : '').then(result => {
+      if (seq !== ticketSeq.current) return; // 期间又发起了一次登录：这次的结果不再使用
+      setLoginPending(false);
+      if (result.ok) { next(); return; }
+      if (result.failure === 'password_required' && !acctAsked.current) {
+        // 云端要求核对密码，而这次登录还没有请他输入过密码（例如设置了管理密码的管理员，或者刚才没有查到密码状态）：
+        // 请他输入并核对，通过之后重新取得凭证
+        acctAsked.current = true;
+        afterAcct.current = () => ticketThen(userId, member, next);
+        setAcctGate({ userId, mode: 'enter', forAdmin: member?.role === 'admin' });
+        return;
+      }
+      setError(TICKET_UNAVAILABLE_TEXT);
+    });
   }
   async function submitPassword() {
     if (!pwGate) return;
@@ -373,10 +431,30 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string, passwordHandled?: 
     else if (r === 'wrong') setPwError('密码不正确');
     else { const go = afterPw.current; setPwGate(null); go(); } // 密码正确，或密码已被取消
   }
-  function finalizeLogin(userId: string, teamId: string) {
+  /**
+   * 登录的最后一步：确认手里有这位成员在这个团队的通行凭证，然后进入应用。
+   * 加入、创建或者选定团队之后，手里的凭证还不带团队：重新取得一张带团队编号的凭证。
+   * 取不到时留在当前页面并说明原因，不进入应用。
+   */
+  async function finalizeLogin(userId: string, teamId: string) {
+    const current = loadTicket();
+    if (!(current && current.memberId === userId && current.teamId === teamId)) {
+      const seq = ++ticketSeq.current;
+      setLoginPending(true);
+      const result = await requestTicket(userId, teamId);
+      if (seq !== ticketSeq.current) return; // 期间又发起了一次：这次的结果不再使用
+      setLoginPending(false);
+      if (!result.ok) {
+        setError(TICKET_UNAVAILABLE_TEXT);
+        setTeamError(TICKET_UNAVAILABLE_TEXT);
+        setRetryTeam(teamId);
+        return;
+      }
+    }
     completeLogin(userId, teamId);
   }
   function completeLogin(userId: string, teamId: string) {
+    acctPassword.current = ''; // 登录完成，不再保留输入过的密码
     dispatch({ type: 'SET_CURRENT_USER', payload: userId });
     try {
       if (isFeatureOn('login')) persistLogin(userId, teamId, keepOn ? keepChoice : 'none');
@@ -411,6 +489,7 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string, passwordHandled?: 
 
   async function handleJoinTeam() {
     setTeamError('');
+    setRetryTeam(null);
     if (!inviteCode.trim()) { setTeamError('请输入邀请码'); return; }
     if (!verifiedUserId) return;
     try {
@@ -430,6 +509,7 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string, passwordHandled?: 
 
   async function handleCreateTeam() {
     setTeamError('');
+    setRetryTeam(null);
     if (!newTeamName.trim() || newTeamName.trim().length > 30) { setTeamError('请输入团队名称（1-30字）'); return; }
     if (!verifiedUserId) return;
     try {
@@ -447,7 +527,15 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string, passwordHandled?: 
   }
 
   function handleSelectTeam(teamId: string) {
+    setRetryTeam(null);
     if (verifiedUserId) finalizeLogin(verifiedUserId, teamId);
+  }
+  /** 加入、创建或选定团队之后没有取到凭证：点「重试」时只重新取凭证，不重复加入或创建团队 */
+  function retryFinalize() {
+    const teamId = retryTeam;
+    setRetryTeam(null);
+    setTeamError('');
+    if (teamId && verifiedUserId) finalizeLogin(verifiedUserId, teamId);
   }
 
   // 账号密码（所有设备一致）：通过之前只显示这一步，不显示登录表单，也不进入「选择团队」
@@ -458,8 +546,9 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string, passwordHandled?: 
         mode={acctGate.mode}
         userId={acctGate.userId}
         memberName={state.members.find(m => m.id === acctGate.userId)?.name}
+        forAdmin={acctGate.forAdmin}
         onPass={passAccountGate}
-        onSkip={finishAccountGate}
+        onSkip={skipAccountGate}
         onBack={() => setAcctGate(null)}
       />
     );
@@ -516,6 +605,9 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string, passwordHandled?: 
                 {teamError && <div className="text-sm text-red-500 bg-red-50 rounded-lg px-3 py-2">{teamError}</div>}
                 <button onClick={handleCreateTeam} className="w-full flex items-center justify-center gap-2 bg-primary text-primary-foreground px-4 py-2.5 rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors"><Building2 size={16} /> 创建团队</button>
               </div>
+            )}
+            {retryTeam && (
+              <button type="button" data-testid="team-retry" onClick={retryFinalize} className="w-full min-h-[36px] rounded-lg border border-border py-2 text-sm hover:bg-muted">重试</button>
             )}
           </div>
         </div>
@@ -911,12 +1003,22 @@ function AppShell() {
     setLoggedIn(currentUserId);
   }, [currentUserId]);
 
+  // 恢复登录状态时的检查：本机没有有效的通行凭证（例如更新到需要凭证的版本之后、凭证已经过期），按已退出登录处理：
+  // 清除登录状态、回到登录页，重新登录时会取得新的凭证。只在恢复登录状态（登录的成员变化）时检查一次。
+  const ticketValid = useMemo(() => loggedIn === null || loadTicket() !== null, [loggedIn]);
+  useEffect(() => {
+    if (ticketValid) return;
+    clearLoginState();
+    dispatch({ type: 'SET_CURRENT_USER', payload: null });
+    setLoggedIn(null);
+  }, [ticketValid, dispatch]);
+
   // 账号密码（所有设备一致）：刚在登录页完成登录的成员，账号密码已经在登录流程里处理过，进入应用时不再重复检查；
   // 刷新页面恢复登录状态的不带这个标记，进入应用前由 SessionPasswordGate 检查是否还没有设置密码
   const [passwordHandled, setPasswordHandled] = useState<string | null>(null);
   const signedInMember = loggedIn ? appState.members.find(m => m.id === loggedIn) : undefined;
 
-  if (!loggedIn) {
+  if (!loggedIn || !ticketValid) {
     return <LoginScreen onLogin={(id, handled) => { setPasswordHandled(handled ? id : null); setLoggedIn(id); }} />;
   }
   return (

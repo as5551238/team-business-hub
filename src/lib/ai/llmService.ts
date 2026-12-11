@@ -5,17 +5,19 @@
 import type { AIConfig, AIInsight, AnalysisPeriod, TaskComplexity } from './types';
 import type { TeamAnalysis } from './types';
 import type { PeriodSnapshot } from './dataCollector';
-import { PROVIDER_PRESETS, loadAIConfig, COST_ROUTING_MAP, detectTaskComplexity, BUILTIN_API_KEY, BUILTIN_BASE_URL, BUILTIN_MODEL } from './types';
+import { PROVIDER_PRESETS, loadAIConfig, COST_ROUTING_MAP, detectTaskComplexity, BUILTIN_BASE_URL, BUILTIN_MODEL } from './types';
 import { getSupabaseClient } from '@/supabase/client'; // TDZ fix: static import instead of dynamic import
 
-/** 内置 Key 常量（llmService 内部使用） */
-const _BUILTIN_KEY = BUILTIN_API_KEY;
+/** 内置常量（仅基地址与模型名，非密钥） */
 const _BUILTIN_URL = BUILTIN_BASE_URL;
 const _BUILTIN_MODEL = BUILTIN_MODEL;
 
-/** 确保 config 有可用凭证：用户没填时使用内置 Key */
+/** AI 未配置时的统一提示（P1 安全治理：不再用源码内置 Key 兜底，未配置就明确说出来） */
+const AI_NOT_CONFIGURED_MSG =
+  'AI 尚未配置：请管理员在「管理中心 › 设置 › AI 设置」填写 API Key（或由服务端代理统一提供）。配置前 AI 功能不可用，其余功能不受影响。';
+
+/** 确保 config 有基地址与模型名：密钥不再兜底，缺 Key 时由 callLLM 前置校验直接拦截 */
 function ensureCredentials(config: AIConfig): AIConfig {
-  if (!config.apiKey) config = { ...config, apiKey: _BUILTIN_KEY };
   if (!config.baseUrl) config = { ...config, baseUrl: _BUILTIN_URL };
   if (!config.model) config = { ...config, model: _BUILTIN_MODEL };
   return config;
@@ -149,8 +151,11 @@ interface LLMResponse {
 }
 
 export async function callLLM(prompt: string, config: AIConfig, complexity?: TaskComplexity): Promise<string | null> {
-  // 确保有凭证（内置Key兜底）
+  // 确保基地址与模型名（密钥不兜底）
   config = ensureCredentials(config);
+
+  // 前置校验：没有 API Key 时直接给出明确提示，不发请求（直连与代理都拿不到可用凭证）
+  if (!config.apiKey) throw new Error(AI_NOT_CONFIGURED_MSG);
 
   const preset = PROVIDER_PRESETS[config.provider];
   const baseUrl = (config.baseUrl || preset.baseUrl).replace(/\/+$/, '');

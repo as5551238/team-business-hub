@@ -15,6 +15,7 @@ import { collectSnapshot } from '@/lib/ai/dataCollector';
 import { detectRisks } from '@/lib/ai/analysisEngine';
 import { predictRisksLocal } from '@/lib/ai/aiRiskPredictor';
 import type { PredictedRisk, SchedulePrediction, ResourceBottleneck } from '@/lib/ai/aiRiskPredictor';
+import { todayISO } from '@/lib/assistant/core';
 
 export interface RiskReport {
   generatedAt: number;
@@ -151,7 +152,7 @@ function computeTrend(
   // 简化趋势判断：逾期任务和高风险的比例暗示趋势方向
   const overdueActive = tasks.filter(t =>
     t.status !== 'done' && t.status !== 'cancelled' &&
-    t.dueDate && t.dueDate < new Date().toISOString().split('T')[0]
+    t.dueDate && t.dueDate < todayISO()
   ).length;
   const lowProgressGoals = goals.filter(g =>
     g.status === 'in-progress' && (g.progress || 0) < 30

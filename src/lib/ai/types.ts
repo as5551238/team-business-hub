@@ -132,8 +132,10 @@ export interface AIInsight {
   suggestedAction?: SuggestedAction;
 }
 
-/** 内置 API Key — 优先从环境变量读取，开发 fallback 仅限本地开发使用 */
-export const BUILTIN_API_KEY = import.meta.env.VITE_DEEPSEEK_API_KEY || 'sk-3a3d1d950e23416d8d5ead90fd30be22';
+/** 内置 API Key — 只从构建环境变量 VITE_DEEPSEEK_API_KEY 读取，源码不再内置任何密钥（P1 安全治理 2026-12-09）。
+ *  未设置时为空字符串：界面按「AI 未配置」处理，callLLM 直接给出明确提示、不发起请求。
+ *  团队统一可用性由服务端代理（后续 P1 增量）解决，不在前端内置 Key。 */
+export const BUILTIN_API_KEY = import.meta.env.VITE_DEEPSEEK_API_KEY || '';
 export const BUILTIN_BASE_URL = import.meta.env.VITE_DEEPSEEK_BASE_URL || 'https://api.deepseek.com';
 export const BUILTIN_MODEL = import.meta.env.VITE_DEEPSEEK_MODEL || 'deepseek-v4-flash';
 
@@ -196,8 +198,9 @@ export function loadAIConfig(): AIConfig {
       let migrated = false;
       if (old && old.baseUrls.includes(saved.baseUrl)) { saved.baseUrl = ''; migrated = true; }
       if (old && old.models.includes(saved.model)) { saved.model = ''; migrated = true; }
-      // 迁移空配置：用内置值填充
-      if (!saved.apiKey) { saved.apiKey = BUILTIN_API_KEY; migrated = true; }
+      // 迁移空配置：仅当构建环境设置了内置 Key 时填充；没设置（正式构建的默认状态）保持为空，
+      // 让界面走「未配置」的明确提示，而不是静默地用一个不存在的 Key 发请求
+      if (!saved.apiKey && BUILTIN_API_KEY) { saved.apiKey = BUILTIN_API_KEY; migrated = true; }
       if (!saved.baseUrl) { saved.baseUrl = BUILTIN_BASE_URL; migrated = true; }
       if (!saved.model) { saved.model = BUILTIN_MODEL; migrated = true; }
       if (migrated) saveAIConfig(saved);

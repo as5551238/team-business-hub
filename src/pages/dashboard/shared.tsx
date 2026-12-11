@@ -4,6 +4,8 @@
 import React, { useMemo, useCallback } from 'react';
 import { useStore } from '@/store/useStore';
 import { useViewingMember, useMemberLookup, useItemLookupMaps } from '@/store/hooks';
+import { todayISO } from '@/lib/assistant/core';
+import { toLocalDateISO } from '@/lib/localDate';
 // ── 图表颜色 ──
 export const CHART_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899'];
 
@@ -60,8 +62,8 @@ export function useFilteredData() {
   const { nameMap: memberNameMap, getAvatar } = useMemberLookup();
   const { getProjectTitle } = useItemLookupMaps();
 
-  const todayStr = useMemo(() => new Date().toISOString().split('T')[0], []);
-  const weekLaterStr = useMemo(() => { const d = new Date(); d.setDate(d.getDate() + 7); return d.toISOString().split('T')[0]; }, []);
+  const todayStr = useMemo(() => todayISO(), []);
+  const weekLaterStr = useMemo(() => { const d = new Date(); d.setDate(d.getDate() + 7); return toLocalDateISO(d); }, []);
   const nowDisplay = useMemo(() => new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }), []);
 
   const memberGoals = useMemo(() => {

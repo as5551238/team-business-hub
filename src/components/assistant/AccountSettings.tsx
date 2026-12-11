@@ -10,6 +10,8 @@ import { useState } from 'react';
 import { useStore } from '@/store/useStore';
 import { isFeatureOn, useAssistantFeatures } from '@/lib/assistant/core';
 import { KEEP_OPTIONS, getKeepChoice, applyKeepChoice, hasDevicePassword, setDevicePassword, clearDevicePassword, clearLoginState, passwordProblem, type KeepChoice } from '@/lib/assistant/loginPrefs';
+import { discardTicket } from '@/lib/appTicket';
+import { refreshSupabaseHeaders } from '@/supabase/client';
 
 export function AccountSettings({ onLogout }: { onLogout?: () => void }) {
   const { state, dispatch } = useStore();
@@ -32,7 +34,8 @@ export function AccountSettings({ onLogout }: { onLogout?: () => void }) {
     setBusy(false); bump(v => v + 1);
   }
   function remove() { clearDevicePassword(uid); setMsg('已取消本机密码，恢复免密登录'); bump(v => v + 1); }
-  function logout() { clearLoginState(); dispatch({ type: 'SET_CURRENT_USER', payload: null }); onLogout?.(); }
+  // 退出登录：作废并清除本机的通行凭证（作废失败也没有关系），之后的请求不再带上它；再清除登录状态
+  function logout() { try { discardTicket(); } catch {} try { refreshSupabaseHeaders(); } catch {} clearLoginState(); dispatch({ type: 'SET_CURRENT_USER', payload: null }); onLogout?.(); }
 
   return (
     <div className="space-y-3" data-testid="account-settings">

@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useRef, useCallback, useEffect, Suspense, useTransition, useSyncExternalStore } from 'react';
 import { ExternalBar } from '@/components/assistant/AssistantPanels';
 import { isFeatureOn, useAssistantFeatures } from '@/lib/assistant/core';
+import { toLocalDateISO } from '@/lib/localDate';
 import { applyShowDoneFilter } from '@/lib/batchOps';
 import { useBatchOps, useShowDonePref } from '@/components/batch/useBatchOps';
 import { BatchToolbar } from '@/components/batch/BatchToolbar';
@@ -116,7 +117,7 @@ export default function Tasks() {
     if (selectedPersons.size > 0) list = list.filter(t => selectedPersons.has(t.leaderId) || (t.supporterIds || []).some(s => selectedPersons.has(s)));
     if (timeFilter !== 'all') {
       const now = new Date();
-      const todayStr = now.toISOString().split('T')[0];
+      const todayStr = toLocalDateISO(now);
       if (timeFilter === 'overdue') list = list.filter(t => t.status !== 'done' && t.status !== 'cancelled' && t.dueDate && t.dueDate < todayStr);
       else if (timeFilter === 'custom' && customDateFrom && customDateTo) list = list.filter(t => t.dueDate && t.dueDate >= customDateFrom && t.dueDate <= customDateTo);
       else list = list.filter(t => isInTimeRange(t.dueDate, timeFilter, now));

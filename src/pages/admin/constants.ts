@@ -1,4 +1,5 @@
 import type { ItemType } from '@/types';
+import { toLocalDateISO } from '@/lib/localDate';
 
 export type AdminTab = 'team' | 'flow' | 'automation' | 'automaton' | 'toolbox' | 'schedule' | 'integrations' | 'settings' | 'kpi' | 'agent' | 'deploy' | 'riskradar' | 'teamload' | 'mcptools' | 'billing' | 'retro' | 'marketplace' | 'compliance' | 'collab' | 'templates' | 'privacy';
 
@@ -63,7 +64,7 @@ export function getCalendarDays(year: number, month: number): CalendarDay[] {
   const startWeekday = (firstDay.getDay() + 6) % 7;
   const days: CalendarDay[] = [];
   const today = new Date();
-  const todayStr = today.toISOString().split('T')[0];
+  const todayStr = toLocalDateISO(today);
   const prevLastDay = new Date(year, month, 0).getDate();
   for (let i = startWeekday - 1; i >= 0; i--) {
     const d = prevLastDay - i;

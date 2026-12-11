@@ -12,6 +12,7 @@ import type { AppState, Knowledge, Member, Task } from '@/types';
 import type { ConnectionMode } from '@/store/types';
 import { ensureAppStateDefaults } from '@/store/types';
 import { setFeature, setMaster } from '@/lib/assistant/core';
+import { toLocalDateISO } from '@/lib/localDate';
 import { dismissOfflineBanner, isOfflineBannerDismissed, resetOfflineBanner } from '@/lib/offlineBanner';
 
 // jsdom 没有 matchMedia：侧边栏宽度、主题和「是否已安装」的检测会用到，这里替换成空实现
@@ -48,8 +49,8 @@ const MEMBER: Member = {
 };
 const AT = '2026-12-01T00:00:00.000Z';
 const DAY = 86400000;
-/** 以某个时间为基准，前后移动几天，得到“日期”格式的字符串 */
-const dayFrom = (base: number, offset: number) => new Date(base + offset * DAY).toISOString().split('T')[0];
+/** 以某个时间为基准，前后移动几天，得到“日期”格式的字符串（按本地日期，与定时检查里的“今天”口径一致） */
+const dayFrom = (base: number, offset: number) => toLocalDateISO(new Date(base + offset * DAY));
 /** 数据服务返回的行可能带有类型里没有的列（例如删除时间），这里用来模拟这种情况 */
 const withDeletedAt = <T extends object>(item: T): T => ({ ...item, deletedAt: '2026-12-10T00:00:00.000Z' });
 

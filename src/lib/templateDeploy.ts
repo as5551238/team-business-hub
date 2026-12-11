@@ -9,6 +9,8 @@
  */
 import type { RepeatCycle, SubTask, TaskPriority, Template } from '@/types';
 import type { Action } from '@/store/types';
+import { todayISO } from '@/lib/assistant/core';
+import { toLocalDateISO } from '@/lib/localDate';
 
 export type BuiltinTemplateCategory = 'business' | 'education' | 'personal' | 'startup';
 
@@ -220,8 +222,8 @@ export function deployProjectTemplate(template: BuiltinProjectTemplate, dispatch
         parentId: null,
         level: 0,
         appType: 'personal',
-        startDate: new Date().toISOString().split('T')[0],
-        endDate: new Date(Date.now() + 90 * 86400000).toISOString().split('T')[0],
+        startDate: todayISO(),
+        endDate: toLocalDateISO(new Date(Date.now() + 90 * 86400000)),
         leaderId: goalDef.leaderId || operatorId,
         supporterIds: [],
         attachments: [],
@@ -247,8 +249,8 @@ export function deployProjectTemplate(template: BuiltinProjectTemplate, dispatch
         parentId: null,
         goalId: null,
         appType: 'personal',
-        startDate: new Date().toISOString().split('T')[0],
-        endDate: new Date(Date.now() + 90 * 86400000).toISOString().split('T')[0],
+        startDate: todayISO(),
+        endDate: toLocalDateISO(new Date(Date.now() + 90 * 86400000)),
         leaderId: projDef.leaderId || operatorId,
         supporterIds: [],
         tags: [],
@@ -338,8 +340,8 @@ export function goalPayloadFromDraft(draft: GoalDraft, userId: string): GoalPayl
     priority: 'medium',
     parentId: null,
     level: 0,
-    startDate: new Date().toISOString().split('T')[0],
-    endDate: new Date(Date.now() + 90 * DAY_MS).toISOString().split('T')[0],
+    startDate: todayISO(),
+    endDate: toLocalDateISO(new Date(Date.now() + 90 * DAY_MS)),
     leaderId: userId,
     supporterIds: [],
     category: '',
@@ -365,8 +367,8 @@ export function projectPayloadFromDraft(draft: ProjectDraft, userId: string): Pr
     parentId: null,
     status: 'todo',
     priority: draft.priority,
-    startDate: new Date().toISOString().split('T')[0],
-    endDate: new Date(Date.now() + 30 * DAY_MS).toISOString().split('T')[0],
+    startDate: todayISO(),
+    endDate: toLocalDateISO(new Date(Date.now() + 30 * DAY_MS)),
     leaderId: userId,
     supporterIds: [],
     tags: draft.tags,

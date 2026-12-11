@@ -10,16 +10,17 @@ import { useStore } from './useStore';
 import { hasPermission } from './reducer';
 import { isNoteDeleted } from './noteMeta';
 import { isNoteVisibleTo, resolveViewingMemberId } from '@/lib/assistant/scope';
+import { todayISO } from '@/lib/assistant/core';
 
 // --- Dashboard statistics hook ---
 
 export function useDashboardStats() {
   const { goals, projects, tasks, notifications, currentUser } = useStore().state;
-  const [todayStr, setTodayStr] = useState(() => new Date().toISOString().split('T')[0]);
+  const [todayStr, setTodayStr] = useState(() => todayISO());
   const now = useMemo(() => new Date(), [todayStr]);
   useEffect(() => {
     const timer = setInterval(() => {
-      const newToday = new Date().toISOString().split('T')[0];
+      const newToday = todayISO();
       if (newToday !== todayStr) setTodayStr(newToday);
     }, 60000);
     return () => clearInterval(timer);

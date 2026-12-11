@@ -4,6 +4,7 @@
  * Round 4 — 中期攻坚
  * 提供完整的私有化部署配置生成器和数据迁移工具
  */
+import { todayISO } from '@/lib/assistant/core';
 
 // ===== Docker Compose 配置生成 =====
 
@@ -231,7 +232,7 @@ export function downloadExport(data: ExportData, filename?: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename || `tbh-export-${new Date().toISOString().split('T')[0]}.json`;
+  a.download = filename || `tbh-export-${todayISO()}.json`;
   a.click();
   URL.revokeObjectURL(url);
 }

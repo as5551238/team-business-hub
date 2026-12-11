@@ -6,6 +6,7 @@
  * - 总开关关闭时，所有新增内容从界面上消失，系统回到原来的样子。
  */
 import { useSyncExternalStore } from 'react';
+import { toLocalDateISO } from '@/lib/localDate';
 
 export type FeatureKey = 'greet' | 'prio' | 'align' | 'prog' | 'succ' | 'grow' | 'ext' | 'biz' | 'agents' | 'login' | 'greetPlus' | 'layers' | 'rhythm' | 'focus' | 'qcase' | 'tpl' | 'help' | 'batch' | 'wbmerge' | 'acpwd' | 'qshare';
 
@@ -100,7 +101,4 @@ export function saveJSON(key: string, value: unknown): void {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* 存储已满或隐私模式 */ }
 }
 export function uid(prefix = 'id'): string { return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`; }
-export function todayISO(d: Date = new Date()): string {
-  const y = d.getFullYear(); const m = String(d.getMonth() + 1).padStart(2, '0'); const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
+export function todayISO(d: Date = new Date()): string { return toLocalDateISO(d); }

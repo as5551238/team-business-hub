@@ -10,6 +10,7 @@ import { pushNotification, triggerZapierWebhook, getPushConfigs, formatTaskNotif
 import type { PushMessage } from './pushConnector';
 
 import { fireAutomationRules } from '@/store/shared';
+import { toLocalDateISO } from '@/lib/localDate';
 
 // ===== 渠道类型 =====
 
@@ -290,8 +291,8 @@ export function startAiPushScan(
     if (!userId) return;
 
     const now = new Date();
-    const todayStr = now.toISOString().slice(0, 10);
-    const threeDaysLater = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const todayStr = toLocalDateISO(now);
+    const threeDaysLater = toLocalDateISO(new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000));
 
     // 1. 即将逾期（3天内到期且未完成）
     for (const t of tasks) {

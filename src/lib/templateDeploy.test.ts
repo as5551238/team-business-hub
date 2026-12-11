@@ -6,9 +6,11 @@ import {
   projectDraftFromTemplate, projectPayloadFromDraft, readTemplateContent, taskPayloadFromTemplate, taskPayloadFromText,
   type BuiltinProjectTemplate,
 } from './templateDeploy';
+import { toLocalDateISO } from '@/lib/localDate';
 
 const DAY = 86400000;
-const isoDate = (ms: number) => new Date(ms).toISOString().split('T')[0];
+// 期望值按本地日期算，与部署时写入的开始、结束日期口径一致
+const isoDate = (ms: number) => toLocalDateISO(new Date(ms));
 
 function record(): { actions: Action[]; dispatch: (a: Action) => void } {
   const actions: Action[] = [];

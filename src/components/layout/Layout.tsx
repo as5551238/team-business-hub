@@ -26,9 +26,12 @@ import { resetOfflineBanner, useOfflineBannerDismissed } from '@/lib/offlineBann
 import type { ConnectionMode } from '@/store/types';
 // 「我的成长」抽屉只在打开时才加载，新增面板的代码不进入首屏脚本
 const GrowthDrawer = lazy(() => import('@/components/assistant/AssistantPanels').then(m => ({ default: m.GrowthDrawer })));
-import { useAssistantFeatures, isFeatureOn, uid } from '@/lib/assistant/core';
+import { useAssistantFeatures, isFeatureOn, uid, todayISO } from '@/lib/assistant/core';
+import { toLocalDateISO } from '@/lib/localDate';
 import { DataRangeSwitch } from '@/components/assistant/DataRangeSwitch';
 import { clearLoginState, hasDevicePassword } from '@/lib/assistant/loginPrefs';
+import { discardTicket } from '@/lib/appTicket';
+import { refreshSupabaseHeaders } from '@/supabase/client';
 import { notify } from '@/lib/assistant/feedback';
 import { recordMemberView } from '@/lib/assistant/visibility';
 import { ADMIN_ONLY_PAGES, canOpenPage, canUseTeamFeatures } from '@/lib/assistant/scope';
@@ -338,7 +341,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
   const isAdmin = isAdminRole(user?.role);
   const unreadCount = useMemo(() => state.notifications.filter(n => !n.read).length, [state.notifications]);
   // 侧边栏上的数量只统计没有删除的事项（删除后的事项仍留在列表里，带有 deletedAt）
-  const overdueCount = useMemo(() => { const today = new Date().toISOString().split('T')[0]; return state.tasks.filter(t => !isItemDeleted(t) && (t.leaderId === user?.id || (t.supporterIds ?? []).includes(user?.id || '')) && t.status !== 'done' && t.status !== 'cancelled' && t.dueDate && t.dueDate < today).length; }, [state.tasks, user?.id]);
+  const overdueCount = useMemo(() => { const today = todayISO(); return state.tasks.filter(t => !isItemDeleted(t) && (t.leaderId === user?.id || (t.supporterIds ?? []).includes(user?.id || '')) && t.status !== 'done' && t.status !== 'cancelled' && t.dueDate && t.dueDate < today).length; }, [state.tasks, user?.id]);
   const activeGoalsCount = useMemo(() => state.goals.filter(g => !isItemDeleted(g) && g.status === 'in_progress').length, [state.goals]);
   const activeProjectsCount = useMemo(() => state.projects.filter(p => !isItemDeleted(p) && p.status === 'in_progress').length, [state.projects]);
   const visibleMembers = isAdmin ? activeMembers : activeMembers.filter(m => m.id === currentUser?.id);
@@ -406,7 +409,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
   notifsRef.current = state.notifications;
   useEffect(() => {
     const checkReminders = () => {
-      const today = new Date().toISOString().split('T')[0];
+      const today = todayISO();
       const existingKeys = new Set(notifsRef.current.map(n => n.relatedId + ':' + n.type));
       for (const t of tasksRef.current) {
         // 已删除的任务不再生成提醒
@@ -429,8 +432,8 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
   // Auto-rule 2: Overdue + approaching deadline detection — P3#32 fix: use refs
   useEffect(() => {
     const checkDeadlines = () => {
-      const today = new Date().toISOString().split('T')[0];
-      const threeDaysLater = new Date(Date.now() + 3 * 86400000).toISOString().split('T')[0];
+      const today = todayISO();
+      const threeDaysLater = toLocalDateISO(new Date(Date.now() + 3 * 86400000));
       const existingKeys = new Set(notifsRef.current.map(n => n.relatedId + ':' + n.type));
       for (const t of tasksRef.current) {
         // 已删除的任务不再生成提醒（逾期、即将到期都不生成）
@@ -461,7 +464,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
         }
       }
       // Phase3-P2: Knowledge due-date reminders (approaching / due today / auto-archive)
-      const sevenDaysLater = new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0];
+      const sevenDaysLater = toLocalDateISO(new Date(Date.now() + 7 * 86400000));
       for (const k of knowledgeRef.current) {
         // 已删除的知识库条目同样不再生成提醒，也不会被自动归档
         if (isItemDeleted(k)) continue;
@@ -750,6 +753,9 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
     dispatch({ type: 'SET_CURRENT_USER', payload: id }); setShowUserMenu(false);
   }, [dispatch]);
   const handleLogout = useCallback(() => {
+    // 通行凭证：作废并清除本机的凭证（作废失败也没有关系），并让之后的请求不再带上它
+    try { discardTicket(); } catch {}
+    try { refreshSupabaseHeaders(); } catch {}
     try { clearLoginState(); } catch {}
     dispatch({ type: 'SET_CURRENT_USER', payload: null });
     setShowUserMenu(false);

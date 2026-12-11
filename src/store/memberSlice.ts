@@ -2,6 +2,7 @@ import type { AppState, Member } from '@/types';
 import type { Action } from './types';
 import { supabaseInsert, supabaseUpdate, supabaseDelete } from './supabase';
 import { genId } from './utils';
+import { todayISO } from '@/lib/assistant/core';
 import { hasPermission, reducerCanDelete, needMutate, tsNow, markPendingDelete } from './shared';
 
 export function memberReducer(state: AppState, action: Action): AppState | null {
@@ -11,7 +12,7 @@ export function memberReducer(state: AppState, action: Action): AppState | null 
       const s = needMutate(state, ['members']);
       const rawId = action.payload.id;
       const mId = (rawId && !s.members.some(m => m.id === rawId)) ? rawId : genId('m');
-      const m: Member = { ...action.payload, id: mId, joinDate: new Date().toISOString().split('T')[0], teamId: action.payload.teamId || state.currentTeamId || '__default__' };
+      const m: Member = { ...action.payload, id: mId, joinDate: todayISO(), teamId: action.payload.teamId || state.currentTeamId || '__default__' };
       s.members.push(m);
       supabaseInsert('members', m);
       return s;

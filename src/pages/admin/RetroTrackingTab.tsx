@@ -4,6 +4,8 @@ import { Button } from '@/components/ui/button';
 import { RotateCcw, Plus, CheckCircle2, Circle, ArrowRight, Trash2 } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { cn } from '@/lib/utils';
+import { todayISO } from '@/lib/assistant/core';
+import { toLocalDateISO } from '@/lib/localDate';
 import type { ReviewPeriod, ReviewEntry } from '@/types';
 import { periodLabels } from './constants';
 
@@ -24,8 +26,8 @@ interface RetroForm {
 
 const emptyForm: RetroForm = {
   period: 'week',
-  periodStart: new Date().toISOString().split('T')[0],
-  periodEnd: new Date().toISOString().split('T')[0],
+  periodStart: todayISO(),
+  periodEnd: todayISO(),
   wentWell: '',
   toImprove: '',
   actions: [],
@@ -38,7 +40,7 @@ function getWeekRange(): { start: string; end: string } {
   monday.setDate(now.getDate() - day + 1);
   const sunday = new Date(monday);
   sunday.setDate(monday.getDate() + 6);
-  return { start: monday.toISOString().split('T')[0], end: sunday.toISOString().split('T')[0] };
+  return { start: toLocalDateISO(monday), end: toLocalDateISO(sunday) };
 }
 
 export function RetroTrackingTab() {

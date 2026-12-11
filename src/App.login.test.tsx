@@ -1,7 +1,8 @@
 /**
  * 登录相关的整体流程测试（渲染整个应用，把状态仓库和云端调用换成模拟实现）：
  * - 登录流程中的账号密码（所有设备一致）
- * - 刷新页面恢复登录状态时，还没有设置密码的先设置再进入
+ * - 登录时先取得通行凭证；管理员的管理密码；退出登录时作废凭证
+ * - 刷新页面恢复登录状态时，还没有设置密码的先设置再进入；没有有效凭证的回到登录页
  * - 登录成功后回到工作台
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -12,18 +13,21 @@ import { setFeature, setMaster } from '@/lib/assistant/core';
 import { setDevicePassword } from '@/lib/assistant/loginPrefs';
 import { setLoginNotice } from '@/components/account/PasswordStep';
 import { hasPasswordChecked } from '@/lib/accountPassword';
+import { loadTicket, saveTicket, TICKET_UNAVAILABLE_TEXT, type AppTicket } from '@/lib/appTicket';
+import { AccountSettings } from '@/components/assistant/AccountSettings';
 import App, { landingHash, takeNotifyTarget } from './App';
 
-const mocks = vi.hoisted(() => ({ rpc: vi.fn(), dispatch: vi.fn(), state: {} as AppState, useShareTarget: vi.fn() }));
+const mocks = vi.hoisted(() => ({ rpc: vi.fn(), dispatch: vi.fn(), state: {} as AppState, useShareTarget: vi.fn(), refreshHeaders: vi.fn() }));
 // 状态仓库换成固定的测试数据；StoreProvider 直接显示内容
 vi.mock('@/store/useStore', () => ({
   useStore: () => ({ state: mocks.state, dispatch: mocks.dispatch }),
   StoreProvider: ({ children }: { children?: unknown }) => children,
 }));
-// 云端：只记录调用了哪个函数、传了什么参数
+// 云端：只记录调用了哪个函数、传了什么参数；凭证变化后重新创建客户端这一步只记录调用
 vi.mock('@/supabase/client', () => ({
   getSupabaseClient: () => ({ rpc: mocks.rpc, from: () => ({ insert: () => Promise.resolve() }) }),
   setRLSContext: vi.fn(),
+  refreshSupabaseHeaders: mocks.refreshHeaders,
 }));
 // 应用外壳只显示当前页面名
 vi.mock('@/components/layout/Layout', async () => {
@@ -50,6 +54,8 @@ const SUN: Member = { ...ADMIN, id: 'sun', name: '孙静', avatar: '孙', role: 
 const UNAVAILABLE_NOTICE = '密码功能暂时不可用，已按原方式登录';
 /** 设置密码没有保存成功、已按原方式登录时的提示（原文照抄，避免文案被改坏） */
 const SAVE_FAILED_NOTICE = '暂时无法保存密码，已按原方式登录，下次登录时会再次提示';
+/** 云端正常签发通行凭证时的返回内容 */
+const TICKET_ISSUED = { ok: true, ticket: 'ticket-for-test', expiresAt: '2027-01-15T09:00:00.000+00:00' };
 
 function setState(members: Member[] = [ADMIN, SUN]) {
   mocks.state = ensureAppStateDefaults({
@@ -61,13 +67,15 @@ function setState(members: Member[] = [ADMIN, SUN]) {
 
 /**
  * 安排云端各函数的返回内容；没有安排到的函数视为调用失败。
+ * 每次登录都要先取得通行凭证，所以没有特别安排时，app_issue_ticket 正常返回一张凭证。
  * 同一个函数需要先后返回不同内容时写成数组，按调用顺序取用，最后一个重复使用。
  */
 function cloudAnswers(answers: Record<string, unknown>) {
+  const plan: Record<string, unknown> = { app_issue_ticket: TICKET_ISSUED, ...answers };
   const used: Record<string, number> = {};
   mocks.rpc.mockImplementation(async (fn: string) => {
-    if (!(fn in answers)) return { data: null, error: new Error(`测试没有安排 ${fn} 的返回`) };
-    const list = Array.isArray(answers[fn]) ? answers[fn] as unknown[] : [answers[fn]];
+    if (!(fn in plan)) return { data: null, error: new Error(`测试没有安排 ${fn} 的返回`) };
+    const list = Array.isArray(plan[fn]) ? plan[fn] as unknown[] : [plan[fn]];
     const data = list[Math.min(used[fn] ?? 0, list.length - 1)];
     used[fn] = (used[fn] ?? 0) + 1;
     return data instanceof Error ? { data: null, error: data } : { data, error: null };
@@ -87,13 +95,18 @@ const inApp = () => screen.getByTestId('app-layout');
 /** 等到进入应用，并返回进入的页面名 */
 async function enteredPage() { return (await screen.findByTestId('app-layout')).textContent; }
 
-/** 模拟「上次登录时选择了保持登录，然后刷新页面」 */
-function restoreSession(userId: string, members: Member[] = [ADMIN, SUN]) {
+/** 模拟「上次登录时选择了保持登录，然后刷新页面」。withTicket 为 false 表示本机没有保存通行凭证 */
+function restoreSession(userId: string, members: Member[] = [ADMIN, SUN], withTicket = true) {
   localStorage.setItem('tbh-current-user', userId);
   localStorage.setItem('tbh-login-time', String(Date.now()));
+  if (withTicket) saveTicket({ ticket: `ticket-${userId}`, expiresAt: Date.now() + 24 * 3600 * 1000, memberId: userId, teamId: 't1' });
   setState(members);
   mocks.state = { ...mocks.state, currentUser: members.find(m => m.id === userId) ?? null };
 }
+/** 本机保存的通行凭证 */
+function savedTicket(): AppTicket | null { return loadTicket(); }
+/** 只统计密码相关的云端调用（取得通行凭证不属于密码功能） */
+const passwordCalls = () => mocks.rpc.mock.calls.filter(c => c[0] !== 'app_issue_ticket' && c[0] !== 'app_revoke_ticket');
 
 /** 把浏览器对象恢复原样；要等应用卸载之后再做，卸载时应用还要用到它 */
 let restoreNavigator: (() => void) | null = null;
@@ -122,6 +135,7 @@ beforeEach(() => {
   mocks.dispatch.mockReset();
   mocks.rpc.mockReset();
   mocks.useShareTarget.mockReset();
+  mocks.refreshHeaders.mockReset();
   setState();
 });
 afterEach(() => {
@@ -278,13 +292,16 @@ describe('登录流程：还没有设置密码的成员', () => {
 
   it('注册新成员时开关关闭：与原来一样，直接去选择团队', async () => {
     setFeature('acpwd', false);
+    cloudAnswers({});
     render(<App />);
     fireEvent.click(screen.getAllByRole('button', { name: '注册' })[0]);
     fireEvent.change(screen.getByPlaceholderText('请输入您的姓名'), { target: { value: '新同事' } });
     fireEvent.change(screen.getByPlaceholderText('请输入手机号'), { target: { value: '13800000000' } });
     fireEvent.click(screen.getAllByRole('button', { name: '注册' })[1]);
     expect(await screen.findByText('选择团队')).toBeTruthy();
-    expect(mocks.rpc).not.toHaveBeenCalled();
+    // 不调用密码相关的云端函数；取得通行凭证不属于密码功能，仍然会调用
+    expect(passwordCalls()).toHaveLength(0);
+    expect(callsTo('app_issue_ticket')).toHaveLength(1);
   });
 });
 
@@ -402,23 +419,15 @@ describe('登录流程：不需要密码的情况与原来一致', () => {
     expect(screen.queryByTestId('login-notice')).toBeNull();
   });
 
-  it('管理员设置过管理密码（云端有他的密码记录）：登录时仍然不需要密码', async () => {
-    cloudAnswers({ member_password_status: true, member_password_verify: { result: 'ok' } });
-    render(<App />);
-    loginAs('张明');
-    expect(await enteredPage()).toBe('页面:dashboard');
-    expect(callsTo('member_password_status')).toHaveLength(0);
-    expect(callsTo('member_password_verify')).toHaveLength(0);
-    expect(screen.queryByTestId('acct-step')).toBeNull();
-  });
-
   it('开关关闭时：没有密码界面和拦截，也不调用密码相关的云端函数', async () => {
     setFeature('acpwd', false);
     cloudAnswers({});
     render(<App />);
     loginAs('孙静');
     expect(await enteredPage()).toBe('页面:dashboard');
-    expect(mocks.rpc).not.toHaveBeenCalled();
+    // 取得通行凭证（app_issue_ticket）不属于密码功能，开关关闭时同样要取得
+    expect(passwordCalls()).toHaveLength(0);
+    expect(callsTo('app_issue_ticket')).toHaveLength(1);
     expect(screen.queryByTestId('acct-step')).toBeNull();
     expect(screen.queryByTestId('login-notice')).toBeNull();
   });
@@ -438,6 +447,383 @@ describe('登录流程：不需要密码的情况与原来一致', () => {
     render(<App />);
     loginAs('孙静');
     expect(await screen.findByText('设置登录密码')).toBeTruthy();
+  });
+});
+
+/** 用姓名、手机号注册一位新成员 */
+function registerNewMember() {
+  fireEvent.click(screen.getAllByRole('button', { name: '注册' })[0]); // 切到「注册」
+  fireEvent.change(screen.getByPlaceholderText('请输入您的姓名'), { target: { value: '新同事' } });
+  fireEvent.change(screen.getByPlaceholderText('请输入手机号'), { target: { value: '13800000000' } });
+  fireEvent.click(screen.getAllByRole('button', { name: '注册' })[1]); // 提交注册
+}
+/** 让这位成员同时属于测试团队（t1）和第二团队（t2） */
+function joinSecondTeam(userId: string) {
+  mocks.state = {
+    ...mocks.state,
+    teams: [...mocks.state.teams, { id: 't2', name: '第二团队', description: '', avatar: '第', inviteCode: 'XYZ789', ownerId: 'boss', settings: {}, createdAt: '', updatedAt: '' }],
+    teamMembers: [...mocks.state.teamMembers, { id: `tm-${userId}-t2`, teamId: 't2', memberId: userId, role: 'member', permissions: [], joinedAt: '2026-01-01' }],
+  };
+}
+const ticketCalls = () => callsTo('app_issue_ticket').map(c => c[1]);
+
+describe('登录流程：先取得通行凭证', () => {
+  it('取得凭证之后才进入应用：凭证带有成员和团队，保存在本机，云端客户端先带上它', async () => {
+    cloudAnswers({});
+    render(<App />);
+    loginAs('张明');
+    expect(await enteredPage()).toBe('页面:dashboard');
+    expect(ticketCalls()).toEqual([{ p_member_id: 'boss', p_team_id: 't1' }]);
+    expect(savedTicket()).toMatchObject({ ticket: 'ticket-for-test', memberId: 'boss', teamId: 't1' });
+    expect(localStorage.getItem('tbh-current-user')).toBe('boss');
+    // 进入应用时会设置当前团队：云端客户端在这之前就已经带上了凭证
+    const enterApp = mocks.dispatch.mock.calls.findIndex(c => c[0].type === 'SET_CURRENT_TEAM');
+    expect(enterApp).toBeGreaterThanOrEqual(0);
+    expect(mocks.refreshHeaders.mock.invocationCallOrder[0]).toBeLessThan(mocks.dispatch.mock.invocationCallOrder[enterApp]);
+  });
+
+  it('取不到凭证（网络错误）：显示「暂时无法登录，请稍后重试」，不进入应用；之后可以重新登录', async () => {
+    cloudAnswers({ app_issue_ticket: new Error('网络断开') });
+    render(<App />);
+    loginAs('张明');
+    expect(await screen.findByText(TICKET_UNAVAILABLE_TEXT)).toBeTruthy();
+    expect(screen.queryByTestId('app-layout')).toBeNull();
+    expect(savedTicket()).toBeNull();
+    // 没有进入应用，也就不写入登录状态：此时刷新页面不会绕过这一步
+    expect(localStorage.getItem('tbh-current-user')).toBeNull();
+    expect(sessionStorage.getItem('tbh-current-user')).toBeNull();
+    // 停留在登录页，而不是空白的页面；网络恢复后重新登录即可
+    expect(searchInput()).toBeTruthy();
+    cloudAnswers({ app_issue_ticket: TICKET_ISSUED });
+    loginAs('张明');
+    expect(await enteredPage()).toBe('页面:dashboard');
+  });
+
+  it('取不到凭证（云端找不到这位成员）：同样不进入应用', async () => {
+    cloudAnswers({ app_issue_ticket: { ok: false, error: 'no_member' } });
+    render(<App />);
+    loginAs('张明');
+    expect(await screen.findByText(TICKET_UNAVAILABLE_TEXT)).toBeTruthy();
+    expect(screen.queryByTestId('app-layout')).toBeNull();
+    expect(localStorage.getItem('tbh-current-user')).toBeNull();
+    expect(mocks.refreshHeaders).not.toHaveBeenCalled();
+  });
+
+  it('需要密码的成员：密码核对通过之前不取凭证；通过后把输入的密码交给签发函数', async () => {
+    cloudAnswers({ member_password_status: true, member_password_verify: { result: 'ok' } });
+    render(<App />);
+    loginAs('孙静');
+    await screen.findByTestId('acct-step');
+    expect(callsTo('app_issue_ticket')).toHaveLength(0);
+    typeIn('acct-password', 'abc123'); click('acct-submit');
+    expect(await enteredPage()).toBe('页面:dashboard');
+    expect(ticketCalls()).toEqual([{ p_member_id: 'sun', p_team_id: 't1', p_password: 'abc123' }]);
+    expect(savedTicket()).toMatchObject({ memberId: 'sun', teamId: 't1' });
+  });
+
+  it('还没有设置密码的成员：设置密码之后，带着刚设置的密码取得凭证', async () => {
+    cloudAnswers({ member_password_status: false, member_password_set: { ok: true } });
+    render(<App />);
+    loginAs('孙静');
+    await screen.findByTestId('acct-step');
+    typeIn('acct-password', 'abc123'); typeIn('acct-confirm', 'abc123'); click('acct-submit');
+    expect(await enteredPage()).toBe('页面:dashboard');
+    expect(ticketCalls()).toEqual([{ p_member_id: 'sun', p_team_id: 't1', p_password: 'abc123' }]);
+  });
+
+  it('新注册的成员：设置密码之后同样取得凭证，团队编号为空', async () => {
+    cloudAnswers({ member_password_status: false, member_password_set: { ok: true } });
+    render(<App />);
+    registerNewMember();
+    await screen.findByTestId('acct-step');
+    expect(callsTo('app_issue_ticket')).toHaveLength(0);
+    typeIn('acct-password', 'abc123'); typeIn('acct-confirm', 'abc123'); click('acct-submit');
+    expect(await screen.findByText('选择团队')).toBeTruthy();
+    expect(ticketCalls()).toEqual([{ p_member_id: expect.any(String), p_team_id: '', p_password: 'abc123' }]);
+    // 凭证属于这位新成员（编号是刚生成的），还没有团队
+    expect(savedTicket()).toMatchObject({ teamId: '' });
+    expect(savedTicket()?.memberId).toMatch(/^m_/);
+    expect(screen.queryByTestId('app-layout')).toBeNull();
+  });
+
+  it('新注册的成员在云端还没有记录、取不到凭证：显示提示，不去选择团队，也不进入应用', async () => {
+    cloudAnswers({ member_password_status: false, member_password_set: { ok: true }, app_issue_ticket: { ok: false, error: 'no_member' } });
+    render(<App />);
+    registerNewMember();
+    await screen.findByTestId('acct-step');
+    typeIn('acct-password', 'abc123'); typeIn('acct-confirm', 'abc123'); click('acct-submit');
+    expect(await screen.findByText(TICKET_UNAVAILABLE_TEXT)).toBeTruthy();
+    expect(screen.queryByText('选择团队')).toBeNull();
+    expect(screen.queryByTestId('app-layout')).toBeNull();
+  });
+
+  it('还没有团队的成员：先取得不带团队的凭证再去选择团队；加入团队后重新取得带团队编号的凭证', async () => {
+    mocks.state = { ...mocks.state, teamMembers: [] };
+    cloudAnswers({ member_password_status: false, member_password_set: { ok: true }, join_team_by_code: { team_id: 't2' } });
+    render(<App />);
+    loginAs('孙静');
+    await screen.findByTestId('acct-step');
+    typeIn('acct-password', 'abc123'); typeIn('acct-confirm', 'abc123'); click('acct-submit');
+    expect(await screen.findByText('选择团队')).toBeTruthy();
+    expect(ticketCalls()).toEqual([{ p_member_id: 'sun', p_team_id: '', p_password: 'abc123' }]);
+    expect(screen.queryByTestId('app-layout')).toBeNull();
+
+    // 「邀请码加入」页签里输入邀请码
+    fireEvent.click(screen.getByRole('button', { name: '邀请码加入' }));
+    fireEvent.change(screen.getByPlaceholderText('输入6位邀请码'), { target: { value: 'ABC123' } });
+    fireEvent.click(screen.getByRole('button', { name: '加入团队' }));
+    expect(await enteredPage()).toBe('页面:dashboard');
+    expect(ticketCalls()).toEqual([
+      { p_member_id: 'sun', p_team_id: '', p_password: 'abc123' },
+      { p_member_id: 'sun', p_team_id: 't2', p_password: 'abc123' },
+    ]);
+    expect(savedTicket()).toMatchObject({ memberId: 'sun', teamId: 't2', ticket: 'ticket-for-test' });
+    expect(callsTo('join_team_by_code')).toHaveLength(1);
+  });
+
+  it('创建团队之后：同样重新取得带团队编号的凭证', async () => {
+    mocks.state = { ...mocks.state, teamMembers: [] };
+    cloudAnswers({ create_team: { team_id: 't3' } });
+    render(<App />);
+    loginAs('张明');
+    await screen.findByText('选择团队');
+    fireEvent.click(screen.getAllByRole('button', { name: '创建团队' })[0]); // 切到「创建团队」
+    fireEvent.change(screen.getByPlaceholderText('输入团队名称'), { target: { value: '新团队' } });
+    fireEvent.click(screen.getAllByRole('button', { name: '创建团队' })[1]); // 提交
+    expect(await enteredPage()).toBe('页面:dashboard');
+    expect(ticketCalls()).toEqual([{ p_member_id: 'boss', p_team_id: '' }, { p_member_id: 'boss', p_team_id: 't3' }]);
+    expect(savedTicket()).toMatchObject({ memberId: 'boss', teamId: 't3' });
+  });
+
+  it('在几个团队里选择一个：选定后重新取得带团队编号的凭证', async () => {
+    joinSecondTeam('boss');
+    cloudAnswers({});
+    render(<App />);
+    loginAs('张明');
+    await screen.findByText('选择团队');
+    expect(ticketCalls()).toEqual([{ p_member_id: 'boss', p_team_id: '' }]);
+    expect(screen.queryByTestId('app-layout')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /第二团队/ }));
+    expect(await enteredPage()).toBe('页面:dashboard');
+    expect(ticketCalls()).toEqual([{ p_member_id: 'boss', p_team_id: '' }, { p_member_id: 'boss', p_team_id: 't2' }]);
+    expect(savedTicket()).toMatchObject({ memberId: 'boss', teamId: 't2' });
+  });
+
+  it('加入团队后取不到凭证：留在选择团队页并说明原因，不进入应用；点「重试」只重新取凭证，不重复加入', async () => {
+    mocks.state = { ...mocks.state, teamMembers: [] };
+    cloudAnswers({ member_password_status: false, member_password_set: { ok: true }, join_team_by_code: { team_id: 't2' }, app_issue_ticket: [TICKET_ISSUED, new Error('网络断开'), TICKET_ISSUED] });
+    render(<App />);
+    loginAs('孙静');
+    await screen.findByTestId('acct-step');
+    typeIn('acct-password', 'abc123'); typeIn('acct-confirm', 'abc123'); click('acct-submit');
+    await screen.findByText('选择团队');
+    fireEvent.click(screen.getByRole('button', { name: '邀请码加入' }));
+    fireEvent.change(screen.getByPlaceholderText('输入6位邀请码'), { target: { value: 'ABC123' } });
+    fireEvent.click(screen.getByRole('button', { name: '加入团队' }));
+    expect(await screen.findByText(TICKET_UNAVAILABLE_TEXT)).toBeTruthy();
+    expect(screen.getByText('选择团队')).toBeTruthy(); // 仍停留在选择团队页
+    expect(screen.queryByTestId('app-layout')).toBeNull();
+    expect(localStorage.getItem('tbh-current-team')).toBeNull();
+
+    click('team-retry');
+    expect(await enteredPage()).toBe('页面:dashboard');
+    expect(ticketCalls()[2]).toEqual({ p_member_id: 'sun', p_team_id: 't2', p_password: 'abc123' });
+    expect(callsTo('join_team_by_code')).toHaveLength(1);
+    expect(screen.queryByTestId('team-retry')).toBeNull();
+  });
+
+  it('只属于一个团队的成员：只取一次凭证，直接带有团队编号', async () => {
+    cloudAnswers({ member_password_status: true, member_password_verify: { result: 'ok' } });
+    render(<App />);
+    loginAs('孙静');
+    await screen.findByTestId('acct-step');
+    typeIn('acct-password', 'abc123'); click('acct-submit');
+    expect(await enteredPage()).toBe('页面:dashboard');
+    expect(ticketCalls()).toHaveLength(1);
+    expect(ticketCalls()[0]).toEqual({ p_member_id: 'sun', p_team_id: 't1', p_password: 'abc123' });
+  });
+});
+
+describe('登录流程：管理员的管理密码', () => {
+  /** 云端：第一次不带密码去取凭证时要求密码，带上密码后正常签发 */
+  const ADMIN_PASSWORD_REQUIRED = { app_issue_ticket: [{ ok: false, error: 'password_required' }, TICKET_ISSUED], member_password_verify: { result: 'ok' } };
+
+  it('已经设置管理密码：要先输入管理密码，核对通过后进入应用；密码交给签发函数', async () => {
+    cloudAnswers(ADMIN_PASSWORD_REQUIRED);
+    render(<App />);
+    loginAs('张明');
+    expect(await screen.findByText('请输入管理密码')).toBeTruthy();
+    expect(screen.getByLabelText('管理密码')).toBeTruthy();
+    expect(screen.queryByTestId('app-layout')).toBeNull();
+    expect(localStorage.getItem('tbh-current-user')).toBeNull(); // 停在密码界面时还没有登录
+    // 不查询密码状态：管理员不强制设置密码，云端要求核对时才请他输入
+    expect(callsTo('member_password_status')).toHaveLength(0);
+    expect(callsTo('member_password_verify')).toHaveLength(0);
+
+    typeIn('acct-password', 'boss123'); click('acct-submit');
+    expect(await enteredPage()).toBe('页面:dashboard');
+    expect(callsTo('member_password_verify')[0][1]).toEqual({ p_member_id: 'boss', p_password: 'boss123' });
+    expect(ticketCalls()).toEqual([
+      { p_member_id: 'boss', p_team_id: 't1' },
+      { p_member_id: 'boss', p_team_id: 't1', p_password: 'boss123' },
+    ]);
+    expect(savedTicket()).toMatchObject({ memberId: 'boss', teamId: 't1' });
+  });
+
+  it('管理密码不正确：提示「密码不正确」，不能进入应用', async () => {
+    cloudAnswers({ ...ADMIN_PASSWORD_REQUIRED, member_password_verify: { result: 'wrong' } });
+    render(<App />);
+    loginAs('张明');
+    await screen.findByText('请输入管理密码');
+    typeIn('acct-password', '错误密码'); click('acct-submit');
+    expect((await screen.findByTestId('acct-error')).textContent).toBe('密码不正确');
+    expect(screen.queryByTestId('app-layout')).toBeNull();
+    expect(ticketCalls()).toHaveLength(1); // 核对没有通过：不带着错误的密码去取凭证
+  });
+
+  it('管理密码输错次数过多被锁定：提示等待的秒数，不能进入应用', async () => {
+    cloudAnswers({ ...ADMIN_PASSWORD_REQUIRED, member_password_verify: { result: 'locked', waitSeconds: 120 } });
+    render(<App />);
+    loginAs('张明');
+    await screen.findByTestId('acct-step');
+    typeIn('acct-password', 'boss123'); click('acct-submit');
+    expect((await screen.findByTestId('acct-error')).textContent).toBe('尝试次数过多，请 120 秒后再试');
+    expect(screen.queryByTestId('app-layout')).toBeNull();
+  });
+
+  it('没有输入管理密码就提交：提示输入管理密码，不请求云端', async () => {
+    cloudAnswers(ADMIN_PASSWORD_REQUIRED);
+    render(<App />);
+    loginAs('张明');
+    await screen.findByTestId('acct-step');
+    click('acct-submit');
+    expect((await screen.findByTestId('acct-error')).textContent).toBe('请输入管理密码');
+    expect(callsTo('member_password_verify')).toHaveLength(0);
+  });
+
+  it('点「返回」回到登录表单，不进入应用', async () => {
+    cloudAnswers(ADMIN_PASSWORD_REQUIRED);
+    render(<App />);
+    loginAs('张明');
+    await screen.findByTestId('acct-step');
+    click('acct-back');
+    expect(screen.queryByTestId('acct-step')).toBeNull();
+    expect(searchInput()).toBeTruthy();
+    expect(screen.queryByTestId('app-layout')).toBeNull();
+  });
+
+  it('管理员现在没有管理密码了（云端已经没有他的密码记录）：不需要输入，直接进入应用', async () => {
+    cloudAnswers({ app_issue_ticket: [{ ok: false, error: 'password_required' }, TICKET_ISSUED], member_password_verify: { result: 'none' } });
+    render(<App />);
+    loginAs('张明');
+    await screen.findByTestId('acct-step');
+    typeIn('acct-password', '原来的密码'); click('acct-submit');
+    // 不会转到「设置登录密码」：管理员不强制设置密码
+    expect(await enteredPage()).toBe('页面:dashboard');
+    expect(screen.queryByText('设置登录密码')).toBeNull();
+    expect(ticketCalls()[1]).toEqual({ p_member_id: 'boss', p_team_id: 't1' });
+  });
+
+  it('核对管理密码时密码功能不可用：带着输入的密码继续取凭证，由云端核对', async () => {
+    cloudAnswers({ app_issue_ticket: [{ ok: false, error: 'password_required' }, TICKET_ISSUED] });
+    render(<App />);
+    loginAs('张明');
+    await screen.findByTestId('acct-step');
+    typeIn('acct-password', 'boss123'); click('acct-submit');
+    expect(await enteredPage()).toBe('页面:dashboard');
+    expect(ticketCalls()[1]).toEqual({ p_member_id: 'boss', p_team_id: 't1', p_password: 'boss123' });
+  });
+
+  it('账号密码的开关关闭时：设了管理密码的管理员同样要输入管理密码（不输入就取不到凭证）', async () => {
+    setFeature('acpwd', false);
+    cloudAnswers(ADMIN_PASSWORD_REQUIRED);
+    render(<App />);
+    loginAs('张明');
+    await screen.findByText('请输入管理密码');
+    expect(screen.queryByTestId('app-layout')).toBeNull();
+    typeIn('acct-password', 'boss123'); click('acct-submit');
+    expect(await enteredPage()).toBe('页面:dashboard');
+  });
+});
+
+describe('退出登录', () => {
+  it('退出登录：作废凭证、清除本机保存的凭证，并让云端客户端去掉请求头', async () => {
+    restoreSession('sun');
+    cloudAnswers({ app_revoke_ticket: null }); // 这个云端函数没有返回内容
+    render(<AccountSettings />);
+    expect(savedTicket()?.ticket).toBe('ticket-sun');
+    click('account-logout');
+    // 本机的凭证立即清除，登录状态也清除
+    expect(savedTicket()).toBeNull();
+    expect(localStorage.getItem('tbh-app-ticket')).toBeNull();
+    expect(localStorage.getItem('tbh-current-user')).toBeNull();
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'SET_CURRENT_USER', payload: null });
+    // 云端客户端去掉请求头
+    expect(mocks.refreshHeaders).toHaveBeenCalledTimes(1);
+    // 向云端作废这张凭证
+    await waitFor(() => expect(callsTo('app_revoke_ticket')).toHaveLength(1));
+    expect(callsTo('app_revoke_ticket')[0][1]).toEqual({ p_ticket: 'ticket-sun' });
+  });
+
+  it('作废凭证没有成功（网络错误）也没有关系：本机的凭证照样清除，云端客户端照样去掉请求头', async () => {
+    restoreSession('sun');
+    cloudAnswers({ app_revoke_ticket: new Error('网络断开') });
+    render(<AccountSettings />);
+    click('account-logout');
+    expect(savedTicket()).toBeNull();
+    expect(localStorage.getItem('tbh-current-user')).toBeNull();
+    expect(mocks.refreshHeaders).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(callsTo('app_revoke_ticket')).toHaveLength(1));
+    expect(callsTo('app_revoke_ticket')[0][1]).toEqual({ p_ticket: 'ticket-sun' });
+  });
+});
+
+describe('刷新页面恢复登录状态：没有有效的通行凭证', () => {
+  it('本机没有凭证（例如更新到新版本之后）：清除登录状态，回到登录页，不进入应用', async () => {
+    restoreSession('boss', [ADMIN, SUN], false);
+    cloudAnswers({});
+    render(<App />);
+    expect(searchInput()).toBeTruthy();
+    expect(screen.queryByTestId('app-layout')).toBeNull();
+    expect(localStorage.getItem('tbh-current-user')).toBeNull();
+    expect(sessionStorage.getItem('tbh-current-user')).toBeNull();
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'SET_CURRENT_USER', payload: null });
+    expect(callsTo('member_password_status')).toHaveLength(0); // 没有进入应用，也就不做进入应用前的检查
+
+    // 重新登录：取得凭证后进入应用
+    loginAs('张明');
+    expect(await enteredPage()).toBe('页面:dashboard');
+    expect(ticketCalls()).toEqual([{ p_member_id: 'boss', p_team_id: 't1' }]);
+  });
+
+  it('凭证已经过期：同样回到登录页，并清掉这条存储', async () => {
+    restoreSession('boss');
+    saveTicket({ ticket: 'expired-ticket', expiresAt: Date.now() - 1, memberId: 'boss', teamId: 't1' });
+    cloudAnswers({});
+    render(<App />);
+    expect(searchInput()).toBeTruthy();
+    expect(screen.queryByTestId('app-layout')).toBeNull();
+    expect(localStorage.getItem('tbh-app-ticket')).toBeNull();
+    expect(localStorage.getItem('tbh-current-user')).toBeNull();
+  });
+
+  it('凭证的内容损坏：同样回到登录页', async () => {
+    restoreSession('boss');
+    localStorage.setItem('tbh-app-ticket', '不是 JSON');
+    cloudAnswers({});
+    render(<App />);
+    expect(searchInput()).toBeTruthy();
+    expect(screen.queryByTestId('app-layout')).toBeNull();
+    expect(localStorage.getItem('tbh-app-ticket')).toBeNull();
+  });
+
+  it('有有效的凭证：照常恢复，不出现登录页，也不重新取凭证', async () => {
+    restoreSession('boss');
+    cloudAnswers({});
+    render(<App />);
+    expect(await enteredPage()).toBe('页面:dashboard');
+    expect(screen.queryByPlaceholderText('请输入姓名、手机号、微信号或邮箱')).toBeNull();
+    expect(ticketCalls()).toHaveLength(0);
   });
 });
 
@@ -636,6 +1022,7 @@ describe('刷新页面恢复登录状态：还没有设置密码的先设置再�
 describe('登录成功后回到工作台', () => {
   it('地址栏里留着上次的页面：登录后进入工作台', async () => {
     window.location.hash = '#/tasks';
+    cloudAnswers({});
     render(<App />);
     expect(searchInput()).toBeTruthy(); // 还在登录页
     loginAs('张明');

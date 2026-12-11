@@ -1,5 +1,6 @@
 import type { TaskStatus, TaskPriority } from '@/types';
 import { Clock, AlertCircle, CheckCircle2, Circle, Ban } from 'lucide-react';
+import { todayISO } from '@/lib/assistant/core';
 
 export type ViewMode = 'board' | 'list' | 'table' | 'matrix' | 'timeline';
 export type BusinessPriority = 'S' | 'A' | 'B' | 'C';
@@ -45,7 +46,7 @@ export const BOARD_COLUMNS: { key: TaskStatus; label: string; color: string }[] 
   { key: 'done', label: '已完成', color: 'border-t-green-500' },
 ];
 
-export function getTodayStr() { return new Date().toISOString().split('T')[0]; }
+export function getTodayStr() { return todayISO(); }
 
 export function priorityToBP(p: TaskPriority): BusinessPriority { if (p === 'urgent') return 'S'; if (p === 'high') return 'A'; if (p === 'medium') return 'B'; return 'C'; }
 

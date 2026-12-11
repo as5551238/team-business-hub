@@ -219,6 +219,30 @@ describe('今日面板', () => {
     expect(listener.got).toEqual([]);
     listener.stop();
   });
+
+  describe('凌晨时段', () => {
+    afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
+
+    beforeEach(() => {
+      // 固定在北京时间 2026-12-16 00:30。这一刻世界时的日期还是 12 月 15 日，所以「今天」必须按本地日期算
+      vi.stubEnv('TZ', 'Asia/Shanghai');
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-15T16:30:00Z'));
+    });
+
+    it('北京时间凌晨 0 点 30 分：今天到期的任务显示在「今日到期」里，昨天的算逾期', () => {
+      // 测试运行环境的时区确实是北京时间，否则这个用例说明不了问题
+      expect(new Date().getTimezoneOffset()).toBe(-480);
+      setState({
+        ...mockState,
+        tasks: [task('due-today', { dueDate: '2026-12-16' }), task('due-yesterday', { dueDate: '2026-12-15' }), task('due-tomorrow', { dueDate: '2026-12-17' })],
+      });
+      render(<ConversationalDashboard />);
+      const rows = screen.getAllByTestId('today-task-row');
+      expect(rows.map(el => el.textContent)).toEqual(['任务due-yesterday', '任务due-today']);
+      expect(screen.queryByText('任务due-tomorrow')).toBeNull();
+    });
+  });
 });
 
 // 小工具：在某个象限里数任务按钮

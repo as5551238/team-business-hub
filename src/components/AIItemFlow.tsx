@@ -8,6 +8,8 @@ import { generateLocalDecomposition, generateDeepDecomposition } from '@/lib/ai/
 import type { DecompositionResult, KRDraft, TaskDraft } from '@/lib/ai/aiDecomposition';
 import { loadAIConfig } from '@/lib/ai/types';
 import { genId } from '@/store/utils';
+import { todayISO } from '@/lib/assistant/core';
+import { toLocalDateISO } from '@/lib/localDate';
 import { Sparkles, Target, FolderKanban, ListTodo, ChevronDown, ChevronRight, Loader2, CheckCircle2, X, Wand2 } from 'lucide-react';
 
 interface AIItemFlowProps {
@@ -58,8 +60,8 @@ export function AIItemFlow({ onClose, onNavigateToGoal }: AIItemFlowProps) {
   /** One-click write: Goal + KRs + Projects + Tasks → store (deterministic IDs, no stale closure) */
   const handleApply = useCallback(() => {
     if (!result) return;
-    const now = new Date().toISOString().split('T')[0];
-    const plusDays = (d: number) => new Date(Date.now() + d * 86400000).toISOString().split('T')[0];
+    const now = todayISO();
+    const plusDays = (d: number) => toLocalDateISO(new Date(Date.now() + d * 86400000));
     const currentUserId = state.currentUser?.id || '';
 
     // Pre-generate all IDs to avoid stale-closure state lookups

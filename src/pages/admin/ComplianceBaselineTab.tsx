@@ -23,6 +23,7 @@ import {
   ShieldAlert,
 } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { todayISO } from '@/lib/assistant/core';
 
 // ===== 类型定义 =====
 
@@ -253,7 +254,7 @@ export function ComplianceBaselineTab() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `等保合规报告_${new Date().toISOString().split('T')[0]}.md`;
+    a.download = `等保合规报告_${todayISO()}.md`;
     a.click();
     URL.revokeObjectURL(url);
   }, [items, stats]);

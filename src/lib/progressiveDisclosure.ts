@@ -11,6 +11,7 @@
  * - intermediate: + 项目中心、数据洞察（图表）、评论@AI
  * - advanced: + 知识库、管理中心高级Tab、甘特图、AI主动推送
  */
+import { todayISO } from '@/lib/assistant/core';
 
 export type UserLevel = 'beginner' | 'intermediate' | 'advanced';
 
@@ -28,11 +29,11 @@ export function getFirstSeenDate(): string {
   try {
     const stored = localStorage.getItem(FIRST_SEEN_KEY);
     if (stored) return stored;
-    const today = new Date().toISOString().split('T')[0];
+    const today = todayISO();
     localStorage.setItem(FIRST_SEEN_KEY, today);
     return today;
   } catch {
-    return new Date().toISOString().split('T')[0];
+    return todayISO();
   }
 }
 

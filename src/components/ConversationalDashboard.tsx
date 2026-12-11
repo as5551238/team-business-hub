@@ -17,7 +17,7 @@ import { LayoutDashboard, Grid3X3, Clock, BarChart3, Shield } from 'lucide-react
 import { useStore } from '@/store/useStore';
 import { useViewingMember } from '@/store/hooks';
 import type { AppState, Task } from '@/types';
-import { isFeatureOn } from '@/lib/assistant/core';
+import { isFeatureOn, todayISO } from '@/lib/assistant/core';
 import { canUseTeamFeatures, itemsInScope } from '@/lib/assistant/scope';
 import { buildQuadrants } from '@/lib/assistant/quadrant';
 import { detectRuleRisks, type RuleRiskKind } from '@/lib/assistant/ruleRisks';
@@ -132,7 +132,7 @@ function TodayOverviewPanel({ focus }: { focus: boolean }) {
   const { state } = useStore();
   const { viewingMemberId } = useViewingMember();
 
-  const today = new Date().toISOString().split('T')[0];
+  const today = todayISO();
   // 个人聚焦打开时按当前范围取任务（只使用个人界面的人只看到自己的任务）；关闭时与原来一样取全部任务
   const allTasks = useMemo<Task[]>(() => {
     const list: Task[] = Array.isArray(state.tasks) ? state.tasks : [];

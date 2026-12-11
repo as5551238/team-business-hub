@@ -8,6 +8,8 @@ import { statusLabels, statusColors, priorityLabels, priorityColors, bpLabels, b
 import type { BatchProps } from './constants';
 import { useVirtualScroll } from '@/hooks/useVirtualScroll';
 import { batchRowAriaLabel, showInlineSelectAll } from '@/components/batch/batchRow';
+import { todayISO } from '@/lib/assistant/core';
+import { toLocalDateISO } from '@/lib/localDate';
 
 const ProjectCard = React.memo(function ProjectCard({ project, members, expanded, hasChildren, onToggle, onClick, tags, commentCount, batchMode, isSelected, onToggleSelect }: {
   project: Project; members: { id: string; name: string; avatar: string }[];
@@ -430,9 +432,9 @@ export function ProjectKanbanView({ projects, members, setDetailItem, commentCou
   }
 
   if (kanbanGroupBy === 'time') {
-    const todayStr = new Date().toISOString().split('T')[0];
+    const todayStr = todayISO();
     const weekEnd = new Date(); weekEnd.setDate(weekEnd.getDate() + 7);
-    const weekEndStr = weekEnd.toISOString().split('T')[0];
+    const weekEndStr = toLocalDateISO(weekEnd);
     const timeCols = [
       { key: 'overdue', label: '已逾期', color: 'border-t-red-500' },
       { key: 'today', label: '今天', color: 'border-t-orange-500' },
@@ -515,7 +517,7 @@ export function ProjectMatrixView({ projects, members, setDetailItem, commentCou
 } & { batchProps: BatchProps }) {
   const { dispatch } = useStore();
   const { can } = usePermissions();
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = todayISO();
   const MS_DAY = 86400000;
   const URGENT_DAYS = 14;
   const dragRef = useRef<{ id: string; el: HTMLElement } | null>(null);

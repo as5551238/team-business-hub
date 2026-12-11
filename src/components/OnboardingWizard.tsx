@@ -11,6 +11,8 @@
  */
 import { useState, useCallback, useRef } from 'react';
 import { useStore } from '@/store/useStore';
+import { todayISO } from '@/lib/assistant/core';
+import { toLocalDateISO } from '@/lib/localDate';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import type { GoalType } from '@/types';
 import {
@@ -94,8 +96,8 @@ export function OnboardingWizard({ onComplete }: { onComplete: () => void }) {
           type: g.type as GoalType,
           priority: g.priority as 'urgent' | 'high' | 'medium' | 'low',
           status: 'todo',
-          startDate: new Date().toISOString().split('T')[0],
-          endDate: new Date(Date.now() + 90 * 86400000).toISOString().split('T')[0],
+          startDate: todayISO(),
+          endDate: toLocalDateISO(new Date(Date.now() + 90 * 86400000)),
           keyResults: g.krs.map((kr, i) => ({
             id: `kr-${Date.now()}-${i}`,
             title: kr.title,

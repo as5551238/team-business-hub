@@ -11,6 +11,8 @@ import {
   Tag as TagIcon,
 } from 'lucide-react';
 import { isAdminRole } from '@/lib/roleUtils';
+import { todayISO } from '@/lib/assistant/core';
+import { toLocalDateISO } from '@/lib/localDate';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { inputCls, loadEmailConfig, saveEmailConfig } from './constants';
 import type { EmailConfig } from './constants';
@@ -158,10 +160,10 @@ function WeChatSection() {
   async function sendDigest() {
     setDigestResult('sending');
     try {
-      const today = new Date().toISOString().split('T')[0];
+      const today = todayISO();
       const overdueTasks = tasks.filter(t => t.status !== 'done' && t.status !== 'cancelled' && t.dueDate && t.dueDate < today).map(t => ({ title: t.title, assignee: members.find(m => m.id === t.leaderId)?.name || '未知', dueDate: t.dueDate!, priority: t.priority }));
       const todayDueTasks = tasks.filter(t => t.status !== 'done' && t.dueDate === today).map(t => ({ title: t.title, assignee: members.find(m => m.id === t.leaderId)?.name || '未知' }));
-      const ok = await sendWeChatMessage(formatDailyDigest({ overdueTasks, todayDueTasks, todayCompleted: tasks.filter(t => t.completedAt && t.completedAt.startsWith(today)).length, totalActive: tasks.filter(t => t.status === 'in_progress').length }));
+      const ok = await sendWeChatMessage(formatDailyDigest({ overdueTasks, todayDueTasks, todayCompleted: tasks.filter(t => t.completedAt && toLocalDateISO(new Date(t.completedAt)) === today).length, totalActive: tasks.filter(t => t.status === 'in_progress').length }));
       setDigestResult(ok ? 'success' : 'error');
     } catch (e: unknown) {
       setDigestResult('error');
@@ -177,7 +179,7 @@ function WeChatSection() {
     let lastSendDate = '';
     const interval = setInterval(() => {
       const now = new Date();
-      const today = now.toISOString().split('T')[0];
+      const today = toLocalDateISO(now);
       if (now.getHours() === hour && now.getMinutes() === minute && lastSendDate !== today) {
         lastSendDate = today;
         sendDigest();
@@ -323,7 +325,7 @@ function BackupSection() {
         const blob = new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
-        const date = new Date().toISOString().split('T')[0];
+        const date = todayISO();
         a.href = url; a.download = `team-business-hub-backup-${date}.xlsx`;
         a.click(); URL.revokeObjectURL(url);
       } catch (e: unknown) { setErrorMsg('导出失败: ' + (e instanceof Error ? e.message : String(e))); setImportStatus('error'); setTimeout(() => setImportStatus('idle'), 3000); }
@@ -331,7 +333,7 @@ function BackupSection() {
     }, 50);
   }, []);
 
-  useEffect(() => { if (!autoExport) return; let lastExportDate = ''; const interval = setInterval(() => { const now = new Date(); const today = now.toISOString().split('T')[0]; if (now.getHours() === 17 && now.getMinutes() === 0 && lastExportDate !== today) { lastExportDate = today; handleExport(); } }, 60000); return () => clearInterval(interval); }, [autoExport, handleExport]);
+  useEffect(() => { if (!autoExport) return; let lastExportDate = ''; const interval = setInterval(() => { const now = new Date(); const today = toLocalDateISO(now); if (now.getHours() === 17 && now.getMinutes() === 0 && lastExportDate !== today) { lastExportDate = today; handleExport(); } }, 60000); return () => clearInterval(interval); }, [autoExport, handleExport]);
 
   function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]; if (!file) return;

@@ -16,6 +16,7 @@ import type { AppState } from '@/types';
 import { callLLM } from './llmService';
 import { loadAIConfig } from './types';
 import { buildAIContext, type AIProjectContext, type ItemContext } from './aiContextEngine';
+import { toLocalDateISO } from '@/lib/localDate';
 
 // ===== 类型 =====
 
@@ -153,7 +154,7 @@ function predictSchedules(ctx: AIProjectContext): SchedulePrediction[] {
         itemType: item.type,
         itemTitle: item.title,
         plannedEnd: item.endDate,
-        predictedEnd: predictedEndDate.toISOString().split('T')[0],
+        predictedEnd: toLocalDateISO(predictedEndDate),
         delayDays: Math.max(0, delayDays),
         burnRate: Math.round(effectiveBurnRate * 100) / 100,
         confidence: Math.max(10, 100 - Math.abs(delayDays) * 5 - item.daysSinceUpdate * 3),

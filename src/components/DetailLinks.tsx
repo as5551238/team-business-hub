@@ -6,6 +6,7 @@ import { Link2, Plus, Trash2, Target, FolderKanban, CheckSquare, AlertTriangle, 
 import { EmptyState } from '@/components/ui/EmptyState';
 import { Section } from './detail-shared';
 import { itemsVisibleTo } from '@/lib/assistant/scope';
+import { todayISO } from '@/lib/assistant/core';
 
 interface DetailLinksProps {
   itemId: string;
@@ -61,7 +62,7 @@ export function DetailLinks({ itemId, itemType, canEdit }: DetailLinksProps) {
     return { tasksByProject, projectsByGoal };
   }, [state.tasks, state.projects]);
 
-  const today = useMemo(() => new Date().toISOString().split('T')[0], []);
+  const today = useMemo(() => todayISO(), []);
 
   // 聚合数据计算
   const aggregates = useMemo(() => {

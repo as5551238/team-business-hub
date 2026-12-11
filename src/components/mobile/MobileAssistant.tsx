@@ -15,7 +15,7 @@ import { lazy, Suspense, Component, useState, useMemo, useCallback, type ReactNo
 import { useStore } from '@/store/useStore';
 import { useViewingMember } from '@/store/hooks';
 import { activeGoals, activeTasks } from '@/store/shared';
-import { isFeatureOn } from '@/lib/assistant/core';
+import { isFeatureOn, todayISO } from '@/lib/assistant/core';
 import { itemsInScope } from '@/lib/assistant/scope';
 import { buildGoalProgress, buildYesterdaySummary } from '@/lib/mobileBriefing';
 import { generateWeeklyReportLocal } from '@/lib/ai/aiWeeklyReport';
@@ -82,7 +82,7 @@ export function MobileAssistant({ onOpenDetail, onNavigate }: Props) {
     dispatch({
       type: 'ADD_NOTE',
       payload: {
-        title: `${tpl.title} · ${new Date().toISOString().slice(5, 10).replace('-', '')}`,
+        title: `${tpl.title} · ${todayISO().slice(5, 10).replace('-', '')}`,
         content: tpl.contentHtml,
         folder: tpl.folder || '工作',
         color: NOTE_COLORS[0],

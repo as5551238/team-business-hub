@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback, useSyncExtern
 import { useStore } from '@/store/useStore';
 import { usePermissions } from '@/store/hooks';
 import { canViewItem } from '@/lib/assistant/scope';
+import { todayISO } from '@/lib/assistant/core';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { uploadFile, deleteFile, BUCKET_NAMES } from '@/supabase/storage';
 import type { TrackingRecord, RepeatCycle } from '@/types';
@@ -121,7 +122,7 @@ export function ItemDetailPanel({ isOpen, onClose, itemType, itemId, inline }: I
   const [statusOpen, setStatusOpen] = useState(false);
   const [priorityOpen, setPriorityOpen] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<'idle' | 'uploading' | 'success' | 'error'>('idle');
-  const [newTrackingDate, setNewTrackingDate] = useState(new Date().toISOString().split('T')[0]);
+  const [newTrackingDate, setNewTrackingDate] = useState(todayISO());
   const [newTrackingContent, setNewTrackingContent] = useState('');
   const [newTrackingResult, setNewTrackingResult] = useState('');
   const [customTagInput, setCustomTagInput] = useState('');

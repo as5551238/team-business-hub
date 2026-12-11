@@ -13,6 +13,7 @@ import { useStore } from '@/store/useStore';
 import { Button } from '@/components/ui/button';
 import { Sparkles, Send, Bot, ChevronDown, Loader2, AlertCircle, LayoutDashboard, BarChart3, Shield } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { todayISO } from '@/lib/assistant/core';
 import { AI_AGENTS, AI_AGENT_MAP, getPreferredAgent } from '@/lib/ai/aiAgentSystem';
 import type { AiAgentPersona } from '@/lib/ai/aiAgentSystem';
 import { parseIntent, chatWithLLM, executeIntent } from '@/lib/ai/intentParser';
@@ -84,7 +85,7 @@ export function AiHomepageChat({ onPanelChange, activePanel, className }: AiHome
     const projectCount = state.projects.length;
     const overdueTasks = state.tasks.filter(t =>
       t.status !== 'done' && t.status !== 'cancelled' &&
-      t.dueDate && t.dueDate < new Date().toISOString().split('T')[0]
+      t.dueDate && t.dueDate < todayISO()
     ).length;
     return {
       totalTasks: taskCount,

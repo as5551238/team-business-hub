@@ -23,7 +23,8 @@ import { METHODS, getMethod } from '@/lib/methods';
 import { applyMethod } from '@/lib/projectMethods';
 import { MethodPanelDock } from '@/components/projects/MethodPanel';
 import { DEFAULT_VIEW_MODE } from '@/lib/defaultViews';
-import { isFeatureOn, useAssistantFeatures } from '@/lib/assistant/core';
+import { isFeatureOn, useAssistantFeatures, todayISO } from '@/lib/assistant/core';
+import { toLocalDateISO } from '@/lib/localDate';
 import { applyShowDoneFilter } from '@/lib/batchOps';
 import { useBatchOps, useShowDonePref } from '@/components/batch/useBatchOps';
 import { BatchToolbar } from '@/components/batch/BatchToolbar';
@@ -95,7 +96,7 @@ export default function Projects() {
   const projectTags = useMemo(() => { const tgs = new Set<string>(); state.projects.forEach(p => (p.tags || []).forEach(t => tgs.add(t))); return Array.from(tgs).sort(); }, [state.projects]);
 
   const todayDate = useMemo(() => new Date(), []); // stable Date reference, recalculated on mount only
-  const todayStr = useMemo(() => todayDate.toISOString().split('T')[0], [todayDate]);
+  const todayStr = useMemo(() => toLocalDateISO(todayDate), [todayDate]);
 
   const commentCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -115,17 +116,17 @@ export default function Projects() {
       result = result.filter(p => p.startDate <= todayStr && p.endDate >= todayStr);
     } else if (timeFilter === 'this_week') {
       const dow = todayDate.getDay() || 7;
-      const ws = new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate() - dow + 1).toISOString().split('T')[0];
-      const we = new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate() - dow + 7).toISOString().split('T')[0];
+      const ws = toLocalDateISO(new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate() - dow + 1));
+      const we = toLocalDateISO(new Date(todayDate.getFullYear(), todayDate.getMonth(), todayDate.getDate() - dow + 7));
       result = result.filter(p => p.endDate >= ws && p.endDate <= we);
     } else if (timeFilter === 'this_month') {
-      const ms = new Date(todayDate.getFullYear(), todayDate.getMonth(), 1).toISOString().split('T')[0];
-      const me = new Date(todayDate.getFullYear(), todayDate.getMonth() + 1, 0).toISOString().split('T')[0];
+      const ms = toLocalDateISO(new Date(todayDate.getFullYear(), todayDate.getMonth(), 1));
+      const me = toLocalDateISO(new Date(todayDate.getFullYear(), todayDate.getMonth() + 1, 0));
       result = result.filter(p => p.startDate <= me && p.endDate >= ms);
     } else if (timeFilter === 'this_quarter') {
       const qi = Math.floor(todayDate.getMonth() / 3);
-      const qs = new Date(todayDate.getFullYear(), qi * 3, 1).toISOString().split('T')[0];
-      const qe = new Date(todayDate.getFullYear(), qi * 3 + 3, 0).toISOString().split('T')[0];
+      const qs = toLocalDateISO(new Date(todayDate.getFullYear(), qi * 3, 1));
+      const qe = toLocalDateISO(new Date(todayDate.getFullYear(), qi * 3 + 3, 0));
       result = result.filter(p => p.startDate <= qe && p.endDate >= qs);
     }
     if (!isTeamView && viewingMember) {
@@ -164,8 +165,8 @@ export default function Projects() {
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [formData, setFormData] = useState({
     title: '', description: '', goalId: '', parentId: '',
-    startDate: new Date().toISOString().split('T')[0],
-    endDate: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0],
+    startDate: todayISO(),
+    endDate: toLocalDateISO(new Date(Date.now() + 30 * 86400000)),
     leaderId: '', supporterIds: [] as string[], tags: [] as string[], category: '', priority: 'medium' as TaskPriority,
   });
 
@@ -199,7 +200,7 @@ export default function Projects() {
     dispatch({ type: 'ADD_PROJECT', payload: { title: formData.title, description: formData.description, goalId: formData.goalId || null, parentId: formData.parentId || null, status: 'todo', priority: formData.priority, startDate: formData.startDate, endDate: formData.endDate, leaderId: formData.leaderId || state.currentUser?.id || '', supporterIds: formData.supporterIds, tags: formData.tags, category: formData.category, taskCount: 0, appType: 'personal', discussionThreadId: null, summary: '', teamId: '__default__', attachments: [], trackingRecords: [], repeatCycle: 'none' } });
     setShowCreateDialog(false);
     projectDraft.clearDraft();
-    setFormData({ title: '', description: '', goalId: '', parentId: '', startDate: new Date().toISOString().split('T')[0], endDate: new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0], leaderId: '', supporterIds: [], tags: [], category: '', priority: 'medium' });
+    setFormData({ title: '', description: '', goalId: '', parentId: '', startDate: todayISO(), endDate: toLocalDateISO(new Date(Date.now() + 30 * 86400000)), leaderId: '', supporterIds: [], tags: [], category: '', priority: 'medium' });
     setUseTemplate(false); setSelectedTemplateId('');
     setCreateMethodId('');
   }

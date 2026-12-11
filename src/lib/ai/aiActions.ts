@@ -6,6 +6,7 @@
 
 import type { AppState, TaskStatus, TaskPriority, GoalStatus, ItemType } from '@/types';
 import type { Action } from '@/store/types';
+import { todayISO } from '@/lib/assistant/core';
 
 // ==================== Action Definitions ====================
 
@@ -56,7 +57,7 @@ const createGoal: AiActionDef = {
   ],
   execute: (state, p) => {
     if (!p.title || p.title.trim().length < 2) return { error: '标题至少2个字符' };
-    return { type: 'ADD_GOAL', payload: { title: p.title.trim(), type: p.type || 'operational', priority: p.priority || 'medium', leaderId: p.leaderId || '', supporterIds: [], status: 'todo', category: '', startDate: p.startDate || new Date().toISOString().slice(0, 10), endDate: p.endDate || '', parentId: null, level: 0, tags: [], keyResults: [], selectedKRIds: [], attachments: [], trackingRecords: [], repeatCycle: 'none', discussionThreadId: null, summary: '', teamId: state.currentTeamId || '' } } as unknown as Action;
+    return { type: 'ADD_GOAL', payload: { title: p.title.trim(), type: p.type || 'operational', priority: p.priority || 'medium', leaderId: p.leaderId || '', supporterIds: [], status: 'todo', category: '', startDate: p.startDate || todayISO(), endDate: p.endDate || '', parentId: null, level: 0, tags: [], keyResults: [], selectedKRIds: [], attachments: [], trackingRecords: [], repeatCycle: 'none', discussionThreadId: null, summary: '', teamId: state.currentTeamId || '' } } as unknown as Action;
   },
 };
 

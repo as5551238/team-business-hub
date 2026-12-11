@@ -12,6 +12,7 @@
 import { getApiTokens, validateToolAccess, type ApiToken } from './api';
 import { trackMCPToolCall } from '@/store/behaviorTracking';
 import { getSupabaseClient } from '@/supabase/client';
+import { toLocalDateISO } from '@/lib/localDate';
 
 // ===== 权限校验 =====
 
@@ -180,7 +181,7 @@ export const mcpTools: MCPTool[] = [
       for (let i = 0; i < 5; i++) {
         const d = new Date(today);
         d.setDate(d.getDate() + i);
-        events.push({ id: `mock-cal-${i}`, title: ['团队站会', 'OKR复盘', '产品评审', '1on1沟通', '迭代规划'][i], start: `${d.toISOString().split('T')[0]}T${9 + i}:00:00`, end: `${d.toISOString().split('T')[0]}T${10 + i}:00:00`, source: 'mock', attendees: ['张三', '李四'] });
+        events.push({ id: `mock-cal-${i}`, title: ['团队站会', 'OKR复盘', '产品评审', '1on1沟通', '迭代规划'][i], start: `${toLocalDateISO(d)}T${9 + i}:00:00`, end: `${toLocalDateISO(d)}T${10 + i}:00:00`, source: 'mock', attendees: ['张三', '李四'] });
       }
       return { success: true, data: events.slice(0, args.limit || 20), _meta: { note: 'Calendar MCP in mock mode. Connect Google/Outlook API for real data.' } };
     } },

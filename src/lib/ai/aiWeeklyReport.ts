@@ -14,6 +14,7 @@ import { callLLM } from '@/lib/ai/llmService';
 import { loadAIConfig } from '@/lib/ai/types';
 import { collectSnapshot } from '@/lib/ai/dataCollector';
 import { computeEfficiency, detectRisks } from '@/lib/ai/analysisEngine';
+import { toLocalDateISO } from '@/lib/localDate';
 
 export interface WeeklyReport {
   periodStart: string;
@@ -79,7 +80,7 @@ export function generateWeeklyReportLocal(state: AppState): WeeklyReport {
   const keyAchievements: KeyAchievement[] = completedThisWeek.slice(0, 10).map(t => ({
     title: t.title,
     assignee: members.find(m => m.id === t.leaderId)?.name || '未指定',
-    completedDate: t.updatedAt ? new Date(t.updatedAt).toISOString().split('T')[0] : '',
+    completedDate: t.updatedAt ? toLocalDateISO(new Date(t.updatedAt)) : '',
     impact: (t.priority === 'urgent' || t.priority === 'high') ? 'high' : t.priority === 'medium' ? 'medium' as const : 'low' as const,
   }));
 
@@ -156,8 +157,8 @@ export function generateWeeklyReportLocal(state: AppState): WeeklyReport {
   const nextWeekFocus = generateLocalNextWeekFocus(keyAchievements, goalProgress, riskSummary);
 
   return {
-    periodStart: weekStart.toISOString().split('T')[0],
-    periodEnd: weekEnd.toISOString().split('T')[0],
+    periodStart: toLocalDateISO(weekStart),
+    periodEnd: toLocalDateISO(weekEnd),
     summary,
     keyAchievements,
     goalProgress,

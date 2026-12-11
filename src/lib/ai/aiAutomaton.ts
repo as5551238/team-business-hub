@@ -14,6 +14,7 @@
 import type { AppState } from '@/types';
 import type { Action } from '@/store/types';
 import { AI_ACTION_MAP } from './aiActions';
+import { todayISO } from '@/lib/assistant/core';
 
 export interface AutomatonRule {
   id: string;
@@ -106,7 +107,7 @@ export const BUILTIN_AUTOMATON_RULES: AutomatonRule[] = [
     description: '定期扫描全量风险项并生成报告通知',
     condition(state) {
       // Check for overdue + blocked + high-priority items
-      const today = new Date().toISOString().split('T')[0];
+      const today = todayISO();
       const overdue = state.tasks.filter(t => t.dueDate && t.dueDate < today && t.status !== 'done' && t.status !== 'cancelled').length;
       const blocked = state.tasks.filter(t => t.status === 'blocked').length;
       const highPrio = state.tasks.filter(t => t.priority === 'urgent' && t.status !== 'done').length;
@@ -144,7 +145,7 @@ export const BUILTIN_AUTOMATON_RULES: AutomatonRule[] = [
       const day = now.getDay();
       const hour = now.getHours();
       if (day !== 5 || hour < 16) return null;
-      const today = new Date().toISOString().split('T')[0];
+      const today = todayISO();
       const weekAgo = new Date(Date.now() - 7 * 86400000).toISOString().split('T')[0];
       const completedThisWeek = state.tasks.filter(t => t.status === 'done' && t.updatedAt >= weekAgo).length;
       const createdThisWeek = state.tasks.filter(t => t.createdAt >= weekAgo).length;
