@@ -185,6 +185,31 @@ function goFromEntry(page: string, onNavigate: (page: string) => void) {
   onNavigate(page);
 }
 
+/**
+ * 快捷入口：电脑端是五栏（每栏三个入口）；窗口较窄时改成一行五个入口。
+ * 两种排布都在页面里，由样式按窗口宽度决定显示哪一种（新布局在手机宽度下也用这个组件）。
+ */
+function HubSection({ entries, onNavigate }: { entries: Entry[]; onNavigate: (page: string) => void }) {
+  return (
+    <section className="se27-card" data-se27-el="hub" data-testid="se27-hub-card" aria-label="快捷入口">
+      <h3>快捷入口</h3>
+      <div className="se27-hub">
+        {entries.map(({ icon: Icon, title, links }) => (
+          <div key={title}>
+            <h4><Icon size={18} aria-hidden="true" />{title}</h4>
+            {links.map(link => <button type="button" key={link.label} onClick={() => goFromEntry(link.page, onNavigate)}>{link.label}</button>)}
+          </div>
+        ))}
+      </div>
+      <div className="se27-hub-mini">
+        {entries.map(({ icon: Icon, title, page }) => (
+          <button type="button" key={title} onClick={() => goFromEntry(page, onNavigate)}><Icon size={20} aria-hidden="true" />{title}</button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
 /** 电脑端：横幅和成长面板并排，下面是五栏快捷入口。三个图层都关闭时什么都不显示 */
 export function SeTodayTop({ onNavigate }: { onNavigate: (page: string) => void }) {
   const on = useSe27();
@@ -202,19 +227,7 @@ export function SeTodayTop({ onNavigate }: { onNavigate: (page: string) => void 
           {growth ? <GrowthPanel /> : null}
         </div>
       )}
-      {on.hub && (
-        <section className="se27-card" data-se27-el="hub" data-testid="se27-hub-card" aria-label="快捷入口">
-          <h3>快捷入口</h3>
-          <div className="se27-hub">
-            {entries.map(({ icon: Icon, title, links }) => (
-              <div key={title}>
-                <h4><Icon size={18} aria-hidden="true" />{title}</h4>
-                {links.map(link => <button type="button" key={link.label} onClick={() => goFromEntry(link.page, onNavigate)}>{link.label}</button>)}
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
+      {on.hub && <HubSection entries={entries} onNavigate={onNavigate} />}
     </div>
   );
 }
@@ -235,16 +248,7 @@ export function SeTodayMobileAfter({ onNavigate }: { onNavigate: (page: string) 
   if (!on.hub && !growth) return null;
   return (
     <div className="se27-root" data-testid="se27-mobile-after">
-      {on.hub && (
-        <section className="se27-card" data-se27-el="hub" data-testid="se27-hub-card" aria-label="快捷入口">
-          <h3>快捷入口</h3>
-          <div className="se27-hub-mini">
-            {entries.map(({ icon: Icon, title, page }) => (
-              <button type="button" key={title} onClick={() => goFromEntry(page, onNavigate)}><Icon size={20} aria-hidden="true" />{title}</button>
-            ))}
-          </div>
-        </section>
-      )}
+      {on.hub && <HubSection entries={entries} onNavigate={onNavigate} />}
       {growth ? <GrowthPanel /> : null}
     </div>
   );

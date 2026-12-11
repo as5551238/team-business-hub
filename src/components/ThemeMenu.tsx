@@ -121,15 +121,9 @@ export function ThemeMenu({ className }: ThemeMenuProps) {
       </button>
 
       {open && (
-        <div className={cn('absolute right-0 top-full mt-1 z-50', theme === 'se2027' ? 'min-w-[272px]' : 'min-w-[176px]')}>
-        {/* 菜单里只放主题选项（读屏软件的菜单规范要求这样）；选了施耐德2027 时，图层开关放在菜单下方的另一块里 */}
         <div
-          ref={menuRef}
-          id={menuId}
-          role="menu"
-          aria-labelledby={triggerId}
-          data-testid="theme-menu"
-          className="bg-card border border-border rounded-lg shadow-lg py-1"
+          className={cn('absolute right-0 top-full mt-1 z-50', theme === 'se2027' ? 'min-w-[272px]' : 'min-w-[176px]')}
+          // 键盘处理挂在整个下拉区域上：主题列表和下方的图层开关两部分都能响应
           onKeyDown={e => {
             if (e.key === 'ArrowDown') { e.preventDefault(); focusItem(menuRef.current, 1); }
             else if (e.key === 'ArrowUp') { e.preventDefault(); focusItem(menuRef.current, -1); }
@@ -141,6 +135,15 @@ export function ThemeMenu({ className }: ThemeMenuProps) {
               if (theme !== 'se2027' || leaving) close(false);
             }
           }}
+        >
+        {/* 菜单里只放主题选项（读屏软件的菜单规范要求这样）；选了施耐德2027 时，图层开关放在菜单下方的另一块里 */}
+        <div
+          ref={menuRef}
+          id={menuId}
+          role="menu"
+          aria-labelledby={triggerId}
+          data-testid="theme-menu"
+          className="bg-card border border-border rounded-lg shadow-lg py-1"
         >
           {THEMES.map(value => {
             const isCurrent = value === theme;

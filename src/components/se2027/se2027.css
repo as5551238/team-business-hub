@@ -33,13 +33,14 @@
 .se27-card { background: hsl(var(--card)); border: 1px solid hsl(var(--border)); border-radius: 16px; padding: 16px; margin-bottom: 12px; }
 .se27-card h3 { margin: 0 0 10px; font-size: 15px; font-weight: 600; color: hsl(var(--foreground)); }
 /* 电脑端五栏，每栏三个入口 */
-.se27-hub { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
+/* 栏数随入口数量变化（例如隐藏「成长」一栏后是四栏），每一栏至少 120 像素宽 */
+.se27-hub { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 16px; }
 .se27-hub h4 { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 15px; font-weight: 700; color: hsl(var(--foreground)); }
 .se27-hub h4 svg { color: hsl(var(--primary)); flex: 0 0 auto; }
 .se27-hub button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 3px 0; color: hsl(var(--muted-foreground)); font-size: 13px; line-height: 1.5; cursor: pointer; min-height: 36px; }
 .se27-hub button:hover { color: hsl(var(--primary)); }
 /* 手机端排成一行五个入口 */
-.se27-hub-mini { display: none; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.se27-hub-mini { display: none; grid-template-columns: repeat(auto-fit, minmax(56px, 1fr)); gap: 6px; }
 .se27-hub-mini button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 56px; border: 1px solid hsl(var(--border)); border-radius: 12px; background: hsl(var(--card)); color: hsl(var(--foreground)); font-size: 12px; cursor: pointer; padding: 6px 2px; }
 .se27-hub-mini svg { color: hsl(var(--primary)); }
 

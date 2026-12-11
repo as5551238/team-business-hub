@@ -189,7 +189,7 @@ export default function Insight() {
       { name: '已暂停', status: 'blocked' as const, color: se27Charts ? '#b10043' : '#ef4444' },
     ];
     return statuses.map(s => ({ name: s.name, value: activeGoals.filter(g => g.status === s.status).length, color: s.color })).filter(d => d.value > 0);
-  }, [activeGoals]);
+  }, [activeGoals, se27Charts]);
 
   const memberTaskStats = useMemo(() => {
     const source = isTeamView ? state.members.filter(m => m.status === 'active') : (viewingMember ? [viewingMember] : []);
@@ -381,7 +381,7 @@ export default function Insight() {
                 {activeProjects.filter(p => p.status !== 'cancelled').sort((a, b) => b.progress - a.progress).slice(0, 8).map(p => (
                   <div key={p.id}>
                     <div className="flex items-center justify-between mb-1"><span className="text-sm truncate flex-1 mr-3">{p.title}</span><span className="text-sm font-bold min-w-[40px] text-right">{p.progress}%</span></div>
-                    <div className="h-2 bg-muted rounded-full overflow-hidden"><div className="h-full rounded-full transition-all" style={{ width: `${p.progress}%`, backgroundColor: p.progress >= 80 ? '#10b981' : p.progress >= 50 ? '#3b82f6' : '#f59e0b' }} /></div>
+                    <div className="h-2 bg-muted rounded-full overflow-hidden"><div className="h-full rounded-full transition-all" style={{ width: `${p.progress}%`, backgroundColor: p.progress >= 80 ? chartColors.done : p.progress >= 50 ? chartColors.sky : chartColors.amber }} /></div>
                   </div>
                 ))}
               </div>
