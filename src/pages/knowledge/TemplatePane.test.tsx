@@ -4,6 +4,7 @@ import type { Note, Template } from '@/types';
 import { TEMPLATE_RECORD_FOLDER, TEMPLATE_RECORD_TAG, buildTemplateRecordData } from '@/lib/templateRecord';
 import { getModel } from '@/lib/templateLibrary';
 import { draftWorkspace } from '@/lib/templateOps';
+import { setThemeLayer } from '@/lib/themeLayers';
 
 const mocks = vi.hoisted(() => ({
   dispatch: vi.fn(),
@@ -698,5 +699,26 @@ describe('模型使用：草稿提示', () => {
     expect(screen.getByTestId('draft-note').textContent).toContain('当前内容是草稿，需要你确认或修改后再保存');
     fireEvent.change(within(treeNodes()[2]).getByLabelText('分支名称'), { target: { value: '采购环节（已核对）' } });
     expect(screen.getByTestId('draft-note').textContent).toContain('你已经在草稿上做了修改');
+  });
+});
+
+
+describe('施耐德2027 的「报告与模版外观」图层', () => {
+  afterEach(() => { localStorage.removeItem('tbh-theme'); });
+
+  it('没有选施耐德2027 时，模版卡片上没有封面', () => {
+    renderPane();
+    expect(document.querySelectorAll('[data-se27-el="tpl-cover"]').length).toBe(0);
+  });
+
+  it('选了施耐德2027 后，每张模版卡片顶部有一块封面；关闭这一层后封面消失', () => {
+    localStorage.setItem('tbh-theme', 'se2027');
+    renderPane();
+    expect(document.querySelectorAll('[data-se27-el="tpl-cover"]').length).toBe(cards('model').length + cards('work').length);
+    cleanup();
+    setThemeLayer('charts', false);
+    renderPane();
+    expect(document.querySelectorAll('[data-se27-el="tpl-cover"]').length).toBe(0);
+    setThemeLayer('charts', true);
   });
 });

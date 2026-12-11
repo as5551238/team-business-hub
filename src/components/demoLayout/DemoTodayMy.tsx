@@ -5,7 +5,7 @@
  * 挑哪几条做焦点、收进来的东西归到哪里、哪些事需要我回应，都由 lib/todayBoard.ts 和 lib/suggestions.ts 计算；
  * 这里只负责展示，以及调用 store 里已有的 action（ADD_TASK、UPDATE_TASK、ADD_COMMENT、ADD_NOTIFICATION）。
  */
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import type { Task } from '@/types';
 import { useStore } from '@/store/useStore';
 import { usePermissions } from '@/store/hooks';
@@ -25,10 +25,14 @@ import {
 } from '@/lib/suggestions';
 import { habitCheckedOn, habitStreak, toggleHabitToday } from '@/lib/personalSpace';
 import { DemoMask, DemoModal, DemoToast } from './DemoUi';
-import { demoToast } from './DemoShared';
+import { demoNav, demoToast, type DemoPage } from './DemoShared';
 import { useDemoPersonal, useDemoView, useEscapeClose } from './DemoBoardView';
 import { CountdownRows, DemoBoardDrawer, HabitDots, KindTag } from './DemoBoardParts';
 import { captureKind, parseRecognition } from './DemoBoardData';
+import { useSe27 } from '@/hooks/useSe27';
+
+/* 施耐德2027：工作台的三个图层。按需加载 */
+const SeTodayTop = lazy(() => import('@/components/se2027/SeTodayTop').then(module => ({ default: module.SeTodayTop })));
 
 /** 页面上打开的浮层，同一时间只有一个（与演示的 #drawer / #modal 相同） */
 type Overlay =
@@ -185,6 +189,8 @@ export default function DemoTodayMy({ onPageChange }: { onPageChange?: (page: st
   // 伙伴的建议、与我相关、需要我回应、收到的认可都是本人的内容：管理员正在查看某位成员时不显示
   const showPersonal = !viewingOther;
   const showSuggestions = !viewingOther;
+  // 施耐德2027 的图层是否显示（决定要不要加载它的组件）
+  const se27 = useSe27();
 
   return (
     <>
@@ -192,6 +198,12 @@ export default function DemoTodayMy({ onPageChange }: { onPageChange?: (page: st
         <h2>我的今日</h2>
         <span className="hint">只放今天最重要的不超过 3 件事，并写明为了什么</span>
       </div>
+      {/* 施耐德2027：横幅、成长面板、快捷入口，放在原有内容之前。管理员正在查看某位成员时不显示成长面板 */}
+      {(se27.band || se27.growth || se27.hub) && (
+        <Suspense fallback={null}>
+          <SeTodayTop onNavigate={page => demoNav(page as DemoPage)} viewingOther={viewingOther} />
+        </Suspense>
+      )}
       {focus.length > FOCUS_LIMIT && (
         <div className="muted-note" style={{ margin: '0 0 10px' }}>今天的事超过 3 件了。专注更少，完成更多。</div>
       )}

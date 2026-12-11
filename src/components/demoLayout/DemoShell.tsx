@@ -9,7 +9,8 @@
  * 演示的样式在 demo.css 里，这里只引入一次。
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { CircleHelp } from 'lucide-react';
+import { CircleHelp, Palette } from 'lucide-react';
+import { ThemeAppearanceDialog } from '@/components/se2027/SeLayerSwitches';
 import { NAV_LAYOUT_LABELS, NAV_LAYOUT_PARALLEL_UNTIL, useNavLayout, type NavLayout } from '@/lib/navLayout';
 import { requestDashboardTab } from '@/lib/dashboardTab';
 import type { CollabUser } from '@/lib/collab';
@@ -58,6 +59,10 @@ const LIST_PAGES = new Set(['tasks', 'knowledge', 'insight']);
 /** 「帮助与更新说明」：所有角色都能用的页面，入口受同名开关控制 */
 const HELP_ITEM = { page: 'help', label: '帮助与更新说明', icon: <CircleHelp size={20} /> };
 
+/** 「外观」：所有角色都能用。新布局没有顶栏主题菜单，选择主题和调整施耐德2027 的图层都在这个弹窗里。
+ *  它不是页面，page 只用来识别点的是这一项 */
+const APPEARANCE_ITEM = { page: '__appearance', label: '外观', icon: <Palette size={20} /> };
+
 interface DemoShellProps {
   currentPage: string;
   onPageChange: (page: string) => void;
@@ -80,6 +85,7 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
   const me = state.currentUser;
   // 任务中心、知识库、报告：默认显示演示样式的列表页，点「打开完整页面」后才显示应用原有的页面
   const [fullPage, setFullPage] = useState<string | null>(null);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
   const narrow = useDemoNarrowScreen();
   const rootRef = useRef<HTMLDivElement>(null);
   /** 手机版点了「记一条」之后，是否还要把光标放进「收进任何东西」的输入框 */
@@ -114,6 +120,7 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
   }, [onPageChange]);
 
   function go(page: string) {
+    if (page === APPEARANCE_ITEM.page) { setAppearanceOpen(true); return; }
     onPageChange(page);
     // 离开某个列表页后，下次回来重新显示列表（不保留「完整页面」状态）
     setFullPage(null);
@@ -231,6 +238,10 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
                 >
                   <span>帮</span>帮助与更新说明
                 </button>}
+                {/* 外观：所有角色都能用，紧跟在导航入口后面 */}
+                <button type="button" className="nav-btn" data-testid="nav-appearance" onClick={() => setAppearanceOpen(true)}>
+                  <span>外</span>外观
+                </button>
               </div>
               {/* 布局切换：放在左侧栏底部、导航入口之后，与现有布局侧边栏底部的做法相同。
                   两个选项并排（现有布局 / 新布局（试用）），当前布局高亮；点当前布局不重复切换。
@@ -274,7 +285,7 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
             onQuickAction={quickAction}
             viewSwitch={viewSwitch}
             hiddenPages={hiddenPages}
-            extraItems={helpOn ? [HELP_ITEM] : []}
+            extraItems={[...(helpOn ? [HELP_ITEM] : []), APPEARANCE_ITEM]}
             note={sideNote}
           />
         )}
@@ -282,6 +293,8 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
 
       {/* 电脑端右上角悬浮的「新建」（「工作台合并」开关打开时，所有页面都有）：手机端不显示，底部导航里已经有「新建」。
           点开后打开应用原有的快速新建窗口，并预设对应的类型。这两样用应用自己的样式，所以放在演示界面（.dl）之外 */}
+      {appearanceOpen && <ThemeAppearanceDialog onClose={() => setAppearanceOpen(false)} />}
+
       {floatingCreateOn && (
         <>
           <FloatingCreateButton visible={!narrow} onCreate={openQuickCreate} />

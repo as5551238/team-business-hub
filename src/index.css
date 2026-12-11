@@ -123,6 +123,50 @@
     --color-card: #ffffff;
     --color-sidebar: #04150e;
   }
+
+  /* ── 施耐德2027（可选）──
+   * 每个人自己选择才会生效（根元素带 data-theme="se2027"），上面三套主题保持不变。
+   * 颜色取自施耐德官网的样式表：墨黑 #090B0C、深灰 #5C6466、页面灰 #F0F1F2；
+   * 按钮和文字用深绿 #005C1E（白字对比度 8.2:1）；亮绿 #3DCD58 只用在深色底和指示条上，不用作白底上的文字。
+   * 变量与 :root 一一对应，没有遗漏。在此基础上另有五个可以单独关闭的图层，见文件末尾。 */
+  :root[data-theme="se2027"] {
+    --background: 210 7.1% 94.5%;
+    --foreground: 200 14.3% 4.1%;
+    --card: 0 0% 100%;
+    --card-foreground: 200 14.3% 4.1%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 200 14.3% 4.1%;
+    --primary: 140 100% 18%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 0 0% 95.7%;
+    --secondary-foreground: 140 100% 18%;
+    --muted: 0 0% 95.7%;
+    --muted-foreground: 192 5.2% 38%;
+    --accent: 0 0% 95.7%;
+    --accent-foreground: 140 100% 18%;
+    --destructive: 337 100% 34.7%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 200 8.8% 86.7%;
+    --input: 200 8.8% 86.7%;
+    --ring: 139 100% 25.1%;
+    --radius: 0.5rem;
+    --sidebar: 200 14.3% 4.1%;
+    --sidebar-foreground: 0 2% 90.4%;
+    --sidebar-accent: 192 10.9% 18%;
+    --success: 140 100% 18%;
+    --success-foreground: 0 0% 100%;
+    --warning: 32 100% 30.2%;
+    --warning-foreground: 0 0% 100%;
+    --info: 197 100% 32%;
+    --info-foreground: 0 0% 100%;
+    --color-bg: #ffffff;
+    --color-fg: #090b0c;
+    --color-muted: #5c6466;
+    --color-accent: #005c1e;
+    --color-border: #dadee0;
+    --color-card: #ffffff;
+    --color-sidebar: #090b0c;
+  }
 }
 
 @layer base {
@@ -322,3 +366,95 @@
 :root[data-theme="schneider"] .shadow-md { --tw-shadow: 0 3px 6px -1px var(--tw-shadow-color, hsl(155 40% 8% / 0.07)), 0 1px 3px -1px var(--tw-shadow-color, hsl(155 40% 8% / 0.06)); }
 :root[data-theme="schneider"] .shadow-lg { --tw-shadow: 0 6px 12px -2px var(--tw-shadow-color, hsl(155 40% 8% / 0.08)), 0 2px 6px -2px var(--tw-shadow-color, hsl(155 40% 8% / 0.06)); }
 :root[data-theme="schneider"] .shadow-xl { --tw-shadow: 0 12px 20px -4px var(--tw-shadow-color, hsl(155 40% 8% / 0.10)), 0 4px 8px -3px var(--tw-shadow-color, hsl(155 40% 8% / 0.06)); }
+
+
+/* ── 施耐德2027：基础层与图层 ──
+   基础层（颜色、字体、圆角）只要选了这个主题就生效。
+   五个图层由根元素上的 data-se27 控制，值是当前显示的图层名（空格分隔），例如 data-se27="nav band"；
+   换成别的主题或图层全部关闭时没有这个属性，下面与图层有关的规则全部不生效。 */
+
+:root[data-theme="se2027"] {
+  /* 施耐德的官方字体需要授权，这里不安装它：优先用电脑自带的圆体，没有时用系统字体 */
+  --font-brand: "Arial Rounded MT for SE", "Arial Rounded MT Bold", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  --se-life: #3dcd58;
+  --se-ink: #090b0c;
+}
+
+/* 标题用圆体粗字；卡片圆角 16 像素 */
+:root[data-theme="se2027"] :is(h1, h2, h3) {
+  font-family: var(--font-brand);
+  font-weight: 700;
+}
+:root[data-theme="se2027"] .rounded-xl {
+  border-radius: 1rem;
+}
+
+/* 图层一「导航外观」：胶囊形搜索框、AI 按钮改用品牌绿、侧栏当前项加亮绿下划线、悬浮「新建」改为亮绿底黑字 */
+:root[data-se27~="nav"] [data-se27-el="search"] {
+  border-radius: 9999px;
+  border: 1px solid hsl(var(--border));
+  background: hsl(var(--card));
+}
+:root[data-se27~="nav"] [data-se27-el="ai"] {
+  border-color: hsl(var(--border));
+  color: hsl(var(--primary));
+  background: hsl(var(--card));
+}
+:root[data-se27~="nav"] [data-se27-el="ai"]:hover {
+  background: hsl(var(--secondary));
+}
+:root[data-se27~="nav"] aside nav button[aria-current="page"]::after,
+:root[data-se27~="nav"] .dl .side .nav-btn.active::after {
+  content: "";
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 3px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--se-life);
+}
+:root[data-se27~="nav"] .dl .side .nav-btn.active {
+  position: relative;
+}
+:root[data-se27~="nav"] [data-testid="floating-create"] {
+  background: var(--se-life);
+  color: var(--se-ink);
+}
+
+/* 图层五「报告与模版外观」：报告页的指标卡换成深色指标带 */
+:root[data-se27~="charts"] [data-se27-el="insight-kpis"] > div {
+  background: var(--se-ink);
+  border-color: var(--se-ink);
+  color: #ffffff;
+}
+:root[data-se27~="charts"] [data-se27-el="insight-kpis"] p {
+  color: #9fa0a4;
+}
+:root[data-se27~="charts"] [data-se27-el="insight-kpis"] p.text-2xl {
+  color: #ffffff;
+  font-family: var(--font-brand);
+}
+:root[data-se27~="charts"] [data-se27-el="insight-kpi-icon"] {
+  background: rgba(255, 255, 255, 0.08);
+}
+:root[data-se27~="charts"] [data-se27-el="insight-kpi-icon"] svg {
+  color: var(--se-life);
+}
+
+/* 图层五「报告与模版外观」：知识库模版卡片顶部加一块封面（按名称搭配三种绿色渐变之一） */
+:root[data-se27~="charts"] [data-se27-el="tpl-cover"] {
+  display: block;
+  height: 56px;
+  margin: -4px -2px 4px;
+  border-radius: 10px;
+}
+:root[data-se27~="charts"] [data-se27-el="tpl-cover"][data-tone="0"] {
+  background: linear-gradient(135deg, #0a2f24, #3dcd58);
+}
+:root[data-se27~="charts"] [data-se27-el="tpl-cover"][data-tone="1"] {
+  background: linear-gradient(135deg, #090b0c, #008029);
+}
+:root[data-se27~="charts"] [data-se27-el="tpl-cover"][data-tone="2"] {
+  background: linear-gradient(135deg, #aed8b5, #3dcd58);
+}

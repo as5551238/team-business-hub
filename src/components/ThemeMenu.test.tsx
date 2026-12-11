@@ -10,6 +10,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ThemeMenu } from './ThemeMenu';
 import { themeDisplayName, useTheme } from '@/hooks/useTheme';
+import { setThemeLayer } from '@/lib/themeLayers';
 
 const STORAGE_KEY = 'tbh-theme';
 
@@ -44,11 +45,11 @@ describe('主题菜单：展示', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 
-  it('点一下展开，列出四种主题：浅色、深色、跟随系统、施耐德风格主题', () => {
+  it('点一下展开，列出五种主题：浅色、深色、跟随系统、施耐德风格主题、施耐德2027', () => {
     render(<ThemeMenu />);
     fireEvent.click(trigger());
     expect(menu()).toBeTruthy();
-    expect(optionNames()).toEqual(['浅色', '深色', '跟随系统', '施耐德风格主题']);
+    expect(optionNames()).toEqual(['浅色', '深色', '跟随系统', '施耐德风格主题', '施耐德2027']);
     expect(trigger().getAttribute('aria-expanded')).toBe('true');
     // 菜单的名字来自「主题」按钮
     expect(menu().getAttribute('aria-labelledby')).toBe(trigger().id);
@@ -61,12 +62,12 @@ describe('主题菜单：展示', () => {
     expect(checkedNames()).toEqual(['跟随系统']);
   });
 
-  it('当前选中的主题有标记，其余三项没有', () => {
+  it('当前选中的主题有标记，其余四项没有', () => {
     localStorage.setItem(STORAGE_KEY, 'schneider');
     render(<ThemeMenu />);
     fireEvent.click(trigger());
     expect(option('施耐德风格主题').getAttribute('aria-checked')).toBe('true');
-    for (const name of ['浅色', '深色', '跟随系统']) expect(option(name).getAttribute('aria-checked')).toBe('false');
+    for (const name of ['浅色', '深色', '跟随系统', '施耐德2027']) expect(option(name).getAttribute('aria-checked')).toBe('false');
   });
 
   it('可以指定按钮在多宽的屏幕上显示（电脑顶栏用）', () => {
@@ -246,9 +247,33 @@ describe('主题菜单：用键盘操作', () => {
     expect(document.activeElement).toBe(option('浅色'));
     // 已经是第一项，再向上就绕到最后一项
     fireEvent.keyDown(option('浅色'), { key: 'ArrowUp' });
-    expect(document.activeElement).toBe(option('施耐德风格主题'));
+    expect(document.activeElement).toBe(option('施耐德2027'));
     // 按回车选择
-    fireEvent.click(option('施耐德风格主题'));
-    expect(localStorage.getItem(STORAGE_KEY)).toBe('schneider');
+    fireEvent.click(option('施耐德2027'));
+    expect(localStorage.getItem(STORAGE_KEY)).toBe('se2027');
+  });
+
+  it('选了施耐德2027：菜单下方列出五个图层开关，可以单独关闭并保存在本机；换到别的主题后开关不显示，但选择保留', () => {
+    localStorage.setItem(STORAGE_KEY, 'se2027');
+    render(<ThemeMenu />);
+    fireEvent.click(trigger());
+    const switches = menu().querySelectorAll('[role="switch"]');
+    expect(switches.length).toBe(5);
+    expect(screen.getByTestId('se27-layer-band').getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(screen.getByTestId('se27-layer-band'));
+    expect(screen.getByTestId('se27-layer-band').getAttribute('aria-checked')).toBe('false');
+    expect(JSON.parse(localStorage.getItem('tbh-theme-layers-2027') || '{}').band).toBe(false);
+    // 菜单还开着（点开关不算点菜单外面）
+    expect(menu()).toBeTruthy();
+    fireEvent.click(option('浅色'));
+    expect(localStorage.getItem(STORAGE_KEY)).toBe('light');
+    expect(JSON.parse(localStorage.getItem('tbh-theme-layers-2027') || '{}').band).toBe(false);
+    act(() => { setThemeLayer('band', true); });
+  });
+
+  it('没有选施耐德2027 时，菜单里只有主题列表，没有图层开关', () => {
+    render(<ThemeMenu />);
+    fireEvent.click(trigger());
+    expect(menu().querySelectorAll('[role="switch"]').length).toBe(0);
   });
 });

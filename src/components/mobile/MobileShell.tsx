@@ -161,7 +161,7 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
           <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3">
             <TabBoundary name={TAB_LABELS[tab]}>
               <Suspense fallback={<TabLoader />}>
-                {tab === 'today' && <MobileToday onOpenDetail={openDetail} />}
+                {tab === 'today' && <MobileToday onOpenDetail={openDetail} onNavigate={onPageChange} />}
                 {tab === 'assistant' && <MobileAssistant onOpenDetail={openDetail} onNavigate={onPageChange} />}
                 {tab === 'me' && <MobileMe onNavigate={onPageChange} onOpenAssistant={() => goTab('assistant')} />}
               </Suspense>

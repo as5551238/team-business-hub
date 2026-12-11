@@ -3,6 +3,7 @@ import { ReportsAssistantCards } from '@/components/assistant/AssistantPanels';
 import { useStore } from '@/store/useStore';
 import { useViewingMember, useReviewList, usePermissions } from '@/store/hooks';
 import { isAdminRole } from '@/lib/roleUtils';
+import { useSe27 } from '@/hooks/useSe27';
 import { canUseReportTab, canUseTeamFeatures } from '@/lib/assistant/scope';
 import { todayISO } from '@/lib/assistant/core';
 import { toLocalDateISO } from '@/lib/localDate';
@@ -143,6 +144,9 @@ export default function Insight() {
   const activeProjects = useMemo(() => memberFilter(state.projects, 'leaderId'), [memberFilter, state.projects]);
   const activeTasks = useMemo(() => memberFilter(state.tasks, 'leaderId'), [memberFilter, state.tasks]);
 
+  // 施耐德2027 的「报告与模版外观」图层打开时，指标带换成深色，图表改用施耐德的配色
+  const se27Charts = useSe27().charts;
+  const chartColors = se27Charts ? { done: '#008029', sky: '#42b4e6', amber: '#ffd100', grid: '#dadee0' } : { done: '#10b981', sky: '#3b82f6', amber: '#f59e0b', grid: '#f0f0f0' };
   const totalTasks = activeTasks.length;
   const completedTasks = useMemo(() => activeTasks.filter(t => t.status === 'done').length, [activeTasks]);
   const overdueTasks = useMemo(() => activeTasks.filter(t => t.status !== 'done' && t.status !== 'cancelled' && t.dueDate && t.dueDate < todayStr).length, [activeTasks, todayStr]);
@@ -302,7 +306,7 @@ export default function Insight() {
         <TabErrorBoundary name="数据看板">
           <Suspense fallback={<TabLoader />}>
         <div className="space-y-6">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4" data-se27-el="insight-kpis">
             {[
               { icon: <Target size={20} className="text-blue-600" />, label: '目标总数', value: activeGoals.length, sub: `${activeGoals.filter(g => g.status === 'in_progress').length} 进行中`, color: 'bg-blue-50' },
               { icon: <FolderKanban size={20} className="text-emerald-600" />, label: '项目总数', value: activeProjects.length, sub: `${activeProjects.filter(p => p.status === 'in_progress').length} 进行中`, color: 'bg-emerald-50' },
@@ -312,7 +316,7 @@ export default function Insight() {
               <div key={i} className="bg-card rounded-xl p-5 border border-border shadow-sm">
                 <div className="flex items-start justify-between">
                   <div><p className="text-sm text-muted-foreground">{stat.label}</p><p className="text-2xl font-bold mt-1">{stat.value}</p><p className="text-xs text-muted-foreground mt-1">{stat.sub}</p></div>
-                  <div className={`p-2.5 rounded-lg ${stat.color}`}>{stat.icon}</div>
+                  <div className={`p-2.5 rounded-lg ${stat.color}`} data-se27-el="insight-kpi-icon">{stat.icon}</div>
                 </div>
               </div>
             ))}
@@ -326,15 +330,15 @@ export default function Insight() {
                   <ResponsiveContainer width="100%" height={260}>
                     <AreaChart data={weeklyTrend}>
                       <defs>
-                        <linearGradient id="gC" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#3b82f6" stopOpacity={0.3} /><stop offset="95%" stopColor="#3b82f6" stopOpacity={0} /></linearGradient>
-                        <linearGradient id="gN" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#10b981" stopOpacity={0.3} /><stop offset="95%" stopColor="#10b981" stopOpacity={0} /></linearGradient>
+                        <linearGradient id="gC" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor={chartColors.sky} stopOpacity={0.3} /><stop offset="95%" stopColor={chartColors.sky} stopOpacity={0} /></linearGradient>
+                        <linearGradient id="gN" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor={chartColors.done} stopOpacity={0.3} /><stop offset="95%" stopColor={chartColors.done} stopOpacity={0} /></linearGradient>
                       </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                      <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
                       <XAxis dataKey="week" tick={{ fontSize: 12 }} />
                       <YAxis tick={{ fontSize: 12 }} />
                       <Tooltip />
-                      <Area type="monotone" dataKey="completed" name="完成" stroke="#3b82f6" fill="url(#gC)" strokeWidth={2} />
-                      <Area type="monotone" dataKey="created" name="新建" stroke="#10b981" fill="url(#gN)" strokeWidth={2} />
+                      <Area type="monotone" dataKey="completed" name="完成" stroke={chartColors.sky} fill="url(#gC)" strokeWidth={2} />
+                      <Area type="monotone" dataKey="created" name="新建" stroke={chartColors.done} fill="url(#gN)" strokeWidth={2} />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
@@ -359,13 +363,13 @@ export default function Insight() {
                 <div className="min-w-0 md:min-w-[400px]">
                   <ResponsiveContainer width="100%" height={280}>
                     <BarChart data={memberTaskStats} layout="vertical">
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                      <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
                       <XAxis type="number" tick={{ fontSize: 12 }} />
                       <YAxis type="category" dataKey="name" tick={{ fontSize: 12 }} width={60} />
                       <Tooltip />
-                      <Bar dataKey="completed" name="已完成" fill="#10b981" stackId="a" />
-                      <Bar dataKey="inProgress" name="进行中" fill="#3b82f6" stackId="a" />
-                      <Bar dataKey="todo" name="待处理" fill="#f59e0b" stackId="a" radius={[0, 4, 4, 0]} />
+                      <Bar dataKey="completed" name="已完成" fill={chartColors.done} stackId="a" />
+                      <Bar dataKey="inProgress" name="进行中" fill={chartColors.sky} stackId="a" />
+                      <Bar dataKey="todo" name="待处理" fill={chartColors.amber} stackId="a" radius={[0, 4, 4, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -540,7 +544,7 @@ export default function Insight() {
                 <div className="min-w-0 md:min-w-[400px]">
                   <ResponsiveContainer width="100%" height={300}>
                     <BarChart data={comparisonData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                      <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
                       <XAxis dataKey="name" tick={{ fontSize: 11 }} />
                       <YAxis tick={{ fontSize: 12 }} />
                       <Tooltip />
@@ -557,12 +561,12 @@ export default function Insight() {
                 <div className="min-w-0 md:min-w-[400px]">
                   <ResponsiveContainer width="100%" height={300}>
                     <BarChart data={comparisonData} layout="vertical">
-                      <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                      <CartesianGrid strokeDasharray="3 3" stroke={chartColors.grid} />
                       <XAxis type="number" tick={{ fontSize: 12 }} />
                       <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} width={60} />
                       <Tooltip />
                       <Bar dataKey="done" name="已完成" fill="#10b981" stackId="a" />
-                      <Bar dataKey="tasks" name="未完成" fill="#f59e0b" stackId="a" radius={[0, 4, 4, 0]} />
+                      <Bar dataKey="tasks" name="未完成" fill={chartColors.amber} stackId="a" radius={[0, 4, 4, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>

@@ -1,4 +1,5 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useSyncExternalStore } from 'react';
+import { subscribeThemeLayers, syncLayerAttribute } from '@/lib/themeLayers';
 
 /**
  * 主题：
@@ -6,14 +7,17 @@ import { useEffect, useState, useCallback } from 'react';
  * - schneider 是施耐德风格主题，每个人自己选择才会生效，默认主题不变。
  *   选择后会在页面根元素上标记 data-theme="schneider"，样式表按这个标记换一套颜色；
  *   它只有浅色一种样子，不带深色主题的类名，系统偏好是深色时也按浅色显示。
+ * - se2027 是「施耐德2027」主题，同样是每个人自己选择才会生效，默认主题不变。
+ *   它也只有浅色一种样子。选了它之后界面分两层：基础层（颜色、字体、圆角）只要选了就生效；
+ *   另外有五个可以单独关闭的图层（见 lib/themeLayers），根元素上的 data-se27 列出当前显示的图层。
  *
  * 主题选择只有一份，保存在浏览器本地存储里。顶栏的主题菜单、手机「更多」抽屉、H5 页面都通过 useTheme 读取和保存：
  * 任何一处切换后，其余各处立即重新读取，显示保持一致。
  */
-export type Theme = 'light' | 'dark' | 'system' | 'schneider';
+export type Theme = 'light' | 'dark' | 'system' | 'schneider' | 'se2027';
 
-/** 循环切换的顺序：浅色、深色、跟随系统、施耐德风格主题，再回到浅色 */
-export const THEMES: readonly Theme[] = ['light', 'dark', 'system', 'schneider'];
+/** 循环切换的顺序：浅色、深色、跟随系统、施耐德风格主题、施耐德2027，再回到浅色 */
+export const THEMES: readonly Theme[] = ['light', 'dark', 'system', 'schneider', 'se2027'];
 
 /** 各主题在界面上显示的名字 */
 export const THEME_LABELS: Record<Theme, string> = {
@@ -21,12 +25,13 @@ export const THEME_LABELS: Record<Theme, string> = {
   dark: '深色',
   system: '跟随系统',
   schneider: '施耐德风格主题',
+  se2027: '施耐德2027',
 };
 
 /**
  * 主题在界面上显示的名字，界面上写到当前主题名称的地方都用它，新增主题时只改上面一张表。
  * withMode 为 true 时，浅色、深色后面加「模式」（手机「更多」抽屉里的说法）；
- * 跟随系统和施耐德风格主题在哪种说法下都不加。
+ * 跟随系统、施耐德风格主题和施耐德2027 在哪种说法下都不加。
  */
 export function themeDisplayName(theme: Theme, withMode = false): string {
   if (withMode && (theme === 'light' || theme === 'dark')) return `${THEME_LABELS[theme]}模式`;
@@ -78,16 +83,29 @@ function getSystemTheme(): 'light' | 'dark' {
 
 /**
  * 把主题写到页面根元素上：实际显示为深色时加上 dark 类名；
- * 施耐德风格主题另外加 data-theme 标记，其余主题把这个标记去掉
+ * 施耐德风格主题和施耐德2027 另外加 data-theme 标记，其余主题把这个标记去掉
  */
 function applyTheme(theme: Theme, resolved: 'light' | 'dark') {
   const root = document.documentElement;
   root.classList.toggle('dark', resolved === 'dark');
-  if (theme === 'schneider') {
-    root.setAttribute('data-theme', 'schneider');
+  if (theme === 'schneider' || theme === 'se2027') {
+    root.setAttribute('data-theme', theme);
   } else {
     root.removeAttribute('data-theme');
   }
+}
+
+/**
+ * 只读取当前选择的主题，主题变化时更新。不做 useTheme 里写根元素、监听系统偏好这些事，
+ * 给只需要知道「现在选的是哪个主题」的组件用（例如按主题决定要不要显示某些内容）。
+ */
+export function useThemeName(): Theme {
+  return useSyncExternalStore(subscribeTheme, readTheme, readTheme);
+}
+
+function subscribeTheme(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
 }
 
 export function useTheme() {
@@ -100,12 +118,19 @@ export function useTheme() {
     return () => { listeners.delete(refresh); };
   }, []);
 
-  // 实际显示的样子：跟随系统时看系统偏好；施耐德风格主题只有浅色
-  const resolved: 'light' | 'dark' = theme === 'system' ? getSystemTheme() : theme === 'schneider' ? 'light' : theme;
+  // 实际显示的样子：跟随系统时看系统偏好；施耐德风格主题和施耐德2027 只有浅色
+  const resolved: 'light' | 'dark' = theme === 'system' ? getSystemTheme() : (theme === 'schneider' || theme === 'se2027') ? 'light' : theme;
 
   useEffect(() => {
     applyTheme(theme, resolved);
   }, [theme, resolved]);
+
+  // 施耐德2027 的图层：把当前显示的图层写到根元素上；图层开关变化时同步更新
+  useEffect(() => {
+    const sync = () => syncLayerAttribute(theme);
+    sync();
+    return subscribeThemeLayers(sync);
+  }, [theme]);
 
   // Listen for system preference changes
   useEffect(() => {

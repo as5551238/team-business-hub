@@ -1,6 +1,7 @@
 /**
  * 主题钩子
- * - 循环切换的顺序：浅色、深色、跟随系统、施耐德风格主题，再回到浅色
+ * - 循环切换的顺序：浅色、深色、跟随系统、施耐德风格主题、施耐德2027，再回到浅色
+ * - 施耐德2027：根元素带 data-theme="se2027"，按浅色显示；它的图层开关见 lib/themeLayers
  * - 保存到本机、从本机恢复（键名不变）
  * - 页面根元素上的标记：深色主题带 dark 类名；施耐德风格主题带 data-theme="schneider"，不带 dark 类名
  * - 施耐德风格主题按浅色显示；原来的三种主题行为不变
@@ -15,6 +16,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { THEMES, themeDisplayName, useTheme } from './useTheme';
 import { ThemeMenu } from '@/components/ThemeMenu';
+import { setThemeLayer } from '@/lib/themeLayers';
 
 const STORAGE_KEY = 'tbh-theme';
 const root = () => document.documentElement;
@@ -42,23 +44,24 @@ beforeEach(() => {
   systemListeners.clear();
   root().classList.remove('dark');
   root().removeAttribute('data-theme');
+  root().removeAttribute('data-se27');
 });
 afterEach(() => { cleanup(); localStorage.clear(); });
 
 describe('循环切换', () => {
-  it('顺序是浅色、深色、跟随系统、施耐德风格主题，再回到浅色', () => {
+  it('顺序是浅色、深色、跟随系统、施耐德风格主题、施耐德2027，再回到浅色', () => {
     const { result } = renderHook(() => useTheme());
     act(() => result.current.setTheme('light'));
     const seen: string[] = [];
-    for (let step = 0; step < 5; step++) {
+    for (let step = 0; step < 6; step++) {
       act(() => result.current.toggleTheme());
       seen.push(result.current.theme);
     }
-    expect(seen).toEqual(['dark', 'system', 'schneider', 'light', 'dark']);
+    expect(seen).toEqual(['dark', 'system', 'schneider', 'se2027', 'light', 'dark']);
   });
 
   it('主题列表的顺序与循环切换的顺序相同', () => {
-    expect(THEMES).toEqual(['light', 'dark', 'system', 'schneider']);
+    expect(THEMES).toEqual(['light', 'dark', 'system', 'schneider', 'se2027']);
   });
 });
 
@@ -71,7 +74,7 @@ describe('保存到本机、从本机恢复', () => {
     expect(localStorage.getItem(STORAGE_KEY)).toBe('schneider');
   });
 
-  it.each(['light', 'dark', 'system', 'schneider'] as const)('打开页面时恢复上次保存的主题（%s）', saved => {
+  it.each(['light', 'dark', 'system', 'schneider', 'se2027'] as const)('打开页面时恢复上次保存的主题（%s）', saved => {
     localStorage.setItem(STORAGE_KEY, saved);
     const { result } = renderHook(() => useTheme());
     expect(result.current.theme).toBe(saved);
@@ -270,12 +273,12 @@ describe('施耐德风格主题按浅色显示', () => {
 /* ================= 界面上显示的主题名称 ================= */
 
 describe('主题显示的名称', () => {
-  it('四种主题都显示自己的名字，施耐德风格主题不会显示成别的主题', () => {
-    expect(THEMES.map(theme => themeDisplayName(theme))).toEqual(['浅色', '深色', '跟随系统', '施耐德风格主题']);
+  it('五种主题都显示自己的名字，施耐德风格主题和施耐德2027 不会显示成别的主题', () => {
+    expect(THEMES.map(theme => themeDisplayName(theme))).toEqual(['浅色', '深色', '跟随系统', '施耐德风格主题', '施耐德2027']);
   });
 
-  it('说「模式」时，只有浅色、深色后面加「模式」，其余两种不变', () => {
-    expect(THEMES.map(theme => themeDisplayName(theme, true))).toEqual(['浅色模式', '深色模式', '跟随系统', '施耐德风格主题']);
+  it('说「模式」时，只有浅色、深色后面加「模式」，其余三种不变', () => {
+    expect(THEMES.map(theme => themeDisplayName(theme, true))).toEqual(['浅色模式', '深色模式', '跟随系统', '施耐德风格主题', '施耐德2027']);
   });
 });
 
@@ -364,5 +367,96 @@ describe('施耐德风格主题的配色', () => {
     expect(contrast(schneider['--sidebar-foreground'], schneider['--sidebar-accent'])).toBeGreaterThanOrEqual(7);
     // 侧边栏里选中的那一项，文字颜色是写死的白色
     expect(contrast(schneider['--primary-foreground'], schneider['--sidebar-accent'])).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+
+/* ================= 施耐德2027 ================= */
+
+describe('施耐德2027', () => {
+  it('选择后根元素带 data-theme="se2027"，不带 dark 类名', () => {
+    const { result } = renderHook(() => useTheme());
+    act(() => result.current.setTheme('se2027'));
+    expect(root().getAttribute('data-theme')).toBe('se2027');
+    expect(root().classList.contains('dark')).toBe(false);
+    expect(localStorage.getItem(STORAGE_KEY)).toBe('se2027');
+  });
+
+  it('按浅色显示：系统偏好是深色时也不带 dark 类名，系统偏好再变化也不受影响', () => {
+    systemPrefersDark = true;
+    const { result } = renderHook(() => useTheme());
+    act(() => result.current.setTheme('se2027'));
+    expect(result.current.resolved).toBe('light');
+    expect(root().classList.contains('dark')).toBe(false);
+    systemPreferenceChanges();
+    expect(root().classList.contains('dark')).toBe(false);
+  });
+
+  it('从施耐德2027 换回其他主题后，data-theme 标记被去掉', () => {
+    const { result } = renderHook(() => useTheme());
+    act(() => result.current.setTheme('se2027'));
+    act(() => result.current.setTheme('light'));
+    expect(root().getAttribute('data-theme')).toBeNull();
+  });
+
+  it('根元素上的 data-se27 列出当前显示的图层：关闭某一层后立即更新，换到别的主题后去掉，开关的选择保留', () => {
+    const { result } = renderHook(() => useTheme());
+    act(() => result.current.setTheme('se2027'));
+    expect(root().getAttribute('data-se27')).toBe('nav band growth hub charts');
+    act(() => { setThemeLayer('band', false); });
+    expect(root().getAttribute('data-se27')).toBe('nav growth hub charts');
+    act(() => result.current.setTheme('light'));
+    expect(root().getAttribute('data-se27')).toBeNull();
+    act(() => result.current.setTheme('se2027'));
+    expect(root().getAttribute('data-se27')).toBe('nav growth hub charts');
+    act(() => { setThemeLayer('band', true); });
+    expect(root().getAttribute('data-se27')).toBe('nav band growth hub charts');
+  });
+
+  it('没有选施耐德2027 时，根元素上没有 data-se27，界面与原来一样', () => {
+    const { result } = renderHook(() => useTheme());
+    act(() => { setThemeLayer('band', false); });
+    act(() => result.current.setTheme('schneider'));
+    expect(root().getAttribute('data-se27')).toBeNull();
+    act(() => { setThemeLayer('band', true); });
+  });
+});
+
+describe('施耐德2027 的配色', () => {
+  const se2027 = blockOf(css, ':root[data-theme="se2027"]');
+
+  it('样式表里有这套主题，变量与默认主题一一对应，没有遗漏', () => {
+    const defaults = Object.keys(blockOf(css, ':root'));
+    expect(defaults.length).toBeGreaterThan(20);
+    for (const name of defaults) expect(se2027[name]).toBeTruthy();
+  });
+
+  it('页面底色是浅灰、侧栏是墨黑；按钮和绿色文字用深绿（亮绿不用作白底上的文字）', () => {
+    expect(se2027['--primary']).toBe('140 100% 18%');
+    expect(se2027['--ring']).toBe('139 100% 25.1%');
+  });
+
+  it('主按钮上的白字对比度足够（不低于 7）', () => {
+    expect(contrast(se2027['--primary'], se2027['--primary-foreground'])).toBeGreaterThanOrEqual(7);
+  });
+
+  it.each(['success', 'warning', 'info', 'destructive'])('状态色 %s：上面的白字、白底上的彩色字都看得清', name => {
+    expect(contrast(se2027[`--${name}`], se2027[`--${name}-foreground`])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(se2027[`--${name}`], se2027['--card'])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('正文、次要文字和主色文字在页面底色、卡片上都看得清', () => {
+    expect(contrast(se2027['--foreground'], se2027['--background'])).toBeGreaterThanOrEqual(7);
+    expect(contrast(se2027['--foreground'], se2027['--card'])).toBeGreaterThanOrEqual(7);
+    expect(contrast(se2027['--muted-foreground'], se2027['--card'])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(se2027['--muted-foreground'], se2027['--background'])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(se2027['--muted-foreground'], se2027['--muted'])).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(se2027['--primary'], se2027['--card'])).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('侧边栏是墨黑色，上面的浅色字看得清', () => {
+    expect(contrast(se2027['--sidebar-foreground'], se2027['--sidebar'])).toBeGreaterThanOrEqual(7);
+    expect(contrast(se2027['--sidebar-foreground'], se2027['--sidebar-accent'])).toBeGreaterThanOrEqual(7);
+    expect(contrast(se2027['--primary-foreground'], se2027['--sidebar-accent'])).toBeGreaterThanOrEqual(4.5);
   });
 });

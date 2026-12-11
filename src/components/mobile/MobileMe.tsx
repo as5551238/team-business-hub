@@ -13,6 +13,7 @@ import { useState, type ReactNode } from 'react';
 import { useStore } from '@/store/useStore';
 import { getRoleLabel } from '@/lib/roleUtils';
 import { themeDisplayName, useTheme } from '@/hooks/useTheme';
+import { SeLayerSwitches } from '@/components/se2027/SeLayerSwitches';
 import { requestNotificationPermission, isNotificationSupported } from '@/lib/browserNotify';
 import { loadPolicy, savePolicy, type NotifyPolicy } from '@/lib/notificationPolicy';
 import { Target, FolderKanban, BookOpen, BarChart3, Settings, ShieldCheck, Sun, Moon, Bell, BellOff, ChevronRight, Sparkles, Workflow, Bot, Sprout, CircleHelp } from 'lucide-react';
@@ -139,6 +140,10 @@ export function MobileMe({ onNavigate, onOpenAssistant }: Props) {
             <span className="text-sm flex-1">外观</span>
             <span className="text-xs text-muted-foreground">{themeDisplayName(theme)}</span>
           </button>
+          {/* 施耐德2027 的图层开关：所有角色都能调，不论当前选的是哪个主题 */}
+          <div className="p-3" data-testid="mobile-se27-layers">
+            <SeLayerSwitches />
+          </div>
           {isNotificationSupported() && (
             <button onClick={handleNotify} className="w-full flex items-center gap-3 p-3 text-left active:bg-muted transition-colors" aria-label="开启消息通知">
               <span className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300">

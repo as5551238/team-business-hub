@@ -48,6 +48,9 @@ const TodayBoard = lazy(() => import('@/components/dashboard/today/TodayBoard'))
 const TeamInteractions = lazy(() => import('@/components/dashboard/today/TeamInteractions'));
 // 工作台合并（开关 wbmerge）后追加在「我的今日」最后的内容：只在开关打开、显示「我的今日」时加载
 const MyTodayMergedExtras = lazy(() => import('@/components/dashboard/MyTodayMergedExtras'));
+import { useSe27 } from '@/hooks/useSe27';
+/* 施耐德2027：工作台的三个图层。按需加载；没有选这个主题、或三个图层都关闭时不会加载 */
+const SeTodayTop = lazy(() => import('@/components/se2027/SeTodayTop').then(module => ({ default: module.SeTodayTop })));
 
 const TEAM_SECTIONS: { key: string; title: string; icon: typeof TrendingUp; Panel: ComponentType }[] = [
   { key: 'teamload', title: '团队负载', icon: BarChart3, Panel: TeamLoadPanel },
@@ -96,6 +99,8 @@ export default function Dashboard({ onPageChange }: DashboardProps) {
   useAssistantFeatures();
   // 工作台合并（上面已经订阅了开关变化，这里读到的是最新值）：「后续计划」「其他」并入「我的今日」
   const merged = isFeatureOn('wbmerge');
+  // 施耐德2027 的图层是否显示（决定要不要加载它的组件）
+  const se27 = useSe27();
 
   // 侧栏布局开关。useNavLayout 用来订阅布局变化（在其他窗口切换时触发重新渲染）；
   // 本窗口在侧栏里切换不会触发 storage 事件，所以每次渲染都用 getNavLayout() 读最新值，
@@ -323,6 +328,14 @@ export default function Dashboard({ onPageChange }: DashboardProps) {
           {tab === 'myToday' && (
             <TabErrorBoundary key="myToday" name={TAB_LABELS.myToday}>
               <Suspense fallback={<TabLoader />}>
+                {/* 施耐德2027：横幅、成长面板、快捷入口。选了这个主题并且至少打开一层时才显示，放在原有卡片之前 */}
+                {(se27.band || se27.growth || se27.hub) && (
+                  <TabErrorBoundary name="施耐德2027">
+                    <Suspense fallback={null}>
+                      <SeTodayTop onNavigate={onPageChange} />
+                    </Suspense>
+                  </TabErrorBoundary>
+                )}
                 {/* 今日看板只在优化布局显示，放在本标签现有内容的最上方 */}
                 {layout === 'optimized' && (
                   <TabErrorBoundary key="today-board" name="今日看板">

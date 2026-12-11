@@ -8,7 +8,7 @@
  * 新增层（开场问候、我的业务优先级、贴合度、做成的事等）插在 Hero 之后，
  * 与桌面工作台使用同一套组件，受「新功能开关」控制；关闭后本页与原来完全一致。
  */
-import { useMemo, useState, useEffect, useCallback, type ReactNode } from 'react';
+import { lazy, Suspense, useMemo, useState, useEffect, useCallback, type ReactNode } from 'react';
 import { useStore } from '@/store/useStore';
 import { activeTasks, activeGoals } from '@/store/shared';
 import { generateMorningBriefingLocal } from '@/lib/ai/aiMorningBriefing';
@@ -18,11 +18,18 @@ import { SwipeRow } from '@/components/mobile/SwipeRow';
 import { GreetingCard, AssistantTodayPanels } from '@/components/assistant/AssistantPanels';
 import { MyPrivacyCard } from '@/components/assistant/TeamRhythm';
 import { isAdminRole } from '@/lib/roleUtils';
+import { useSe27 } from '@/hooks/useSe27';
 import { CheckCircle2, Circle, AlertTriangle, Clock, PlayCircle, AtSign, Lock, ShieldQuestion, X, Target } from 'lucide-react';
 import type { Task } from '@/types';
 
+/* 施耐德2027：「今日」页的图层。按需加载 */
+const SeTodayMobileBefore = lazy(() => import('@/components/se2027/SeTodayTop').then(module => ({ default: module.SeTodayMobileBefore })));
+const SeTodayMobileAfter = lazy(() => import('@/components/se2027/SeTodayTop').then(module => ({ default: module.SeTodayMobileAfter })));
+
 interface Props {
   onOpenDetail: (id: string, type: 'goal' | 'project' | 'task') => void;
+  /** 切换到其他页面；快捷入口用。没有传入时快捷入口不显示 */
+  onNavigate?: (page: string) => void;
 }
 
 function todayISO(): string {
@@ -32,7 +39,7 @@ function todayISO(): string {
 
 type DetailType = 'goal' | 'project' | 'task';
 
-export function MobileToday({ onOpenDetail }: Props) {
+export function MobileToday({ onOpenDetail, onNavigate }: Props) {
   const { state, dispatch } = useStore();
   const [justDone, setJustDone] = useState<Set<string>>(() => new Set());
   const [snoozeTarget, setSnoozeTarget] = useState<InboxItem | null>(null);
@@ -46,6 +53,8 @@ export function MobileToday({ onOpenDetail }: Props) {
   const tasks = activeTasks(state.tasks) as Task[];
   const goals = activeGoals(state.goals);
   const isAdmin = isAdminRole(state.currentUser?.role);
+  // 施耐德2027 的图层是否显示（决定要不要加载它的组件）
+  const se27 = useSe27();
 
   const isMine = (t: Task) => t.leaderId === userId || (t.supporterIds ?? []).includes(userId ?? '');
 
@@ -174,6 +183,12 @@ export function MobileToday({ onOpenDetail }: Props) {
       </section>
 
       {/* 新增层：与桌面工作台同一套组件；总开关关闭时不渲染任何内容 */}
+      {/* 施耐德2027：横幅放在原有内容之前；只显示横幅，不显示完成环 */}
+      {se27.band && (
+        <Suspense fallback={null}>
+          <SeTodayMobileBefore onOpenTasks={onNavigate ? () => onNavigate('tasks') : undefined} />
+        </Suspense>
+      )}
       <GreetingCard mobile />
       <AssistantTodayPanels mobile />
       {/* 新增：我的隐私（谁看过我的界面、收到的沟通）；受开关控制 */}
@@ -221,6 +236,13 @@ export function MobileToday({ onOpenDetail }: Props) {
       )}
 
       {everythingDone && <p className="text-center text-sm text-muted-foreground py-8">今天的事情都处理完了 🎉</p>}
+
+      {/* 施耐德2027：一行快捷入口和成长面板放在原有内容之后，不把原有内容挤到一屏之外 */}
+      {(se27.hub || se27.growth) && (
+        <Suspense fallback={null}>
+          <SeTodayMobileAfter onNavigate={onNavigate ?? (() => undefined)} />
+        </Suspense>
+      )}
 
       {/* 稍后处理 / 忽略 弹层 */}
       {snoozeTarget && (

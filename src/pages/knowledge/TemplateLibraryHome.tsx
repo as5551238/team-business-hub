@@ -18,6 +18,7 @@ import {
   TPL_BUTTON_DANGER, TPL_BUTTON_PRIMARY, TPL_BUTTON_SECONDARY, TPL_CARD, TPL_INPUT, TPL_NOTE_WARN,
   TPL_TAG_MODEL, TPL_TAG_NEUTRAL, TPL_TAG_WORK,
 } from './templateStyles';
+import { useSe27 } from '@/hooks/useSe27';
 
 export interface LibraryHomeProps {
   filters: LibraryFilters;
@@ -103,6 +104,8 @@ function EmptyLine({ children, testId }: { children: ReactNode; testId?: string 
 }
 
 function ModelCard({ model, matchedIn, onOpen }: { model: AnalysisModel; matchedIn: string | undefined; onOpen: () => void }) {
+  // 施耐德2027 的「报告与模版外观」图层打开时，卡片顶部加一块封面
+  const se27Charts = useSe27().charts;
   return (
     <button
       type="button"
@@ -111,6 +114,7 @@ function ModelCard({ model, matchedIn, onOpen }: { model: AnalysisModel; matched
       data-testid={`item-${model.id}`}
       data-kind="model"
     >
+      {se27Charts && <span className="se27-tpl-cover" data-se27-el="tpl-cover" data-tone={(model.name.length + model.en.length) % 3} aria-hidden="true" />}
       <span className="text-sm font-medium break-words">{model.name}</span>
       <span className="text-xs text-muted-foreground break-words">{model.en}</span>
       <span className="line-clamp-3 text-xs text-muted-foreground break-words">{model.intro}</span>
@@ -125,6 +129,8 @@ function ModelCard({ model, matchedIn, onOpen }: { model: AnalysisModel; matched
 }
 
 function WorkCard({ item, matchedIn, onOpen }: { item: WorkItem; matchedIn: string | undefined; onOpen: () => void }) {
+  // 施耐德2027 的「报告与模版外观」图层打开时，卡片顶部加一块封面
+  const se27Charts = useSe27().charts;
   return (
     <button
       type="button"
@@ -133,6 +139,7 @@ function WorkCard({ item, matchedIn, onOpen }: { item: WorkItem; matchedIn: stri
       data-testid={`item-${item.id}`}
       data-kind="work"
     >
+      {se27Charts && <span className="se27-tpl-cover" data-se27-el="tpl-cover" data-tone={item.name.length % 3} aria-hidden="true" />}
       <span className="text-sm font-medium break-words">{item.name}</span>
       <span className="line-clamp-3 text-xs text-muted-foreground break-words">{item.intro}</span>
       <span className="flex flex-wrap gap-1">

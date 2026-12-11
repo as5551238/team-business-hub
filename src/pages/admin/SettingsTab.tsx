@@ -21,6 +21,7 @@ import { AISettingsSection } from './AISettingsSection';
 import { PushSettingsPanel } from '@/components/PushSettingsPanel';
 import { InstallFunnelPanel } from './InstallFunnelPanel';
 import { FeatureSwitchSection } from '@/components/assistant/AssistantAdmin';
+import { SeLayerSwitchSection } from '@/components/se2027/SeLayerSwitches';
 
 function SupabaseSection() {
   const store = useStore();
@@ -480,6 +481,8 @@ export function SettingsTab() {
       </div>
       {/* 新增层的总开关：放在页面末尾，不改变上方原有分区的位置。即使总开关关闭，这一块也保留，否则无法再打开。 */}
       <FeatureSwitchSection />
+      {/* 施耐德2027 的图层开关：追加在页面末尾，不改变上方原有分区的位置 */}
+      <SeLayerSwitchSection />
     </div>
   );
 }

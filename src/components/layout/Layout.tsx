@@ -1001,18 +1001,19 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
           <div className="flex-1" />
           {/* 移动端搜索/AI 入口 — 与桌面端同名功能对齐（CommandPalette） */}
           <button
-            className="flex md:hidden items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium border border-purple-200 text-purple-700 hover:bg-purple-50 dark:border-purple-500/30 dark:text-purple-300 transition-colors"
+            data-se27-el="ai"
+          className="flex md:hidden items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-medium border border-purple-200 text-purple-700 hover:bg-purple-50 dark:border-purple-500/30 dark:text-purple-300 transition-colors"
             aria-label="搜索与AI助手"
             onClick={() => setCommandPaletteOpen(true)}
           >
             <Sparkles size={14} />
             <span>AI</span>
           </button>
-          <div className="hidden md:flex items-center gap-2 bg-muted rounded-lg px-3 py-1.5 text-sm w-64">
+          <div data-se27-el="search" className="hidden md:flex items-center gap-2 bg-muted rounded-lg px-3 py-1.5 text-sm w-64">
             <Search size={16} /><input ref={searchInputRef} type="text" placeholder="搜索... (⌘K)" className="bg-transparent border-none outline-none flex-1 text-sm text-foreground placeholder:text-muted-foreground" onKeyDown={handleGlobalSearch} />
           </div>
           {/* AI Quick Access — opens CommandPalette focused on AI commands */}
-          <button className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-purple-200 text-purple-700 hover:bg-purple-50 transition-colors" aria-label="AI助手" onClick={() => setCommandPaletteOpen(true)} title="AI 助手 (⌘K)">
+          <button data-se27-el="ai" className="hidden md:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-purple-200 text-purple-700 hover:bg-purple-50 transition-colors" aria-label="AI助手" onClick={() => setCommandPaletteOpen(true)} title="AI 助手 (⌘K)">
             <Sparkles size={14} />
             <span>AI</span>
           </button>
