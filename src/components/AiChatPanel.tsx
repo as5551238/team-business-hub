@@ -12,6 +12,7 @@ import type { ParsedIntent } from '@/lib/ai/intentParser';
 import { FallbackForm } from './FallbackForm';
 import { executeAiAction } from '@/lib/ai/aiAgentSystem';
 import { trackAIIntent, trackAIChat } from '@/store/behaviorTracking';
+import { recordPartnerTalk } from '@/lib/assistant/partnerTalks';
 
 interface AiChatPanelProps {
   itemId: string;
@@ -68,6 +69,7 @@ export function AiChatPanel({ itemId, itemType, itemTitle, itemDescription }: Ai
     setIsTyping(true);
 
     const userMsg: ChatMessage = { role: 'user', content: text, timestamp: Date.now() };
+    recordPartnerTalk();
     setMessages(prev => [...prev, userMsg]);
 
     try {

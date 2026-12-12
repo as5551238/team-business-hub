@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Sparkles, Send, Bot, ChevronDown, Loader2, AlertCircle, LayoutDashboard, BarChart3, Shield } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { todayISO } from '@/lib/assistant/core';
+import { recordPartnerTalk } from '@/lib/assistant/partnerTalks';
 import { AI_AGENTS, AI_AGENT_MAP, getPreferredAgent } from '@/lib/ai/aiAgentSystem';
 import type { AiAgentPersona } from '@/lib/ai/aiAgentSystem';
 import { parseIntent, chatWithLLM, executeIntent } from '@/lib/ai/intentParser';
@@ -102,6 +103,7 @@ export function AiHomepageChat({ onPanelChange, activePanel, className }: AiHome
     setIsTyping(true);
 
     const userMsg: ChatMessage = { role: 'user', content: text, timestamp: Date.now() };
+    recordPartnerTalk();
     setMessages(prev => [...prev, userMsg]);
 
     // 如果有面板信号，立即切换

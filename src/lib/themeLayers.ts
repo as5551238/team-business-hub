@@ -43,6 +43,27 @@ const KEY = 'tbh-theme-layers-2027';
 
 /** 页面根元素上标记当前显示哪些图层的属性名，样式表按它显示对应内容 */
 export const LAYER_ATTRIBUTE = 'data-se27';
+/** 页面根元素上标记侧栏风格的属性名 */
+export const SIDEBAR_ATTRIBUTE = 'data-se27-sidebar';
+
+/** 侧栏风格：黑色品牌（默认，墨黑底）或白色门户（白底） */
+export type SidebarStyle = 'dark' | 'light';
+const SIDEBAR_KEY = 'tbh-se27-sidebar';
+function readSidebarStyle(): SidebarStyle {
+  try { return localStorage.getItem(SIDEBAR_KEY) === 'light' ? 'light' : 'dark'; } catch { return 'dark'; }
+}
+let sidebarStyle: SidebarStyle = readSidebarStyle();
+export function getSidebarStyle(): SidebarStyle { return sidebarStyle; }
+/** 切换侧栏风格并保存在本机；换到别的主题时风格不显示，但选择保留 */
+export function setSidebarStyle(style: SidebarStyle): void {
+  sidebarStyle = style;
+  try { localStorage.setItem(SIDEBAR_KEY, style); } catch { /* 浏览器不允许写入：这次切换仍然生效，只在这次打开期间保留 */ }
+  listeners.forEach(listener => listener());
+}
+/** React 钩子：侧栏风格变化时重新渲染 */
+export function useSidebarStyle(): SidebarStyle {
+  return useSyncExternalStore(subscribeThemeLayers, getSidebarStyle, getSidebarStyle);
+}
 
 function load(): ThemeLayerState {
   const on = {} as ThemeLayerState;
@@ -109,4 +130,6 @@ export function syncLayerAttribute(theme: string): void {
   const value = layerAttributeValue(theme);
   if (value) root.setAttribute(LAYER_ATTRIBUTE, value);
   else root.removeAttribute(LAYER_ATTRIBUTE);
+  if (theme === 'se2027') root.setAttribute(SIDEBAR_ATTRIBUTE, sidebarStyle);
+  else root.removeAttribute(SIDEBAR_ATTRIBUTE);
 }

@@ -16,6 +16,7 @@ import { AdminOnlyNotice } from './AdminOnlyNotice';
 import { MobileMoreSheet } from '@/components/layout/MobileMoreSheet';
 import { MobileMe } from '@/components/mobile/MobileMe';
 import type { InboxItem } from '@/lib/assistant/inbox';
+import { setPersonalDataOwner } from '@/lib/assistant/personal';
 
 // jsdom 没有 matchMedia：主题和「安装到桌面」的检测会用到，这里统一替换成空实现
 Object.defineProperty(window, 'matchMedia', {
@@ -160,7 +161,8 @@ describe('贴合度与最近做的事的明细', () => {
   });
 
   it('点「查看明细」后，最近做的事列出任务清单', () => {
-    localStorage.setItem('tbh-wins', JSON.stringify([{ ts: Date.now() - 60000, title: '整理来料记录', when: '刚才', goalId: null }]));
+    setPersonalDataOwner('me');
+    localStorage.setItem('tbh-wins:me', JSON.stringify([{ ts: Date.now() - 60000, title: '整理来料记录', when: '刚才', goalId: null }]));
     setState({ ...mockState, tasks: [task('done1', { status: 'done', completedAt: new Date().toISOString() })] });
     render(<AssistantTodayPanels />);
     fireEvent.click(screen.getByTestId('wins-detail-toggle'));

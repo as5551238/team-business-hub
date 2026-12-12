@@ -10,6 +10,7 @@ import {
 import { findNewlyCompleted, snapshotStatuses } from './bridge';
 import { pushWin, loadWins, mergeWins, whenText, celebrate, notify } from './feedback';
 import { loadGrowth, saveGrowth, emptyGrowth, summarizeByKind } from './growth';
+import { setPersonalDataOwner, personalDataKey, loadPersonalJSON, savePersonalJSON } from './personal';
 import { getPrinciples, savePrinciples, DEFAULT_PRINCIPLES, loadAgents, saveAgents, ensureModuleAgents, updateAgentTuning, removeAgent, appendAudit, loadAudit, canTuneAgent, defaultTuning, type AgentDef } from './agents';
 import { matchGoal, loadInbox, saveInbox, addInboxItem, markInboxDone, removeInboxItem, getChannels, saveChannels, canCollect, DEFAULT_CHANNELS, makeInboxItem } from './inbox';
 import { myTasks, getMainCategories, setMainCategories, tasksToPriorities, computeWeeklyProgress, startOfWeek, type AssistantTask } from './priorities';
@@ -38,7 +39,7 @@ function round2(s: LoopState, values: number[]): LoopState {
   return st.g1;
 }
 
-beforeEach(() => { localStorage.clear(); setMainCategories(['公司重点业务', '部门重点业务', 'N+1业务']); });
+beforeEach(() => { localStorage.clear(); setPersonalDataOwner('me'); setMainCategories(['公司重点业务', '部门重点业务', 'N+1业务']); });
 
 describe('闭环第二轮：验证不通过的业务也能走完', () => {
   it('改进后的跟踪结束时回到「确认有效性」，而不是直接进入关闭', () => {
@@ -140,12 +141,27 @@ describe('本机数据损坏时不崩溃', () => {
     expect(todayISO(new Date(2026, 0, 5))).toBe('2026-01-05');
   });
   it('做成的事：损坏的条目被忽略，最多保留 30 条，带任务编号', () => {
-    localStorage.setItem('tbh-wins', JSON.stringify([{ title: '旧记录', ts: 1 }, null, { ts: '坏' }]));
+    localStorage.setItem('tbh-wins:me', JSON.stringify([{ title: '旧记录', ts: 1 }, null, { ts: '坏' }]));
     expect(loadWins()).toEqual([{ ts: 1, title: '旧记录', when: '', goalId: null, taskId: undefined }]);
-    localStorage.setItem('tbh-wins', '"乱写"'); expect(loadWins()).toEqual([]);
+    localStorage.setItem('tbh-wins:me', '"乱写"'); expect(loadWins()).toEqual([]);
     for (let i = 0; i < 35; i++) pushWin(`第${i}件`, null, `t${i}`);
     const list = loadWins();
     expect(list).toHaveLength(30); expect(list[0].title).toBe('第34件'); expect(list[0].taskId).toBe('t34');
+  });
+  it('成长值、做成的事按账号保存：换一个账号后看不到上一位的数据，也不再写入不带账号的旧位置', () => {
+    pushWin('我的第一件事');
+    saveGrowth({ xp: 50, events: [] });
+    expect(localStorage.getItem('tbh-wins:me')).not.toBeNull();
+    expect(localStorage.getItem('tbh-growth:me')).not.toBeNull();
+    // 以前按浏览器保存的旧位置不再写入
+    expect(localStorage.getItem('tbh-wins')).toBeNull();
+    expect(localStorage.getItem('tbh-growth')).toBeNull();
+    setPersonalDataOwner('someone-else');
+    expect(loadWins()).toEqual([]);
+    expect(loadGrowth().xp).toBe(0);
+    setPersonalDataOwner('me');
+    expect(loadWins()[0].title).toBe('我的第一件事');
+    expect(loadGrowth().xp).toBe(50);
   });
   it('做成的事合并后同一件只出现一次', () => {
     const now = Date.now();
@@ -183,8 +199,8 @@ describe('本机数据损坏时不崩溃', () => {
     expect(document.getElementById('tbh-fall-style')).not.toBeNull();
   });
   it('成长值：损坏时回到空状态，正常可往返，按类别汇总', () => {
-    localStorage.setItem('tbh-growth', '"坏"'); expect(loadGrowth()).toEqual(emptyGrowth());
-    localStorage.setItem('tbh-growth', JSON.stringify({ xp: '坏', events: [] })); expect(loadGrowth()).toEqual(emptyGrowth());
+    localStorage.setItem('tbh-growth:me', '"坏"'); expect(loadGrowth()).toEqual(emptyGrowth());
+    localStorage.setItem('tbh-growth:me', JSON.stringify({ xp: '坏', events: [] })); expect(loadGrowth()).toEqual(emptyGrowth());
     const g = { xp: 30, events: [{ ts: 1, day: '2026-12-04', type: 'loop.verify' as const, label: 'x', n: 30, byKind: 'outcome' as const }, { ts: 2, day: '2026-12-04', type: 'task.completed', n: '坏', label: 'x', byKind: 'workload' as const }, null] };
     saveGrowth(g as unknown as ReturnType<typeof loadGrowth>);
     expect(loadGrowth().events).toHaveLength(1);

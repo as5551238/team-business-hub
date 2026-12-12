@@ -458,3 +458,103 @@
 :root[data-se27~="charts"] [data-se27-el="tpl-cover"][data-tone="2"] {
   background: linear-gradient(135deg, #aed8b5, #3dcd58);
 }
+
+
+/* ── 侧栏风格（属于「导航外观」图层）：默认黑色品牌，可以换成白色门户 ── */
+
+/* 现有布局：侧栏的颜色取自几个变量，白色门户只需在侧栏元素上改写这些变量，再修正几处写死的颜色 */
+:root[data-se27~="nav"][data-se27-sidebar="light"] aside.bg-sidebar {
+  --sidebar: 0 0% 100%;
+  --sidebar-foreground: 200 14.3% 4.1%;
+  --sidebar-accent: 210 7.1% 94.5%;
+  border-color: hsl(var(--border));
+}
+:root[data-se27~="nav"][data-se27-sidebar="light"] aside.bg-sidebar .text-white {
+  color: hsl(var(--primary));
+}
+:root[data-se27~="nav"][data-se27-sidebar="light"] aside.bg-sidebar .border-white\/10 {
+  border-color: hsl(var(--border));
+}
+:root[data-se27~="nav"][data-se27-sidebar="light"] aside.bg-sidebar .text-green-400 {
+  color: #008029;
+}
+:root[data-se27~="nav"][data-se27-sidebar="light"] aside.bg-sidebar .text-amber-400 {
+  color: #9a5200;
+}
+:root[data-se27~="nav"][data-se27-sidebar="light"] aside.bg-sidebar .text-red-400 {
+  color: #b10043;
+}
+
+/* 新布局（试用）：侧栏的样式是单独写的，两种风格分别覆盖。黑色品牌 */
+:root[data-se27~="nav"] .dl .side {
+  --mute: #9fa0a4;
+  background: #090b0c;
+  color: #e7e6e6;
+  border-color: #293133;
+}
+:root[data-se27~="nav"] .dl .nav-btn {
+  color: #e7e6e6;
+}
+:root[data-se27~="nav"] .dl .nav-btn:hover {
+  background: #293133;
+}
+:root[data-se27~="nav"] .dl .nav-btn.active {
+  background: #293133;
+  color: #ffffff;
+}
+:root[data-se27~="nav"] .dl .nav-btn .cnt {
+  color: #9fa0a4;
+  background: #1c1e20;
+}
+:root[data-se27~="nav"] .dl .nav-btn.active .cnt {
+  background: #363d40;
+}
+:root[data-se27~="nav"] .dl .seg {
+  background: #1c1e20;
+}
+:root[data-se27~="nav"] .dl .seg button {
+  color: #9fa0a4;
+}
+:root[data-se27~="nav"] .dl .seg button.on {
+  background: #3dcd58;
+  color: #090b0c;
+}
+:root[data-se27~="nav"] .dl .brand b {
+  background: #3dcd58;
+  color: #090b0c;
+}
+
+/* 新布局（试用）：白色门户 */
+:root[data-se27~="nav"][data-se27-sidebar="light"] .dl .side {
+  --mute: #5c6466;
+  background: #ffffff;
+  color: #090b0c;
+  border-color: #dadee0;
+}
+:root[data-se27~="nav"][data-se27-sidebar="light"] .dl .nav-btn {
+  color: #090b0c;
+}
+:root[data-se27~="nav"][data-se27-sidebar="light"] .dl .nav-btn:hover {
+  background: #f0f1f2;
+}
+:root[data-se27~="nav"][data-se27-sidebar="light"] .dl .nav-btn.active {
+  background: #e6f5e9;
+  color: #005c1e;
+}
+:root[data-se27~="nav"][data-se27-sidebar="light"] .dl .nav-btn .cnt {
+  color: #5c6466;
+  background: #f0f1f2;
+}
+:root[data-se27~="nav"][data-se27-sidebar="light"] .dl .nav-btn.active .cnt {
+  background: #ffffff;
+}
+:root[data-se27~="nav"][data-se27-sidebar="light"] .dl .seg {
+  background: #f0f1f2;
+}
+:root[data-se27~="nav"][data-se27-sidebar="light"] .dl .seg button {
+  color: #5c6466;
+}
+:root[data-se27~="nav"][data-se27-sidebar="light"] .dl .seg button.on {
+  background: #ffffff;
+  color: #090b0c;
+}

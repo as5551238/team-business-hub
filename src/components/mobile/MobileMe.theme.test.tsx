@@ -67,7 +67,15 @@ describe('移动端「我的」：外观一行显示的主题名称', () => {
 
 
 describe('移动端「我的」：施耐德2027 的图层开关', () => {
-  it('「偏好」里有五个图层开关，不论当前选的是哪个主题都在；可以单独关闭并保存在本机', () => {
+  it('没有选施耐德2027 时，「偏好」里没有图层开关（页面与原来一样）', () => {
+    render(<MobileMe onNavigate={() => {}} />);
+    const preferences = screen.getByRole('region', { name: '偏好' });
+    expect(within(preferences).queryAllByRole('switch')).toHaveLength(0);
+    expect(screen.queryByTestId('mobile-se27-layers')).toBeNull();
+  });
+
+  it('选了施耐德2027 后，「偏好」里有五个图层开关，可以单独关闭并保存在本机', () => {
+    localStorage.setItem(STORAGE_KEY, 'se2027');
     render(<MobileMe onNavigate={() => {}} />);
     const preferences = screen.getByRole('region', { name: '偏好' });
     const switches = within(preferences).getAllByRole('switch');

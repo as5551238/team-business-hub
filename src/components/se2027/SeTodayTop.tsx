@@ -17,9 +17,9 @@ import { BookOpen, CheckSquare, FolderKanban, Sun, Target } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { useSe27 } from '@/hooks/useSe27';
 import { todayISO } from '@/lib/assistant/core';
-import { levelOf, loadGrowth, summarizeByKind } from '@/lib/assistant/growth';
-import { loadWins, mergeWins } from '@/lib/assistant/feedback';
-import { computeWeeklyProgress, computeWins, myTasks } from '@/lib/assistant/priorities';
+import { loadGrowth } from '@/lib/assistant/growth';
+import { computeWeeklyProgress, myTasks } from '@/lib/assistant/priorities';
+import { loadPartnerTalks } from '@/lib/assistant/partnerTalks';
 import { receivedRecognitions } from '@/lib/interactions';
 import { toLocalDateISO } from '@/lib/localDate';
 import './se2027.css';
@@ -32,11 +32,14 @@ interface Facts {
   unread: number;
   doneToday: number;
   xp: number;
-  level: string;
-  weekDone: number;
-  wins: number;
+  /** 本周完成的任务数 */
+  weekWins: number;
+  /** 连续专注：连续每天都有完成任务的天数（今天还没有完成时，从昨天往前数） */
+  focusStreak: number;
+  /** 本人写的、归在「学习」下的笔记数 */
+  learningNotes: number;
   thanks: number;
-  learning: number;
+  partnerTalks: number;
 }
 
 function greetingWord(now: Date = new Date()): string {
@@ -66,7 +69,21 @@ function useFacts(): Facts {
       .filter(task => (task.dueDate as string) < today)
       .sort((a, b) => (a.dueDate as string).localeCompare(b.dueDate as string));
     const growth = loadGrowth();
-    const wins = mergeWins(loadWins(), computeWins(mine, 3, today));
+    // 每个有完成任务的日期（按本地日期）
+    const doneDays = new Set<string>();
+    for (const task of mine) {
+      if (task.status !== 'done' || typeof task.completedAt !== 'string') continue;
+      const completed = new Date(task.completedAt);
+      if (!Number.isNaN(completed.getTime())) doneDays.add(toLocalDateISO(completed));
+    }
+    const cursor = new Date();
+    if (!doneDays.has(toLocalDateISO(cursor))) cursor.setDate(cursor.getDate() - 1);
+    let focusStreak = 0;
+    while (focusStreak < 3660 && doneDays.has(toLocalDateISO(cursor))) {
+      focusStreak += 1;
+      cursor.setDate(cursor.getDate() - 1);
+    }
+    const learningNotes = state.notes.filter(note => note.createdBy === myId && (note.folder === '学习' || note.category === '学习' || note.tags.includes('学习'))).length;
     return {
       name,
       dueToday: open.filter(task => task.dueDate === today).length,
@@ -80,24 +97,25 @@ function useFacts(): Facts {
         return !Number.isNaN(completed.getTime()) && toLocalDateISO(completed) === today;
       }).length,
       xp: growth.xp,
-      level: levelOf(growth.xp).n,
-      weekDone: computeWeeklyProgress(mine, today).completedThisWeek,
-      wins: wins.length,
+      weekWins: computeWeeklyProgress(mine, today).completedThisWeek,
+      focusStreak,
+      learningNotes,
       thanks: receivedRecognitions(notifications, myId).length,
-      learning: summarizeByKind(growth.events).learning,
+      partnerTalks: loadPartnerTalks(),
     };
-  }, [tasks, comments, notifications, myId, name]);
+  }, [tasks, comments, notifications, state.notes, myId, name]);
 }
 
 function GrowthPanel() {
   const facts = useFacts();
+  // 六个数据格与演示一致，每一格都有真实的数据来源
   const tiles: [string, number | string, string][] = [
     ['成长值', facts.xp, ''],
-    ['等级', facts.level, ''],
-    ['本周完成', facts.weekDone, '件'],
-    ['做成的事', facts.wins, '件'],
+    ['本周做成的事', facts.weekWins, '件'],
+    ['连续专注', facts.focusStreak, '天'],
+    ['学习笔记', facts.learningNotes, '条'],
     ['收到的感谢', facts.thanks, '次'],
-    ['学习成长值', facts.learning, ''],
+    ['与伙伴对话', facts.partnerTalks, '次'],
   ];
   return (
     <section className="se27-growth" data-se27-el="growth" data-testid="se27-growth" aria-label="我的成长">

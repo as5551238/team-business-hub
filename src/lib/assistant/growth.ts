@@ -5,9 +5,10 @@
  * 保护措施：
  * - 业务结果权重更高；
  * - 工作量类成长值每天有上限，防止用大量小额操作刷分；
- * - 成长数据只有本人可见，不做个人排名。
+ * - 成长数据只有本人可见，不做个人排名；并且按账号保存（见 personal.ts），共用一台电脑换账号登录时互相看不到。
  */
-import { loadJSON, saveJSON, todayISO, type AssistantEvent } from './core';
+import { todayISO, type AssistantEvent } from './core';
+import { loadPersonalJSON, savePersonalJSON } from './personal';
 
 export type GrowthKind = 'outcome' | 'workload' | 'learning' | 'rhythm';
 export type GrowthType = 'loop.verify' | 'loop.close' | 'coordination.confirmed' | 'task.completed.main' | 'task.completed' | 'inbox.processed' | 'learning' | 'rhythm';
@@ -49,11 +50,11 @@ const MAX_EVENTS = 200;
 
 export function emptyGrowth(): GrowthState { return { xp: 0, events: [] }; }
 export function loadGrowth(): GrowthState {
-  const g = loadJSON<GrowthState>(KEY, emptyGrowth());
+  const g = loadPersonalJSON<GrowthState>(KEY, emptyGrowth());
   if (!g || typeof g !== 'object' || Array.isArray(g) || typeof g.xp !== 'number' || !Array.isArray(g.events)) return emptyGrowth();
   return { xp: g.xp, events: g.events.filter(e => !!e && typeof e.ts === 'number' && typeof e.n === 'number' && typeof e.type === 'string' && typeof e.day === 'string') };
 }
-export function saveGrowth(g: GrowthState): void { saveJSON(KEY, g); }
+export function saveGrowth(g: GrowthState): void { savePersonalJSON(KEY, g); }
 
 export function levelOf(xp: number): { l: number; n: string; need: number } {
   let r = LEVELS[0]; for (const x of LEVELS) if (xp >= x.need) r = x; return r;

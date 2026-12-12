@@ -145,6 +145,18 @@ describe('优化布局：「外观」入口（所有角色都能用）', () => {
     expect(localStorage.getItem('tbh-theme')).toBe('se2027');
   });
 
+  it('关闭「外观」入口开关后：左侧栏和「更多」里都不再有「外观」（恢复原样）', () => {
+    setFeature('appearance', false);
+    const view = render(<DemoShell currentPage="goals" onPageChange={vi.fn()}>页面内容</DemoShell>);
+    expect(screen.queryByTestId('nav-appearance')).toBeNull();
+    setViewport(375);
+    view.rerender(<DemoShell currentPage="goals" onPageChange={vi.fn()}>页面内容</DemoShell>);
+    fireEvent.click(within(screen.getByRole('navigation', { name: '主导航' })).getByRole('button', { name: '更多' }));
+    const sheet = screen.getByRole('dialog', { name: '更多' });
+    expect(within(sheet).queryByRole('button', { name: /外观/ })).toBeNull();
+    setFeature('appearance', true);
+  });
+
   it('窄屏：「更多」抽屉里有「外观」，点开同样的弹窗；它不是页面，不会触发页面跳转', () => {
     setViewport(375);
     const onPageChange = vi.fn();

@@ -11,7 +11,7 @@
 import { useEffect, useId, useRef } from 'react';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { THEME_LABELS, THEMES, useTheme, type Theme } from '@/hooks/useTheme';
-import { THEME_LAYER_DESCRIPTIONS, THEME_LAYER_KEYS, THEME_LAYER_LABELS, setThemeLayer, useThemeLayers } from '@/lib/themeLayers';
+import { THEME_LAYER_DESCRIPTIONS, THEME_LAYER_KEYS, THEME_LAYER_LABELS, setSidebarStyle, setThemeLayer, useSidebarStyle, useThemeLayers, type SidebarStyle } from '@/lib/themeLayers';
 
 function Switch({ on, onChange, label, testId }: { on: boolean; onChange: (value: boolean) => void; label: string; testId: string }) {
   return (
@@ -29,6 +29,32 @@ function Switch({ on, onChange, label, testId }: { on: boolean; onChange: (value
   );
 }
 
+/** 侧栏风格：黑色品牌（默认）或白色门户。只在选了施耐德2027 时显示 */
+function SidebarStylePicker() {
+  const sidebar = useSidebarStyle();
+  const options: [SidebarStyle, string][] = [['dark', '黑色品牌'], ['light', '白色门户']];
+  return (
+    <div className="mb-3" data-testid="se27-sidebar-style">
+      <p className="text-sm mb-1.5">侧栏风格</p>
+      <div role="radiogroup" aria-label="侧栏风格" className="grid grid-cols-2 gap-2">
+        {options.map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            role="radio"
+            aria-checked={sidebar === value}
+            data-testid={`se27-sidebar-${value}`}
+            onClick={() => setSidebarStyle(value)}
+            className={`text-left text-sm px-3 py-2 rounded-lg border ${sidebar === value ? 'border-primary text-primary bg-primary/5 font-medium' : 'border-border hover:bg-muted'}`}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** 五个图层的开关列表 */
 export function SeLayerSwitches({ testId = 'se27-layer-switches' }: { testId?: string }) {
   const layers = useThemeLayers();
@@ -40,6 +66,7 @@ export function SeLayerSwitches({ testId = 'se27-layer-switches' }: { testId?: s
           ? '每一层都可以单独关闭，关闭后对应内容从界面上消失。设置只保存在本机。'
           : '选择「施耐德2027」主题后生效；现在也可以先把各层调好。'}
       </p>
+      {theme === 'se2027' && <SidebarStylePicker />}
       {THEME_LAYER_KEYS.map(key => (
         <label key={key} className="flex min-h-9 items-center justify-between gap-3 text-sm">
           <span>{THEME_LAYER_LABELS[key]}<span className="sr-only">：{THEME_LAYER_DESCRIPTIONS[key]}</span></span>

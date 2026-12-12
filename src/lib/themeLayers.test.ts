@@ -7,6 +7,7 @@ import {
   THEME_LAYER_DESCRIPTIONS, THEME_LAYER_KEYS, THEME_LAYER_LABELS,
   getThemeLayers, isLayerOn, layerAttributeValue, setThemeLayer, syncLayerAttribute,
 } from './themeLayers';
+import { getSidebarStyle, setSidebarStyle } from './themeLayers';
 
 const KEY = 'tbh-theme-layers-2027';
 const root = () => document.documentElement;
@@ -75,5 +76,31 @@ describe('施耐德2027 的图层开关', () => {
     for (const key of THEME_LAYER_KEYS) setThemeLayer(key, true);
     syncLayerAttribute('light');
     expect(root().getAttribute('data-se27')).toBeNull();
+  });
+});
+
+describe('侧栏风格', () => {
+  it('默认是黑色品牌；可以切换为白色门户并保存在本机；换到别的主题后标记去掉', () => {
+    setSidebarStyle('dark');
+    expect(getSidebarStyle()).toBe('dark');
+    setSidebarStyle('light');
+    expect(getSidebarStyle()).toBe('light');
+    expect(localStorage.getItem('tbh-se27-sidebar')).toBe('light');
+    syncLayerAttribute('se2027');
+    expect(root().getAttribute('data-se27-sidebar')).toBe('light');
+    syncLayerAttribute('light');
+    expect(root().getAttribute('data-se27-sidebar')).toBeNull();
+    setSidebarStyle('dark');
+    localStorage.removeItem('tbh-se27-sidebar');
+  });
+
+  it('重新加载时读取本机保存的选择；保存的内容不是预期值时按默认处理', async () => {
+    localStorage.setItem('tbh-se27-sidebar', 'light');
+    vi.resetModules();
+    const fresh = await import('./themeLayers');
+    expect(fresh.getSidebarStyle()).toBe('light');
+    localStorage.setItem('tbh-se27-sidebar', '别的值');
+    vi.resetModules();
+    expect((await import('./themeLayers')).getSidebarStyle()).toBe('dark');
   });
 });

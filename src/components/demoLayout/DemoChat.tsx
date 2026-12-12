@@ -27,6 +27,7 @@ import { trackAIChat, trackAIIntent } from '@/store/behaviorTracking';
 import { analysisPayload, analysisText } from './DemoChatText';
 import { countKpis } from './DemoBoardData';
 import { localDayText } from './DemoShared';
+import { recordPartnerTalk } from '@/lib/assistant/partnerTalks';
 
 interface ChatMessage {
   id: number;
@@ -95,6 +96,7 @@ export function DemoChat({ opening, log }: DemoChatProps) {
     const history = messages
       .filter(message => !message.isError)
       .map(message => ({ role: message.who === 'me' ? 'user' as const : 'assistant' as const, content: message.text }));
+    recordPartnerTalk();
     push({ who: 'me', text });
 
     try {

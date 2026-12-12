@@ -1,4 +1,4 @@
-import { useMemo, useState, useCallback, Suspense, lazy } from 'react';
+import { useEffect, useMemo, useRef, useState, useCallback, Suspense, lazy } from 'react';
 import { ReportsAssistantCards } from '@/components/assistant/AssistantPanels';
 import { useStore } from '@/store/useStore';
 import { useViewingMember, useReviewList, usePermissions } from '@/store/hooks';
@@ -8,6 +8,8 @@ import { canUseReportTab, canUseTeamFeatures } from '@/lib/assistant/scope';
 import { todayISO } from '@/lib/assistant/core';
 import { toLocalDateISO } from '@/lib/localDate';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, AreaChart, Area } from 'recharts';
+import { Download } from 'lucide-react';
+import { buildSe27ReportHtml, downloadSe27Report, se27ReportFilename } from '@/lib/se27ReportExport';
 import { BarChart3, Target, CheckCircle2, Clock, TrendingUp, Users, FolderKanban, FileText, Lightbulb, Save, Calendar, Brain, Sparkles, MoveHorizontal } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { TabErrorBoundary, TabLoader } from '@/components/TabErrorBoundary';
@@ -146,6 +148,73 @@ export default function Insight() {
   // 施耐德2027 的「报告与模版外观」图层打开时，指标带换成深色，图表改用施耐德的配色
   const se27Charts = useSe27().charts;
   const chartColors = se27Charts ? { done: '#008029', sky: '#0075a3', amber: '#9a5200', grid: '#dadee0' } : { done: '#10b981', sky: '#3b82f6', amber: '#f59e0b', grid: '#f0f0f0' };
+  /** 「数据看板」最近一次显示的时间：图表出现后有约 1.5 秒的展开动画，刚出现就导出会抓到还没展开完的图形 */
+  const dashboardShownAt = useRef(0);
+  useEffect(() => { if (tab === 'dashboard') dashboardShownAt.current = Date.now(); }, [tab]);
+  const [exporting, setExporting] = useState(false);
+  /** 导出施耐德风汇报：把当前页面上显示的指标和图表生成一个独立的网页文件（只包含当前用户能看到的数据） */
+  async function exportSe27Report() {
+    const charts = Array.from(document.querySelectorAll<HTMLElement>('#main-content .recharts-wrapper, main .recharts-wrapper'))
+      .map(wrapper => {
+        const card = wrapper.closest('.bg-card');
+        const heading = card ? card.querySelector('h3') : null;
+        // 取整张图：饼图的每个扇形自己也是一个 svg，所以要取直接挂在图表容器下面的那一个
+        const source = Array.from(wrapper.children).find((child): child is SVGSVGElement => child.tagName.toLowerCase() === 'svg');
+        if (!source) return { title: '', svg: '', notes: [] };
+        // 按图表自身的坐标范围导出（整张图，不裁切）：有的图表在页面上会被拉得很高，按页面尺寸导出会留出大片空白
+        const size = /^0\s+0\s+(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)$/.exec(source.getAttribute('viewBox') || '');
+        if (!size) return { title: '', svg: '', notes: [] };
+        // 较宽的图表放大到 720 像素宽；较窄的（例如只占半栏的饼图）保持原来的大小
+        const displayWidth = Number(size[1]) >= 400 ? 720 : Number(size[1]);
+        const svg = source.cloneNode(true) as SVGSVGElement;
+        svg.setAttribute('width', String(displayWidth));
+        svg.setAttribute('data-size', displayWidth >= 400 ? 'wide' : 'narrow');
+        svg.setAttribute('height', size[2]);
+        svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+        // 去掉页面上带的行内尺寸样式，由导出文件决定显示大小
+        svg.removeAttribute('style');
+        // 图表旁边用文字说明的内容（例如饼图的图例）也写进文件
+        // 图表外面有好几层容器；从里向外（最多看四层）找到与图表并排的文字内容，也就是图例
+        const notes: string[] = [];
+        let node: HTMLElement | null = wrapper.parentElement;
+        for (let level = 0; node && node.parentElement && level < 4; level++, node = node.parentElement) {
+          const siblings = Array.from(node.parentElement.children).filter((block): block is HTMLElement => block instanceof HTMLElement && block !== node && !block.contains(wrapper) && !block.querySelector('svg'));
+          if (siblings.length === 0) continue;
+          for (const block of siblings) {
+            const rows = Array.from(block.querySelectorAll<HTMLElement>('.flex, .inline-flex'));
+            for (const row of rows.length ? rows : [block]) {
+              const line = Array.from(row.querySelectorAll('span')).map(span => (span.textContent || '').trim()).filter(Boolean).join(' ');
+              if (line) notes.push(line);
+            }
+          }
+          break;
+        }
+        return { title: heading && heading.textContent ? heading.textContent.trim() : '图表', svg: svg.outerHTML, notes };
+      })
+      .filter(chart => chart.svg !== '');
+    const html = buildSe27ReportHtml({
+      title: teamFeatures ? '团队业务报告' : '我的业务报告',
+      date: todayISO(),
+      kpis: [
+        { label: '目标总数', value: activeGoals.length, sub: `${activeGoals.filter(goal => goal.status === 'in_progress').length} 进行中` },
+        { label: '项目总数', value: activeProjects.length, sub: `${activeProjects.filter(project => project.status === 'in_progress').length} 进行中` },
+        { label: '任务完成率', value: `${overallCompletionRate}%`, sub: `${completedTasks}/${totalTasks}` },
+        { label: '逾期任务', value: overdueTasks, sub: '需立即处理' },
+      ],
+      charts,
+    });
+    downloadSe27Report(html, se27ReportFilename(todayISO()));
+    setExporting(false);
+  }
+
+  /** 点「导出」：图表刚出现不满 2.6 秒时，先等展开动画结束再生成文件 */
+  function exportReportWhenReady() {
+    if (exporting) return;
+    setExporting(true);
+    const wait = Math.max(0, 2600 - (Date.now() - dashboardShownAt.current));
+    window.setTimeout(() => { exportSe27Report().catch(() => setExporting(false)); }, wait);
+  }
+
   const totalTasks = activeTasks.length;
   const completedTasks = useMemo(() => activeTasks.filter(t => t.status === 'done').length, [activeTasks]);
   const overdueTasks = useMemo(() => activeTasks.filter(t => t.status !== 'done' && t.status !== 'cancelled' && t.dueDate && t.dueDate < todayStr).length, [activeTasks, todayStr]);
@@ -288,6 +357,12 @@ export default function Insight() {
 
       <div className="flex-shrink-0 px-4 md:px-6 pb-2 flex items-center gap-2 overflow-x-auto">
         <ViewModeSwitch items={reportTabs.map(t => ({ value: t.key, label: t.label, icon: t.icon }))} value={tab} onChange={v => setTab(v as InsightTab)} />
+        {/* 施耐德2027 的「报告与模版外观」图层打开时，可以把报告导出成施耐德风格的汇报文件 */}
+        {se27Charts && (
+          <button type="button" onClick={exportReportWhenReady} disabled={exporting} data-testid="se27-export" className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg border border-border text-primary hover:bg-muted whitespace-nowrap disabled:opacity-60">
+            <Download size={14} /> {exporting ? '正在生成…' : '导出施耐德风汇报'}
+          </button>
+        )}
         {tab === 'review' && editingId && <button onClick={() => { setEditingId(null); setContent(''); }} className="px-3 py-1.5 text-sm border border-border rounded-lg hover:bg-muted/50 transition-colors">新建复盘</button>}
         {tab === 'review' && <button onClick={() => setShowAIReview(v => !v)} className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium border border-purple-200 text-purple-700 hover:bg-purple-50 rounded-lg transition-colors"><Sparkles size={14} />AI 智能复盘</button>}
         {!isTeamView && viewingMember && (

@@ -882,6 +882,7 @@ function useSupplierShareToken(): string | null {
 }
 
 import { startThemeRootSync } from '@/hooks/useTheme';
+import { setPersonalDataOwner } from '@/lib/assistant/personal';
 
 function App() {
   // Initialize Sentry on first load
@@ -991,6 +992,8 @@ function AppShell() {
   // 应用启动时就把主题和施耐德2027 的图层写到页面根元素上，不依赖界面上是否显示了某个组件
   useEffect(() => startThemeRootSync(), []);
   const [loggedIn, setLoggedIn] = useState<string | null>(() => { try { return isFeatureOn('login') ? (readLoginState()?.userId ?? null) : localStorage.getItem(LOGIN_KEY); } catch { return null; } });
+  // 成长值等个人数据按账号保存：登录、切换用户、退出登录时更新归属
+  useEffect(() => { setPersonalDataOwner(loggedIn); }, [loggedIn]);
 
   // Sync loggedIn with store: when currentUser changes (e.g. logout, or switching users), update localStorage + loggedIn
   useEffect(() => {

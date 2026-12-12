@@ -10,6 +10,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { todayISO } from '@/lib/assistant/core';
 import { setThemeLayer } from '@/lib/themeLayers';
+import { setPersonalDataOwner } from '@/lib/assistant/personal';
+import { recordPartnerTalk } from '@/lib/assistant/partnerTalks';
 
 const mocks = vi.hoisted(() => ({ dispatch: vi.fn() }));
 
@@ -20,6 +22,7 @@ interface FakeState {
   tasks: FakeTask[];
   comments: { id: string; mentionedMemberIds: string[]; isRead: boolean }[];
   notifications: never[];
+  notes: { id: string; title: string; folder: string; category: string; tags: string[]; createdBy: string }[];
 }
 
 /** 本地时间的某一天某一时刻，换算成任务保存完成时间用的世界时写法 */
@@ -70,7 +73,9 @@ beforeEach(() => {
       { id: 'c3', mentionedMemberIds: ['u9'], isRead: false },
     ],
     notifications: [],
+    notes: [],
   };
+  setPersonalDataOwner('u1');
 });
 afterEach(() => { cleanup(); localStorage.clear(); vi.useRealTimers(); });
 
@@ -125,12 +130,12 @@ describe('选了施耐德2027 之后（电脑端）', () => {
     const panel = screen.getByTestId('se27-growth');
     expect(within(panel).getAllByTestId(/^se27-tile-/)).toHaveLength(6);
     expect(screen.getByTestId('se27-growth-private').textContent).toBe('仅本人可见');
-    expect(screen.getByTestId('se27-tile-本周完成').textContent).toBe('1');
+    expect(screen.getByTestId('se27-tile-本周做成的事').textContent).toBe('1');
     // 别人完成的任务不计入
     mockState.tasks = [...mockState.tasks, { id: 't9', title: '别人做完的', status: 'done', dueDate: null, leaderId: 'u2', supporterIds: [], completedAt: completedAtLocal(0, 8, 0) }];
     cleanup();
     render(<SeTodayTop onNavigate={noop} />);
-    expect(screen.getByTestId('se27-tile-本周完成').textContent).toBe('1');
+    expect(screen.getByTestId('se27-tile-本周做成的事').textContent).toBe('1');
   });
 
   it('「今日完成」按本地日期计算：今天凌晨完成的算今天，昨天深夜完成的不算', () => {
@@ -219,9 +224,55 @@ describe('选了施耐德2027 之后（电脑端）', () => {
     expect(onNavigate).toHaveBeenCalledWith('tasks');
   });
 
+  it('六个数据格与演示一致：成长值、本周做成的事、连续专注、学习笔记、收到的感谢、与伙伴对话', () => {
+    useSe27();
+    mockState.tasks.push({ id: 'y', title: '昨天完成', status: 'done', dueDate: null, leaderId: 'u1', supporterIds: [], completedAt: completedAtLocal(-1, 10, 0) });
+    mockState.notes = [
+      { id: 'n1', title: 'SPC 笔记', folder: '学习', category: '', tags: [], createdBy: 'u1' },
+      { id: 'n2', title: '别人的笔记', folder: '学习', category: '', tags: [], createdBy: 'u2' },
+      { id: 'n3', title: '带学习标签', folder: '工作', category: '', tags: ['学习'], createdBy: 'u1' },
+      { id: 'n4', title: '工作笔记', folder: '工作', category: '质量', tags: [], createdBy: 'u1' },
+    ];
+    recordPartnerTalk(); recordPartnerTalk(); recordPartnerTalk();
+    render(<SeTodayTop onNavigate={noop} />);
+    const tile = (label: string) => screen.getByTestId(`se27-tile-${label}`).textContent;
+    // 数字和单位是相邻的两个元素，数据格里显示的是数字
+    expect(tile('本周做成的事')).toBe('2');
+    expect(tile('连续专注')).toBe('2');
+    expect(tile('学习笔记')).toBe('2');
+    expect(tile('与伙伴对话')).toBe('3');
+    expect(screen.getByTestId('se27-tile-本周做成的事').nextElementSibling?.textContent).toBe('件');
+  });
+
+  it('连续专注：连续每天都有完成任务才累加，中断后从头算；今天还没完成时从昨天往前数', () => {
+    useSe27();
+    // 昨天、前天各完成一件（今天还没有完成）；更早的 5 天前虽然也完成过，但中间断了，不算进连续天数
+    mockState.tasks = [
+      { id: 'a', title: '昨天', status: 'done', dueDate: null, leaderId: 'u1', supporterIds: [], completedAt: completedAtLocal(-1, 9, 0) },
+      { id: 'b', title: '前天', status: 'done', dueDate: null, leaderId: 'u1', supporterIds: [], completedAt: completedAtLocal(-2, 10, 0) },
+      { id: 'c', title: '五天前', status: 'done', dueDate: null, leaderId: 'u1', supporterIds: [], completedAt: completedAtLocal(-5, 10, 0) },
+    ];
+    render(<SeTodayTop onNavigate={noop} />);
+    expect(screen.getByTestId('se27-tile-连续专注').textContent).toBe('2');
+    expect(screen.getByTestId('se27-tile-连续专注').nextElementSibling?.textContent).toBe('天');
+  });
+
+  it('成长值按账号保存：只显示当前登录人自己的，换一个账号后从 0 开始', () => {
+    useSe27();
+    localStorage.setItem('tbh-growth:u1', JSON.stringify({ xp: 120, events: [] }));
+    localStorage.setItem('tbh-growth:u2', JSON.stringify({ xp: 30, events: [] }));
+    localStorage.setItem('tbh-growth', JSON.stringify({ xp: 999, events: [] }));
+    const view = render(<SeTodayTop onNavigate={noop} />);
+    expect(screen.getByTestId('se27-tile-成长值').textContent).toBe('120');
+    view.unmount();
+    setPersonalDataOwner('u2');
+    render(<SeTodayTop onNavigate={noop} />);
+    expect(screen.getByTestId('se27-tile-成长值').textContent).toBe('30');
+  });
+
   it('本机的成长数据损坏时也能正常显示，按 0 处理', () => {
     useSe27();
-    localStorage.setItem('tbh-growth', '{损坏的内容');
+    localStorage.setItem('tbh-growth:u1', '{损坏的内容');
     render(<SeTodayTop onNavigate={noop} />);
     expect(screen.getByTestId('se27-tile-成长值').textContent).toBe('0');
   });

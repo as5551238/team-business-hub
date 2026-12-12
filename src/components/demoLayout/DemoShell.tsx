@@ -76,6 +76,8 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
   const [layout, toggleLayout] = useNavLayout();
   const features = useAssistantFeatures();
   const helpOn = features.master && features.on.help;
+  // 「外观」入口（选择主题、调整施耐德2027 的图层）：受同名开关控制，关闭后新布局的侧栏和「更多」里不再出现
+  const appearanceOn = features.master && features.on.appearance;
   // 电脑端右上角悬浮的「新建」：受「工作台合并」开关控制（上面已经订阅了开关变化，这里读到的是最新值）
   const floatingCreateOn = isFeatureOn('wbmerge');
   // 悬浮的「新建」打开的快速新建窗口：应用原有的那一个（与现有布局的做法相同），选择哪一种新建就预设对应的类型
@@ -238,10 +240,12 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
                 >
                   <span>帮</span>帮助与更新说明
                 </button>}
-                {/* 外观：所有角色都能用，紧跟在导航入口后面 */}
-                <button type="button" className="nav-btn" data-testid="nav-appearance" onClick={() => setAppearanceOpen(true)}>
-                  <span>外</span>外观
-                </button>
+                {/* 外观：所有角色都能用，紧跟在导航入口后面；受「新功能开关」里的「外观」入口开关控制 */}
+                {appearanceOn && (
+                  <button type="button" className="nav-btn" data-testid="nav-appearance" onClick={() => setAppearanceOpen(true)}>
+                    <span>外</span>外观
+                  </button>
+                )}
               </div>
               {/* 布局切换：放在左侧栏底部、导航入口之后，与现有布局侧边栏底部的做法相同。
                   两个选项并排（现有布局 / 新布局（试用）），当前布局高亮；点当前布局不重复切换。
@@ -285,7 +289,7 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
             onQuickAction={quickAction}
             viewSwitch={viewSwitch}
             hiddenPages={hiddenPages}
-            extraItems={[...(helpOn ? [HELP_ITEM] : []), APPEARANCE_ITEM]}
+            extraItems={[...(helpOn ? [HELP_ITEM] : []), ...(appearanceOn ? [APPEARANCE_ITEM] : [])]}
             note={sideNote}
           />
         )}

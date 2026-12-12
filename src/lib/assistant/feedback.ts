@@ -3,11 +3,12 @@
  *
  * - celebrate  完成一件事情后的庆祝动画（彩纸）
  * - notify     轻提示（几秒后自动消失）
- * - pushWin / loadWins  「最近我做成的事」记录（只保存在本机，只有本人可见）
+ * - pushWin / loadWins  「最近我做成的事」记录（只保存在本机，按账号保存，只有本人可见）
  *
  * 这些不是界面组件，单独存放，页面和规则代码都可以直接调用。
  */
-import { loadJSON, saveJSON } from './core';
+import { loadJSON } from './core';
+import { loadPersonalJSON, savePersonalJSON } from './personal';
 
 export interface WinRecord { ts: number; title: string; when: string; goalId: string | null; taskId?: string }
 const WINS_KEY = 'tbh-wins';
@@ -16,7 +17,7 @@ const WINS_KEY = 'tbh-wins';
 export interface WinItem { id: string; title: string; when: string; goalId: string | null; kind: 'record' | 'task' | 'goal'; taskId?: string }
 
 export function loadWins(): WinRecord[] {
-  const v = loadJSON<WinRecord[]>(WINS_KEY, []);
+  const v = loadPersonalJSON<WinRecord[]>(WINS_KEY, []);
   if (!Array.isArray(v)) return [];
   // 逐条校验：损坏的条目直接忽略
   return v.filter(w => w && typeof w === 'object' && typeof w.title === 'string' && typeof w.ts === 'number')
@@ -24,7 +25,7 @@ export function loadWins(): WinRecord[] {
 }
 export function pushWin(title: string, goalId: string | null = null, taskId?: string): WinRecord[] {
   const list = [{ ts: Date.now(), title, when: '刚才', goalId, taskId }, ...loadWins()].slice(0, 30);
-  saveJSON(WINS_KEY, list); return list;
+  savePersonalJSON(WINS_KEY, list); return list;
 }
 /** 把时间戳写成「刚才 / 今天 / 昨天 / N 天前」 */
 export function whenText(ts: number, now: number = Date.now()): string {
