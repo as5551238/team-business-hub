@@ -472,9 +472,24 @@
 :root[data-se27~="nav"][data-se27-sidebar="light"] aside.bg-sidebar .text-white {
   color: hsl(var(--primary));
 }
-/* 侧栏里的数量角标是彩色底，上面的数字要保持白色 */
+/* 侧栏里的数量角标是彩色底：深色底上用白字，蓝色和绿色底上用深色字，保证数字看得清 */
 :root[data-se27~="nav"][data-se27-sidebar="light"] aside.bg-sidebar nav button span.text-white {
   color: #ffffff;
+}
+:root[data-se27~="nav"][data-se27-sidebar="light"] aside.bg-sidebar nav button span.bg-blue-500,
+:root[data-se27~="nav"][data-se27-sidebar="light"] aside.bg-sidebar nav button span.bg-emerald-500 {
+  color: #090b0c;
+}
+/* 左上角的标志是深绿色底，字母用白色（白底侧栏的文字颜色是深色，这里不能跟着变） */
+:root[data-se27~="nav"][data-se27-sidebar="light"] aside.bg-sidebar div.bg-primary {
+  color: #ffffff;
+}
+/* 鼠标悬停在导航项上时，原来的样式会把文字变成白色；白底上改为深色，当前项保持深绿色 */
+:root[data-se27~="nav"][data-se27-sidebar="light"] aside.bg-sidebar nav button:hover {
+  color: hsl(var(--sidebar-foreground));
+}
+:root[data-se27~="nav"][data-se27-sidebar="light"] aside.bg-sidebar nav button[aria-current="page"]:hover {
+  color: hsl(var(--primary));
 }
 /* 「本地模式」的连接状态原来是很淡的白字，白底上看不见 */
 :root[data-se27~="nav"][data-se27-sidebar="light"] aside.bg-sidebar .text-white\/40 {

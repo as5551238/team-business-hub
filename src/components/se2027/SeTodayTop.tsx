@@ -23,6 +23,7 @@ import { loadPartnerTalks } from '@/lib/assistant/partnerTalks';
 import { receivedRecognitions } from '@/lib/interactions';
 import { toLocalDateISO } from '@/lib/localDate';
 import { isItemDeleted } from '@/lib/deletedItems';
+import { isNoteDeleted } from '@/store/noteMeta';
 import './se2027.css';
 
 interface Facts {
@@ -92,8 +93,8 @@ function useFacts(): Facts {
       focusStreak += 1;
       cursor.setDate(cursor.getDate() - 1);
     }
-    // 回收站里的笔记不算
-    const learningNotes = state.notes.filter(note => note.createdBy === myId && !isItemDeleted(note) && (note.folder === '学习' || note.category === '学习' || note.tags.includes('学习'))).length;
+    // 回收站里的笔记不算（笔记的删除标记有两种写法，都要识别）
+    const learningNotes = state.notes.filter(note => note.createdBy === myId && !isItemDeleted(note) && !isNoteDeleted(note.tags) && (note.folder === '学习' || note.category === '学习' || note.tags.includes('学习'))).length;
     return {
       name,
       dueToday: open.filter(task => task.dueDate === today).length,

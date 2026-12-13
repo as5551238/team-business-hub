@@ -14,22 +14,60 @@ function escapeHtml(value: unknown): string {
   return String(value == null ? '' : value).replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char] as string));
 }
 
+/** 导出文件里允许保留的图形元素：图表库绘制折线、柱、扇形、文字和渐变用到的那些。
+ * 键是小写的元素名（比对时不区分大小写），值是写出时用的标准写法（渐变等元素名里有大小写） */
+const ALLOWED_TAGS = new Map<string, string>([
+  ['svg', 'svg'], ['g', 'g'], ['path', 'path'], ['rect', 'rect'], ['circle', 'circle'], ['ellipse', 'ellipse'], ['line', 'line'], ['polyline', 'polyline'], ['polygon', 'polygon'],
+  ['text', 'text'], ['tspan', 'tspan'], ['defs', 'defs'], ['lineargradient', 'linearGradient'], ['radialgradient', 'radialGradient'], ['stop', 'stop'], ['clippath', 'clipPath'], ['title', 'title'], ['desc', 'desc'],
+]);
+/** 允许保留的属性：只限于形状、位置、颜色、渐变、文字排版和无障碍说明。不在名单上的一律去掉，
+ *  所以事件属性、样式、链接等都不可能进入文件 */
+const ALLOWED_ATTRS = new Set([
+  'id', 'viewBox', 'preserveAspectRatio', 'width', 'height', 'x', 'y', 'x1', 'x2', 'y1', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'dx', 'dy', 'd', 'points',
+  'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-linecap', 'stroke-linejoin', 'stroke-miterlimit',
+  'opacity', 'transform', 'transform-origin', 'offset', 'stop-color', 'stop-opacity', 'gradientUnits', 'gradientTransform', 'spreadMethod', 'clip-path', 'clip-rule',
+  'font-size', 'font-weight', 'font-family', 'font-style', 'text-anchor', 'dominant-baseline', 'alignment-baseline', 'paint-order', 'vector-effect', 'shape-rendering', 'text-rendering',
+  'role', 'aria-label', 'aria-labelledby', 'aria-hidden', 'tabindex',
+]);
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
 /**
- * 网页里只保留安全的矢量图形内容，避免把页面里的可执行内容带进文件：
- * - 只接受以 <svg 开头的内容；
- * - 去掉脚本、内嵌网页、外部对象等标签（连同内容）；
- * - 去掉所有以 on 开头的事件属性（属性值有没有引号都能识别）；
- * - 去掉所有 style 属性和指向脚本地址的链接。
+ * 把页面上的一张图整理成可以放进导出文件的图形内容。
+ * 做法是「白名单」：解析后只保留名单上的元素和属性，其余全部丢弃，所以脚本、事件属性、样式、链接、
+ * 内嵌网页等无论用什么写法都带不进来。不是以 <svg 开头、或者内容无法解析时返回空字符串（这张图不导出）。
  */
 function safeSvg(svg: string): string {
   const trimmed = svg.trim();
   if (!/^<svg[\s>]/i.test(trimmed)) return '';
-  return trimmed
-    .replace(/<(script|foreignObject|iframe|object|embed|link|meta|style)\b[\s\S]*?<\/\1\s*>/gi, '')
-    .replace(/<(script|foreignObject|iframe|object|embed|link|meta|style)\b[^>]*\/?>/gi, '')
-    .replace(/\s+on[a-z-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/\s+style\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/\s+(?:xlink:)?href\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*'|\s*javascript:[^\s>]*)/gi, '');
+  if (typeof DOMParser === 'undefined' || typeof XMLSerializer === 'undefined') return '';
+  let root: Element | null;
+  try {
+    root = new DOMParser().parseFromString(trimmed, 'image/svg+xml').documentElement;
+  } catch {
+    return '';
+  }
+  if (!root || root.nodeName.toLowerCase() !== 'svg' || root.querySelector('parsererror')) return '';
+  const copy = (source: Element): Element | null => {
+    const lowerName = source.nodeName.toLowerCase();
+    const name = ALLOWED_TAGS.get(lowerName);
+    if (!name) return null;
+    const target = document.createElementNS(SVG_NS, name);
+    for (const attr of Array.from(source.attributes)) {
+      const attrName = attr.name.toLowerCase() === 'viewbox' ? 'viewBox' : attr.name;
+      if (ALLOWED_ATTRS.has(attrName)) target.setAttribute(attrName, attr.value);
+    }
+    for (const child of Array.from(source.childNodes)) {
+      if (child.nodeType === 1) {
+        const copied = copy(child as Element);
+        if (copied) target.appendChild(copied);
+      } else if (child.nodeType === 3 && (lowerName === 'text' || lowerName === 'tspan' || lowerName === 'title' || lowerName === 'desc')) {
+        target.appendChild(document.createTextNode(child.textContent || ''));
+      }
+    }
+    return target;
+  };
+  const cleaned = copy(root);
+  return cleaned ? new XMLSerializer().serializeToString(cleaned) : '';
 }
 
 export function se27ReportFilename(today: string): string {
@@ -38,7 +76,8 @@ export function se27ReportFilename(today: string): string {
 
 export function buildSe27ReportHtml(input: { title: string; date: string; kpis: Se27Kpi[]; charts: Se27Chart[] }): string {
   const kpis = input.kpis.map(kpi => `<div class="kpi"><small>${escapeHtml(kpi.label)}</small><b>${escapeHtml(kpi.value)}</b>${kpi.sub ? `<span>${escapeHtml(kpi.sub)}</span>` : ''}</div>`).join('');
-  const charts = input.charts.map(chart => `<section class="card"><h2>${escapeHtml(chart.title)}</h2>${safeSvg(chart.svg)}${chart.notes && chart.notes.length ? `<p class="note">${chart.notes.map(note => `<span>${escapeHtml(note)}</span>`).join('')}</p>` : ''}</section>`).join('');
+  // 整理后没有图形内容的（不是图形、或内容不安全）不生成这一块
+  const charts = input.charts.filter(chart => safeSvg(chart.svg) !== '').map(chart => `<section class="card"><h2>${escapeHtml(chart.title)}</h2>${safeSvg(chart.svg)}${chart.notes && chart.notes.length ? `<p class="note">${chart.notes.map(note => `<span>${escapeHtml(note)}</span>`).join('')}</p>` : ''}</section>`).join('');
   return `<!DOCTYPE html>
 <html lang="zh-CN">
 <head>

@@ -233,6 +233,7 @@ describe('选了施耐德2027 之后（电脑端）', () => {
       { id: 'n3', title: '带学习标签', folder: '工作', category: '', tags: ['学习'], createdBy: 'u1' },
       { id: 'n4', title: '工作笔记', folder: '工作', category: '质量', tags: [], createdBy: 'u1' },
       { id: 'n5', title: '已删除的学习笔记', folder: '学习', category: '', tags: [], createdBy: 'u1', deletedAt: '2026-12-01T00:00:00.000Z' },
+      { id: 'n6', title: '另一种标记的已删除笔记', folder: '学习', category: '', tags: ['del:1733900000000'], createdBy: 'u1' },
     ];
     recordPartnerTalk(); recordPartnerTalk(); recordPartnerTalk();
     render(<SeTodayTop onNavigate={noop} />);
