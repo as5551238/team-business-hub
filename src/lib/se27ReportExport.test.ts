@@ -32,6 +32,11 @@ describe('导出施耐德风汇报', () => {
     expect(html).not.toContain('<本周>');
   });
 
+  it('较宽图表的标记被保留，导出文件据此让图表撑满卡片', () => {
+    const html = buildSe27ReportHtml({ title: '报告', date: '2026-12-12', kpis: [], charts: [{ title: '趋势', svg: '<svg width="720" height="260" viewBox="0 0 474 260" data-size="wide"><path d="M0 0" /></svg>' }] });
+    expect(firstSvg(html)).toMatch(/^<svg[^>]*data-size="wide"/);
+  });
+
   it('图例（图表旁边的文字说明）显示在图表下方', () => {
     const html = buildSe27ReportHtml({ title: '报告', date: '2026-12-12', kpis: [], charts: [{ title: '目标状态分布', svg: '<svg><circle r="5" /></svg>', notes: ['进行中 87', '已完成 7'] }] });
     expect(html).toContain('<p class="note"><span>进行中 87</span><span>已完成 7</span></p>');

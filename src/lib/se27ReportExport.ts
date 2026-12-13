@@ -28,6 +28,8 @@ const ALLOWED_ATTRS = new Set([
   'opacity', 'transform', 'transform-origin', 'offset', 'stop-color', 'stop-opacity', 'gradientUnits', 'gradientTransform', 'spreadMethod', 'clip-path', 'clip-rule',
   'font-size', 'font-weight', 'font-family', 'font-style', 'text-anchor', 'dominant-baseline', 'alignment-baseline', 'paint-order', 'vector-effect', 'shape-rendering', 'text-rendering',
   'role', 'aria-label', 'aria-labelledby', 'aria-hidden', 'tabindex',
+  // 导出时给较宽的图表做的标记，导出文件据此让图表撑满卡片
+  'data-size',
 ]);
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
