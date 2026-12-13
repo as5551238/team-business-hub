@@ -69,6 +69,11 @@ function mergeMaps(legacy: string, next: string): string {
   } catch { return next; }
 }
 
+/** 某个账号专用的存储键名：同一个键名，不同账号各存一份 */
+export function accountStorageKey(key: string, userId?: string): string {
+  return userId ? `${key}:u:${userId}` : key;
+}
+
 /**
  * 按账号分开的存储：「稍后提醒」「忽略」的记录属于各个账号，共用一台电脑时互不影响
  * （同一条提醒对不同的人可以有不同的处理）。
@@ -76,9 +81,8 @@ function mergeMaps(legacy: string, next: string): string {
  * 这个账号第一次写入时以旧记录为基础，所以以前「忽略」过的条目不会重新出现。
  */
 export function inboxStorage(userId?: string): StorageLike {
-  const suffix = userId ? `:u:${userId}` : '';
-  if (!suffix) return localStorage;
-  const scoped = (key: string) => key + suffix;
+  const scoped = (key: string) => accountStorageKey(key, userId);
+  if (!userId) return localStorage;
   return {
     getItem: (key: string) => localStorage.getItem(scoped(key)) ?? localStorage.getItem(key),
     setItem: (key: string, value: string) => {

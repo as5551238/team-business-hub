@@ -90,6 +90,16 @@ describe('侧栏逾期提醒', () => {
     expect(overdueReminders(srcOf([task('a', {})]), NOW, 'me')).toEqual([]);
   });
 
+  it('本机留着旧版本（没有发布过）保存的「已读」记录：不影响现在的「全部已读」，第一次点击就生效', () => {
+    // 旧版本按浏览器保存，记法是一个对象；现在的记法是批次列表，并且按账号分开
+    localStorage.setItem('tbh-reminders-ack', JSON.stringify({ at: NOW - 1000, ids: ['old'] }));
+    acknowledgeReminders(['a'], 'me', NOW);
+    expect(overdueReminders(srcOf([task('a', {})]), NOW + 1000, 'me')).toEqual([]);
+    expect(JSON.parse(localStorage.getItem('tbh-reminders-ack:u:me') || '[]')).toEqual([{ at: NOW, ids: ['a'] }]);
+    // 没有给出账号时读的是不带账号的键：那里是旧的对象记法，按没有记录处理
+    expect(ids(overdueReminders(srcOf([task('a', {})]), NOW + 1000))).toEqual(['a']);
+  });
+
   it('浏览器不允许写入存储时，这次「全部已读」至少在当前页面有效', () => {
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
     const offlineTasks = [task('a', { leaderId: 'offline' }), task('b', { leaderId: 'offline' })];

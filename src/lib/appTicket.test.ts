@@ -43,8 +43,11 @@ beforeEach(() => {
   mocks.rpc.mockReset();
   mocks.createClient.mockReset();
   connect();
+  // 下面云端返回的过期时间是写死的（2027-01-10）：把「现在」固定在它之前，这套用例不会从那一天起开始失败
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2026, 11, 20, 9, 0, 0));
 });
-afterEach(() => { resetSupabase(); });
+afterEach(() => { vi.useRealTimers(); resetSupabase(); });
 
 describe('凭证的保存与读取', () => {
   it('默认没有凭证；保存之后可以读到同样的内容，并且记在浏览器的本地存储里', () => {

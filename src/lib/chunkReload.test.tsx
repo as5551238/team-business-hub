@@ -3,7 +3,7 @@
  */
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { Component, Suspense, type ReactNode } from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 
 class Boundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
@@ -144,6 +144,22 @@ describe('页面文件加载失败的自动恢复', () => {
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
     await new Promise(resolve => setTimeout(resolve, 20));
     expect(screen.queryByText(/出错提示/)).toBeNull();
+  });
+
+  it('安排重新加载后页面一直没有重新加载（例如用户选择留在页面上）：过一会儿改为显示清楚的说明', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const { lazyLoad } = await reloaded();
+      const Page = lazyLoad(() => Promise.reject(CHUNK_ERROR()));
+      render(<Boundary><Suspense fallback={<div>加载中</div>}><Page /></Suspense></Boundary>);
+      await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+      expect(screen.getByText('加载中')).toBeTruthy();
+      expect(reload).toHaveBeenCalledTimes(1);
+      await act(async () => { await vi.advanceTimersByTimeAsync(4500); });
+      expect(screen.getByText('出错提示：应用刚刚更新过，这个页面的文件需要重新加载。请刷新页面。')).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('自动加载的次数用完：显示清楚的说明，不再重新加载', async () => {

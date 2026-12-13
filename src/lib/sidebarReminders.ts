@@ -8,11 +8,14 @@
  *   24 小时后如果这些任务仍然逾期，会重新计数，避免被忘记。
  * - 「已读」「稍后提醒」「忽略」的记录按账号分开保存（见 inboxModel 的 inboxStorage），共用一台电脑时互不影响。
  */
-import { buildInboxItems, getDismissMap, getSnoozeMap, inboxStorage, isDismissed, isSnoozed, type InboxItem, type InboxSource } from './inboxModel';
+import { accountStorageKey, buildInboxItems, getDismissMap, getSnoozeMap, inboxStorage, isDismissed, isSnoozed, type InboxItem, type InboxSource } from './inboxModel';
 
 const ACK_KEY = 'tbh-reminders-ack';
 /** 「全部已读」之后多久重新提醒仍未处理的逾期任务 */
 export const ACK_VALID_MS = 24 * 60 * 60 * 1000;
+
+/** 「已读」记录按账号分开保存（键名的写法与稍后提醒、忽略的记录相同）。它只认现在的记法，不与旧记录合并 */
+const ackKey = (userId?: string) => accountStorageKey(ACK_KEY, userId);
 
 /** 一批「已读」的提醒：什么时候点的「全部已读」，以及当时有哪些任务 */
 interface AckBatch { at: number; ids: string[] }
@@ -26,7 +29,7 @@ const stillValid = (batches: AckBatch[], now: number) => batches.filter(batch =>
 /** 从本机存储读出还有效的「已读」记录；读不出来时按没有记录处理 */
 function readStoredAck(userId: string, now: number): AckBatch[] {
   try {
-    const raw = inboxStorage(userId).getItem(ACK_KEY);
+    const raw = localStorage.getItem(ackKey(userId));
     const list: unknown = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(list)) return [];
     return stillValid(list
@@ -52,7 +55,7 @@ export function acknowledgeReminders(ids: string[], userId?: string, now: number
   if (ids.length > 0) batches.push({ at: now, ids: Array.from(new Set(ids)) });
   memoryBatches.set(owner, batches);
   try {
-    inboxStorage(userId).setItem(ACK_KEY, JSON.stringify(batches));
+    localStorage.setItem(ackKey(userId), JSON.stringify(batches));
     memoryOnly.delete(owner);
   } catch {
     // 浏览器不允许写入（例如存储空间已满）：改用内存里的记录，这次「全部已读」在当前页面有效
