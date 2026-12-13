@@ -42,8 +42,8 @@ export function H5Layout({ children }: H5LayoutProps) {
   const [notifyPermission, setNotifyPermission] = useState<NotificationPermission | 'default'>('default');
   const [readingNote, setReadingNote] = useState<any | null>(null);
   const features = useAssistantFeatures();
-  // 「帮助与更新说明」：所有角色都能用，入口受同名开关控制
-  const helpOn = features.master && features.on.help;
+  // 「帮助与更新说明」：只对管理员开放，并受同名开关控制
+  const helpOn = features.master && features.on.help && state.currentUser?.role === 'admin';
   const [helpOpen, setHelpOpen] = useState(false);
 
   const userId = state.currentUser?.id;

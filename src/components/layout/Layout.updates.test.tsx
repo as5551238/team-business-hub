@@ -132,6 +132,8 @@ describe('定时检查：已删除的事项不再生成通知', () => {
   });
 
   it('侧边栏上的数量不统计已删除的事项', () => {
+    // 目标、项目中心的数量默认不显示；这里打开开关来验证它们统计得对不对
+    setFeature('sideCounts', true);
     mockState = baseState({
       tasks: [task('live-overdue', { dueDate: dayFrom(now, -3) }), withDeletedAt(task('deleted-overdue', { dueDate: dayFrom(now, -3) }))],
       goals: [
@@ -145,6 +147,39 @@ describe('定时检查：已删除的事项不再生成通知', () => {
     expect(taskButton.textContent).toContain('1');
     const goalButton = within(sidebar).getByRole('button', { name: /目标/ });
     expect(goalButton.textContent).toContain('1');
+    setFeature('sideCounts', false);
+  });
+  it('目标、项目中心的角标默认不显示（它们是进行中的数量，不是提醒）；任务中心的逾期角标是提醒，可以在通知里查看和处理', () => {
+    mockState = baseState({
+      tasks: [task('overdue-1', { dueDate: dayFrom(now, -3) })],
+      goals: [{ id: 'g-live', title: '进行中的目标', description: '', type: 'okr', status: 'in_progress', priority: 'medium', parentId: null, level: 0, category: '', appType: 'personal', startDate: '', endDate: '', leaderId: 'li', supporterIds: [], tags: [], keyResults: [], selectedKRIds: [], attachments: [], trackingRecords: [], repeatCycle: 'none', progress: 0, discussionThreadId: null, summary: '', teamId: '__default__', createdAt: AT, updatedAt: AT }],
+    });
+    const view = renderLayout();
+    const sidebar = view.container.querySelector('aside') as HTMLElement;
+    expect(within(sidebar).getByRole('button', { name: /任务中心/ }).textContent).toContain('1');
+    expect(within(sidebar).getByRole('button', { name: /目标/ }).textContent).not.toContain('1');
+    // 通知下拉里列出这条逾期提醒
+    fireEvent.click(screen.getByRole('button', { name: '通知' }));
+    const list = screen.getByRole('region', { name: '通知列表' });
+    expect(within(list).getByTestId('reminder-row').textContent).toContain('overdue-1');
+    // 点「全部已读」后，逾期角标消失
+    fireEvent.click(within(list).getByTestId('notif-mark-all'));
+    expect(within(sidebar).getByRole('button', { name: /任务中心/ }).textContent).not.toContain('1');
+  });
+
+  it('逾期提醒可以「稍后提醒」或「忽略」，处理后角标随之消失', () => {
+    mockState = baseState({ tasks: [task('overdue-a', { dueDate: dayFrom(now, -3) }), task('overdue-b', { dueDate: dayFrom(now, -2) })] });
+    const view = renderLayout();
+    const sidebar = view.container.querySelector('aside') as HTMLElement;
+    const badge = () => within(sidebar).getByRole('button', { name: /任务中心/ }).textContent;
+    expect(badge()).toContain('2');
+    fireEvent.click(screen.getByRole('button', { name: '通知' }));
+    let list = screen.getByRole('region', { name: '通知列表' });
+    fireEvent.change(within(list).getAllByTestId('reminder-snooze')[0], { target: { value: '3h' } });
+    expect(badge()).toContain('1');
+    list = screen.getByRole('region', { name: '通知列表' });
+    fireEvent.click(within(list).getAllByTestId('reminder-dismiss')[0]);
+    expect(within(sidebar).getByRole('button', { name: /任务中心/ }).textContent).not.toContain('1');
   });
 });
 
@@ -254,6 +289,8 @@ describe('布局切换放在侧边栏底部', () => {
   });
 
   it('位置在侧边栏底部、「帮助与更新说明」上方，导航入口之后', () => {
+    // 「帮助与更新说明」只对管理员开放，这里用管理员身份查看
+    mockState = { ...mockState, currentUser: { ...MEMBER, id: 'admin1', name: '张明', avatar: '张', role: 'admin' } };
     const view = renderLayout();
     const sidebar = view.container.querySelector('aside') as HTMLElement;
     const switcher = within(sidebar).getByTestId('nav-layout-switch');

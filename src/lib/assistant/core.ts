@@ -8,9 +8,9 @@
 import { useSyncExternalStore } from 'react';
 import { toLocalDateISO } from '@/lib/localDate';
 
-export type FeatureKey = 'greet' | 'prio' | 'align' | 'prog' | 'succ' | 'grow' | 'ext' | 'biz' | 'agents' | 'login' | 'greetPlus' | 'layers' | 'rhythm' | 'focus' | 'qcase' | 'tpl' | 'help' | 'batch' | 'wbmerge' | 'acpwd' | 'qshare' | 'appearance';
+export type FeatureKey = 'greet' | 'prio' | 'align' | 'prog' | 'succ' | 'grow' | 'ext' | 'biz' | 'agents' | 'login' | 'greetPlus' | 'layers' | 'rhythm' | 'focus' | 'qcase' | 'tpl' | 'help' | 'batch' | 'wbmerge' | 'acpwd' | 'qshare' | 'appearance' | 'sideCounts';
 
-export const FEATURE_KEYS: readonly FeatureKey[] = ['greet', 'prio', 'align', 'prog', 'succ', 'grow', 'ext', 'biz', 'agents', 'login', 'greetPlus', 'layers', 'rhythm', 'focus', 'qcase', 'tpl', 'help', 'batch', 'wbmerge', 'acpwd', 'qshare', 'appearance'];
+export const FEATURE_KEYS: readonly FeatureKey[] = ['greet', 'prio', 'align', 'prog', 'succ', 'grow', 'ext', 'biz', 'agents', 'login', 'greetPlus', 'layers', 'rhythm', 'focus', 'qcase', 'tpl', 'help', 'batch', 'wbmerge', 'acpwd', 'qshare', 'appearance', 'sideCounts'];
 
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
   greet: '开场问候',
@@ -35,6 +35,7 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   acpwd: '账号密码',
   qshare: '供应商链接',
   appearance: '「外观」入口（新布局）',
+  sideCounts: '侧栏显示进行中的目标、项目数量',
 };
 
 const FLAGS_KEY = 'tbh-assistant-features';
@@ -44,7 +45,8 @@ export interface FeatureState { master: boolean; on: Record<FeatureKey, boolean>
 
 function load(): FeatureState {
   const on = {} as Record<FeatureKey, boolean>;
-  for (const k of FEATURE_KEYS) on[k] = true;
+  // 默认全部开启；「侧栏显示进行中的目标、项目数量」例外，默认关闭（它们不是提醒，容易被误认为未处理的提醒）
+  for (const k of FEATURE_KEYS) on[k] = k !== 'sideCounts';
   try {
     const raw = localStorage.getItem(FLAGS_KEY);
     if (raw) { const parsed = JSON.parse(raw); if (parsed && typeof parsed === 'object') for (const k of FEATURE_KEYS) if (typeof parsed[k] === 'boolean') on[k] = parsed[k]; }

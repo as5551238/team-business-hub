@@ -46,6 +46,9 @@ const MEMBER: Member = {
   id: 'li', name: '李聪', nickname: '', wechatId: '', phone: '', email: '', role: 'member', department: '', avatar: '李',
   status: 'active', joinDate: '2026-01-01', permissions: [], teamId: '__default__',
 };
+/** 管理员：「帮助与更新说明」只对管理员开放 */
+const ADMIN: Member = { ...MEMBER, id: 'admin1', name: '张明', avatar: '张', role: 'admin' };
+function asAdmin() { mockState = { ...mockState, currentUser: ADMIN, members: [ADMIN, ...mockState.members.filter(m => m.id !== ADMIN.id)] }; }
 
 function setViewport(width: number) {
   act(() => {
@@ -71,24 +74,33 @@ afterEach(() => {
 });
 
 describe('优化布局：帮助与更新说明的入口', () => {
-  it('宽屏：入口在左侧栏；员工也能看到（「设置」只对管理员开放，员工没有）', () => {
+  it('宽屏：只有管理员能看到入口', () => {
+    asAdmin();
     const onPageChange = vi.fn();
     const view = render(<DemoShell currentPage="dashboard" onPageChange={onPageChange}>x</DemoShell>);
     const side = view.container.querySelector('.side') as HTMLElement;
     const entry = within(side).getByTestId('nav-help');
     expect(entry.textContent).toContain('帮助与更新说明');
-    expect(within(side).queryByTestId('nav-settings')).toBeNull();
+    expect(within(side).getByTestId('nav-settings')).toBeTruthy();
     fireEvent.click(entry);
     expect(onPageChange).toHaveBeenCalledWith('help');
   });
 
+  it('宽屏：员工看不到「帮助与更新说明」的入口', () => {
+    const view = render(<DemoShell currentPage="dashboard" onPageChange={vi.fn()}>x</DemoShell>);
+    const side = view.container.querySelector('.side') as HTMLElement;
+    expect(within(side).queryByTestId('nav-help')).toBeNull();
+  });
+
   it('宽屏：打开帮助页面时，入口显示为当前页面', () => {
+    asAdmin();
     const view = render(<DemoShell currentPage="help" onPageChange={() => {}}>x</DemoShell>);
     const side = view.container.querySelector('.side') as HTMLElement;
     expect(within(side).getByTestId('nav-help').getAttribute('aria-current')).toBe('page');
   });
 
   it('窄屏：入口在「更多」抽屉里；打开帮助页面时「更多」高亮', () => {
+    asAdmin();
     setViewport(DEMO_MOBILE_MAX_WIDTH);
     const onPageChange = vi.fn();
     const view = render(<DemoShell currentPage="dashboard" onPageChange={onPageChange}>x</DemoShell>);
@@ -107,6 +119,7 @@ describe('优化布局：帮助与更新说明的入口', () => {
   });
 
   it('帮助开关关闭时没有入口：左侧栏和「更多」抽屉里都没有', () => {
+    asAdmin();
     setFeature('help', false);
     const view = render(<DemoShell currentPage="dashboard" onPageChange={() => {}}>x</DemoShell>);
     expect(within(view.container.querySelector('.side') as HTMLElement).queryByTestId('nav-help')).toBeNull();

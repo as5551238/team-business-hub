@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 import { RefreshCw } from 'lucide-react'
+import { setupChunkReloadGuard } from './lib/chunkReload'
 
 // Register Service Worker — PWA缓存+推送+离线的基础
 import { registerSW } from 'virtual:pwa-register'
@@ -92,6 +93,9 @@ class GlobalErrorBoundary extends Component<{ children: ReactNode }, { hasError:
     return this.props.children;
   }
 }
+
+// 发布了新版本之后，还开着旧页面的成员加载某个页面时，旧文件已经不在了：自动重新加载一次取得新版本
+setupChunkReloadGuard();
 
 const root = document.getElementById('root');
 if (!root) {

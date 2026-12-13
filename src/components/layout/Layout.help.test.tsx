@@ -33,6 +33,10 @@ const MEMBER: Member = {
   id: 'li', name: '李聪', nickname: '', wechatId: '', phone: '', email: '', role: 'member', department: '', avatar: '李',
   status: 'active', joinDate: '2026-01-01', permissions: [], teamId: '__default__',
 };
+/** 管理员：「帮助与更新说明」只对管理员开放 */
+const ADMIN: Member = { ...MEMBER, id: 'admin1', name: '张明', avatar: '张', role: 'admin' };
+function asAdmin() { mockState = { ...mockState, currentUser: ADMIN, members: [ADMIN, ...mockState.members.filter(m => m.id !== ADMIN.id)] }; }
+
 
 type LayoutProps = Parameters<typeof Layout>[0];
 
@@ -58,6 +62,7 @@ function openNotifications() {
 
 describe('现有布局的侧边栏：帮助与更新说明的入口', () => {
   it('入口在侧边栏底部，点击后跳转到帮助页面', () => {
+    asAdmin();
     const onPageChange = vi.fn();
     const view = renderLayout('dashboard', onPageChange);
     const sidebar = view.container.querySelector('aside') as HTMLElement;
@@ -68,6 +73,7 @@ describe('现有布局的侧边栏：帮助与更新说明的入口', () => {
   });
 
   it('打开帮助页面时入口显示为当前页面，页面名称是「帮助与更新说明」', () => {
+    asAdmin();
     const view = renderLayout('help');
     const sidebar = view.container.querySelector('aside') as HTMLElement;
     expect(within(sidebar).getByTestId('nav-help').getAttribute('aria-current')).toBe('page');
@@ -80,7 +86,14 @@ describe('现有布局的侧边栏：帮助与更新说明的入口', () => {
     expect(within(sidebar).queryByTestId('nav-help')).toBeNull();
   });
 
+  it('员工看不到入口（只对管理员开放）', () => {
+    const view = renderLayout('dashboard');
+    const sidebar = view.container.querySelector('aside') as HTMLElement;
+    expect(within(sidebar).queryByTestId('nav-help')).toBeNull();
+  });
+
   it('正在使用时切换开关，入口立即出现或消失', () => {
+    asAdmin();
     setFeature('help', false);
     renderLayout('dashboard');
     expect(screen.queryByTestId('nav-help')).toBeNull();
@@ -133,15 +146,17 @@ describe('现有布局的通知列表：没有关联事项的通知', () => {
     expect(onPageChange).toHaveBeenCalledWith('knowledge');
   });
 
-  it('管理员查看记录这类通知（同样没有关联事项）点击后也照常跳转，并标记为已读', () => {
+  it('以前管理员查看成员界面时发出的通知不再显示，也不计入未读', () => {
     const onPageChange = vi.fn();
     mockState = ensureAppStateDefaults({
       members: [MEMBER], currentUser: MEMBER, viewingMemberId: 'li', currentTeamId: '__default__',
       notifications: [{ id: 'view-abc123', type: 'mentioned', title: '管理员查看了你的个人界面', message: '张明 查看了你的个人界面。管理员查看会留下记录。', relatedId: '', relatedType: 'note', memberId: 'li', read: false, createdAt: '2026-12-09T08:00:00.000Z' }],
     } as AppState);
     renderLayout('dashboard', onPageChange);
-    fireEvent.click(within(openNotifications()).getByText('管理员查看了你的个人界面'));
-    expect(onPageChange).toHaveBeenCalledWith('knowledge');
-    expect(mocks.dispatch).toHaveBeenCalledWith({ type: 'MARK_NOTIFICATION_READ', payload: 'view-abc123' });
+    fireEvent.click(screen.getByRole('button', { name: '通知' }));
+    const list = screen.getByRole('region', { name: '通知列表' });
+    expect(within(list).queryByText('管理员查看了你的个人界面')).toBeNull();
+    expect(within(list).getByText('暂无通知')).toBeTruthy();
+    expect(screen.queryByTestId('notif-mark-all')).toBeNull();
   });
 });

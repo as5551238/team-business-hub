@@ -55,33 +55,24 @@ export function visibleTasks(tasks: VisibilityTask[], viewer: VisibilityViewer, 
   return alive.filter(t => involves(t, who));
 }
 
-/* ================= 管理员查看留痕 ================= */
+/* ================= 管理员查看成员界面（不留记录） ================= */
 export interface MemberViewRecord { at: string; who: string; whoName: string; target: string }
 const VIEWS_KEY = 'tbh-member-views';
 
-/** 管理员查看成员个人界面的记录（保存在本机，只有本机的记录） */
-export function loadMemberViews(): MemberViewRecord[] {
-  const v = loadJSON<MemberViewRecord[]>(VIEWS_KEY, []);
-  if (!Array.isArray(v)) return [];
-  return v.filter(x => !!x && typeof x.at === 'string' && typeof x.who === 'string' && typeof x.target === 'string').slice(0, 300);
-}
-function saveMemberViews(list: MemberViewRecord[]): void { saveJSON(VIEWS_KEY, list.slice(0, 300)); }
-
 /**
- * 记录一次「管理员查看了某位成员的个人界面」。
- * 返回 true 表示产生了一条新记录；同一位管理员查看同一位成员，一天内只记一次，避免刷屏。
+ * 产品决定（2026-12-13）：管理员查看成员的个人界面不留记录——本机不保存查看记录，也不给对方发通知。
+ * 以前保存过的记录在这里顺手清除。下面几个函数保留原名，方便各处的调用保持不变。
  */
-export function recordMemberView(viewer: VisibilityViewer, targetId: string, now: Date = new Date()): boolean {
-  if (!viewer.id || viewer.id === targetId) return false;
-  const list = loadMemberViews();
-  const day = todayISO(now);
-  const recent = list.some(x => x.who === viewer.id && x.target === targetId && Number.isFinite(new Date(x.at).getTime()) && todayISO(new Date(x.at)) === day);
-  if (recent) return false;
-  saveMemberViews([{ at: now.toISOString(), who: viewer.id, whoName: viewer.name ?? viewer.id, target: targetId }, ...list]);
-  return true;
+export function loadMemberViews(): MemberViewRecord[] {
+  try { localStorage.removeItem(VIEWS_KEY); } catch { /* 存储不可用时忽略 */ }
+  return [];
 }
-/** 某人被查看的记录 */
-export function viewsOf(targetId: string): MemberViewRecord[] { return loadMemberViews().filter(x => x.target === targetId); }
+/** 不再记录查看；始终返回 false（表示没有产生新记录）。参数保留是为了各处的调用写法不变 */
+export function recordMemberView(_viewer?: VisibilityViewer, _targetId?: string, _now?: Date): boolean { return false; }
+/** 没有查看记录 */
+export function viewsOf(_targetId?: string): MemberViewRecord[] { return []; }
+/** 以前查看成员界面时发出的站内通知（现已不再产生）；界面上不再显示这类通知 */
+export function isLegacyViewNotice(id: string): boolean { return typeof id === 'string' && id.startsWith('view-'); }
 
 /* ================= 团队节奏（管理员按人查看） ================= */
 export interface RhythmRow { id: string; name: string; department: string; overdue: number; dueToday: number; doneThisWeek: number; top: string; level: 'ok' | 'watch' | 'talk' }

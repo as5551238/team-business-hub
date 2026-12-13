@@ -25,6 +25,9 @@ const MEMBER: Member = {
   id: 'li', name: '李聪', nickname: '', wechatId: '', phone: '', email: '', role: 'member', department: '', avatar: '李',
   status: 'active', joinDate: '2026-01-01', permissions: [], teamId: '__default__',
 };
+/** 管理员：「帮助与更新说明」只对管理员开放 */
+const ADMIN: Member = { ...MEMBER, id: 'admin1', name: '张明', avatar: '张', role: 'admin' };
+function asAdmin() { mockState = { ...mockState, currentUser: ADMIN, members: [ADMIN, ...mockState.members.filter(m => m.id !== ADMIN.id)] }; }
 
 beforeEach(() => {
   localStorage.clear();
@@ -35,7 +38,8 @@ beforeEach(() => {
 afterEach(() => { cleanup(); localStorage.clear(); });
 
 describe('移动端「我的」：帮助与更新说明的入口', () => {
-  it('入口在「系统」分组里，所有角色都能看到；点击后跳转到帮助页面', () => {
+  it('管理员：入口在「系统」分组里；点击后跳转到帮助页面', () => {
+    asAdmin();
     const onNavigate = vi.fn();
     render(<MobileMe onNavigate={onNavigate} />);
     const system = screen.getByRole('region', { name: '系统' });
@@ -45,7 +49,14 @@ describe('移动端「我的」：帮助与更新说明的入口', () => {
     expect(onNavigate).toHaveBeenCalledWith('help');
   });
 
+  it('员工看不到这个入口（只对管理员开放），其他入口不受影响', () => {
+    render(<MobileMe onNavigate={() => {}} />);
+    expect(screen.queryByTestId('mobile-nav-help')).toBeNull();
+    expect(screen.getByText('隐私与设置')).toBeTruthy();
+  });
+
   it('帮助开关关闭时没有这个入口，其他入口不受影响', () => {
+    asAdmin();
     setFeature('help', false);
     render(<MobileMe onNavigate={() => {}} />);
     expect(screen.queryByTestId('mobile-nav-help')).toBeNull();
@@ -59,6 +70,7 @@ describe('移动端「我的」：帮助与更新说明的入口', () => {
   });
 
   it('正在使用时切换开关，入口立即出现或消失', () => {
+    asAdmin();
     setFeature('help', false);
     render(<MobileMe onNavigate={() => {}} />);
     expect(screen.queryByTestId('mobile-nav-help')).toBeNull();

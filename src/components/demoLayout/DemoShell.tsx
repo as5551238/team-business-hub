@@ -75,7 +75,8 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
   const { state } = useStore();
   const [layout, toggleLayout] = useNavLayout();
   const features = useAssistantFeatures();
-  const helpOn = features.master && features.on.help;
+  // 「帮助与更新说明」只对管理员开放，并受同名开关控制
+  const helpOn = features.master && features.on.help && state.currentUser?.role === 'admin';
   // 「外观」入口（选择主题、调整施耐德2027 的图层）：受同名开关控制，关闭后新布局的侧栏和「更多」里不再出现
   const appearanceOn = features.master && features.on.appearance;
   // 电脑端右上角悬浮的「新建」：受「工作台合并」开关控制（上面已经订阅了开关变化，这里读到的是最新值）

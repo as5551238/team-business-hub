@@ -676,9 +676,14 @@ describe('习惯打卡（界面）', () => {
     const dots = item.querySelectorAll('[role="group"] > div');
     expect(dots).toHaveLength(7);
     expect(item.querySelectorAll('button')).toHaveLength(1);
-    // 将来的一天是灰掉的（没有打卡、也还不能点）
+    // 将来的日子是灰掉的（没有打卡、也还不能点）。
+    // 最近 7 天是今天所在的这一周（周一到周日），所以灰掉的个数取决于今天是周几：周一有 6 个，周日一个也没有
     const future = Array.from(dots).filter(dot => dot.querySelector('[role="img"]')?.getAttribute('aria-label')?.endsWith('还没到'));
-    expect(future.length).toBeGreaterThan(0);
+    const weekdayIndex = (new Date().getDay() + 6) % 7; // 周一为 0，周日为 6
+    expect(future.length).toBe(6 - weekdayIndex);
+    // 已经过去的、今天之前的圆点都不是按钮，也都不是「还没到」
+    const past = Array.from(dots).filter(dot => dot.querySelector('[role="img"]')?.getAttribute('aria-label')?.endsWith('未打卡'));
+    expect(past.length).toBe(weekdayIndex - 1); // 昨天已打卡，不算在「未打卡」里
   });
 
   it('今天的圆点：点一下打卡，再点一下取消；打卡记录只写进本机的个人空间', () => {

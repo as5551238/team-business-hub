@@ -1,7 +1,7 @@
-/** 界面分层：可见范围、查看留痕、团队节奏 */
+/** 界面分层：可见范围、管理员查看成员界面（不留记录）、团队节奏 */
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
-  isTeamTask, isPersonalTask, canViewMember, rangeFromViewing, visibleTasks, recordMemberView, loadMemberViews, viewsOf,
+  isTeamTask, isPersonalTask, canViewMember, rangeFromViewing, visibleTasks, recordMemberView, loadMemberViews, viewsOf, isLegacyViewNotice,
   teamRhythm, rhythmMessage, PERSONAL_TAG,
 } from './visibility';
 
@@ -69,22 +69,27 @@ describe('统一的可见范围判断', () => {
   });
 });
 
-describe('管理员查看留痕', () => {
-  it('每次新的查看记一条；同一天内重复查看不重复记录；查看自己不记录', () => {
+describe('管理员查看成员界面不留记录', () => {
+  it('查看成员的界面不会保存查看记录，也查不到任何记录', () => {
     const now = new Date('2026-12-05T21:05:00');
-    expect(recordMemberView(member, 'u2', now)).toBe(true);
-    expect(recordMemberView(member, 'u2', new Date('2026-12-05T22:00:00'))).toBe(false);
-    expect(recordMemberView(member, 'u2', new Date('2026-12-06T08:00:00'))).toBe(true);
-    expect(recordMemberView(member, 'u1', now)).toBe(false);
-    expect(loadMemberViews()).toHaveLength(2);
-    expect(viewsOf('u2')[0]).toMatchObject({ who: 'u1', whoName: '王芳', target: 'u2' });
+    expect(recordMemberView(member, 'u2', now)).toBe(false);
+    expect(recordMemberView(member, 'u2', new Date('2026-12-06T08:00:00'))).toBe(false);
+    expect(localStorage.getItem('tbh-member-views')).toBeNull();
+    expect(loadMemberViews()).toEqual([]);
+    expect(viewsOf('u2')).toEqual([]);
   });
-  it('存储内容损坏时安全读取', () => {
-    localStorage.setItem('tbh-member-views', JSON.stringify([null, { at: '坏' }, { at: '2026-12-05T00:00:00.000Z', who: 'u9', target: 'u2' }]));
-    expect(loadMemberViews()).toHaveLength(1);
+  it('以前保存过的查看记录会被清除；损坏的旧内容也能安全处理', () => {
+    localStorage.setItem('tbh-member-views', JSON.stringify([{ at: '2026-12-05T00:00:00.000Z', who: 'u9', whoName: 'x', target: 'u2' }]));
+    expect(loadMemberViews()).toEqual([]);
+    expect(localStorage.getItem('tbh-member-views')).toBeNull();
     localStorage.setItem('tbh-member-views', '"坏"');
     expect(loadMemberViews()).toEqual([]);
     expect(viewsOf('u2')).toEqual([]);
+  });
+  it('认得出以前查看成员界面时发出的站内通知', () => {
+    expect(isLegacyViewNotice('view-abc123')).toBe(true);
+    expect(isLegacyViewNotice('talk-abc123')).toBe(false);
+    expect(isLegacyViewNotice('ntf-1')).toBe(false);
   });
 });
 

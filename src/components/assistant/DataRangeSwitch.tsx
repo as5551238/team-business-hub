@@ -11,7 +11,7 @@
 import { useStore } from '@/store/useStore';
 import { useViewingMember } from '@/store/hooks';
 import { uid } from '@/lib/assistant/core';
-import { canViewMember, rangeFromViewing, recordMemberView } from '@/lib/assistant/visibility';
+import { canViewMember, rangeFromViewing } from '@/lib/assistant/visibility';
 import { canUseTeamFeatures } from '@/lib/assistant/scope';
 
 const PILL = 'flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium border transition-colors';
@@ -33,13 +33,8 @@ export function DataRangeSwitch() {
 
   function pick(id: string) {
     if (!me || !canViewMember(me, id)) return;
-    const fresh = recordMemberView({ id: me.id, role: me.role, name: me.name }, id);
     setViewingMember(id);
-    if (fresh) {
-      const t = new Date();
-      const hm = `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`;
-      dispatch({ type: 'ADD_NOTIFICATION', payload: { id: uid('view'), type: 'mentioned', title: '管理员查看了你的个人界面', message: `${me.name} 在 ${hm} 查看了你的个人界面。管理员查看会留下记录。`, relatedId: '', relatedType: 'note', memberId: id, read: false, createdAt: t.toISOString() } });
-    }
+    // 管理员查看成员的个人界面不留记录（既不保存，也不通知对方）
   }
 
   return (

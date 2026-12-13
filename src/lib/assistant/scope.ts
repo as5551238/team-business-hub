@@ -39,6 +39,8 @@ export const ADMIN_ONLY_PAGES: readonly string[] = ['admin', 'biz', 'agents'];
 
 /** 某人能否打开某个页面。不能打开的页面由调用方显示一句说明，不渲染页面内容 */
 export function canOpenPage(viewer: ScopeViewer | null | undefined, page: string): boolean {
+  // 「帮助与更新说明」只对管理员开放（入口和页面都是），不受「个人聚焦」开关影响
+  if (page === 'help') return viewer?.role === 'admin';
   if (!adminOnlyWhenFocused(page, ADMIN_ONLY_PAGES)) return true;
   return viewer?.role === 'admin';
 }

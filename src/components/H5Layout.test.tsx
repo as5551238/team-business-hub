@@ -71,6 +71,8 @@ describe('简化布局：知识库里的笔记', () => {
 
 describe('简化布局：帮助与更新说明的入口', () => {
   it('「我的」里有入口；点开后显示帮助页面，点「返回」回到个人中心', async () => {
+    // 「帮助与更新说明」只对管理员开放
+    mockState = { ...mockState, currentUser: { ...mockState.currentUser, role: 'admin' } };
     renderAt('#/me');
     fireEvent.click(screen.getByTestId('h5-nav-help'));
     expect(await screen.findByTestId('help-page')).toBeTruthy();
