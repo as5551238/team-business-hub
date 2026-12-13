@@ -14,14 +14,22 @@ function escapeHtml(value: unknown): string {
   return String(value == null ? '' : value).replace(/[&<>"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char] as string));
 }
 
-/** 网页里只保留安全的矢量图形内容：去掉脚本和事件属性，避免把页面里的可执行内容带进文件 */
+/**
+ * 网页里只保留安全的矢量图形内容，避免把页面里的可执行内容带进文件：
+ * - 只接受以 <svg 开头的内容；
+ * - 去掉脚本、内嵌网页、外部对象等标签（连同内容）；
+ * - 去掉所有以 on 开头的事件属性（属性值有没有引号都能识别）；
+ * - 去掉所有 style 属性和指向脚本地址的链接。
+ */
 function safeSvg(svg: string): string {
-  if (!/^<svg[\s>]/i.test(svg.trim())) return '';
-  return svg
-    .replace(/<script[\s\S]*?<\/script>/gi, '')
-    .replace(/\s+on[a-z]+="[^"]*"/gi, '')
-    .replace(/\s+on[a-z]+='[^']*'/gi, '')
-    .replace(/(href|xlink:href)="javascript:[^"]*"/gi, '$1="#"');
+  const trimmed = svg.trim();
+  if (!/^<svg[\s>]/i.test(trimmed)) return '';
+  return trimmed
+    .replace(/<(script|foreignObject|iframe|object|embed|link|meta|style)\b[\s\S]*?<\/\1\s*>/gi, '')
+    .replace(/<(script|foreignObject|iframe|object|embed|link|meta|style)\b[^>]*\/?>/gi, '')
+    .replace(/\s+on[a-z-]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/\s+style\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/\s+(?:xlink:)?href\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*'|\s*javascript:[^\s>]*)/gi, '');
 }
 
 export function se27ReportFilename(today: string): string {

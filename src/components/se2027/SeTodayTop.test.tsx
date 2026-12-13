@@ -7,7 +7,7 @@
  * 数据来源用测试里准备的数据替换，不连接任何外部服务。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { todayISO } from '@/lib/assistant/core';
 import { setThemeLayer } from '@/lib/themeLayers';
 import { setPersonalDataOwner } from '@/lib/assistant/personal';
@@ -22,7 +22,7 @@ interface FakeState {
   tasks: FakeTask[];
   comments: { id: string; mentionedMemberIds: string[]; isRead: boolean }[];
   notifications: never[];
-  notes: { id: string; title: string; folder: string; category: string; tags: string[]; createdBy: string }[];
+  notes: { id: string; title: string; folder: string; category: string; tags: string[]; createdBy: string; deletedAt?: string | null }[];
 }
 
 /** 本地时间的某一天某一时刻，换算成任务保存完成时间用的世界时写法 */
@@ -232,6 +232,7 @@ describe('选了施耐德2027 之后（电脑端）', () => {
       { id: 'n2', title: '别人的笔记', folder: '学习', category: '', tags: [], createdBy: 'u2' },
       { id: 'n3', title: '带学习标签', folder: '工作', category: '', tags: ['学习'], createdBy: 'u1' },
       { id: 'n4', title: '工作笔记', folder: '工作', category: '质量', tags: [], createdBy: 'u1' },
+      { id: 'n5', title: '已删除的学习笔记', folder: '学习', category: '', tags: [], createdBy: 'u1', deletedAt: '2026-12-01T00:00:00.000Z' },
     ];
     recordPartnerTalk(); recordPartnerTalk(); recordPartnerTalk();
     render(<SeTodayTop onNavigate={noop} />);
@@ -242,6 +243,14 @@ describe('选了施耐德2027 之后（电脑端）', () => {
     expect(tile('学习笔记')).toBe('2');
     expect(tile('与伙伴对话')).toBe('3');
     expect(screen.getByTestId('se27-tile-本周做成的事').nextElementSibling?.textContent).toBe('件');
+  });
+
+  it('有新的伙伴对话后，「与伙伴对话」的数字随即更新', () => {
+    useSe27();
+    render(<SeTodayTop onNavigate={noop} />);
+    expect(screen.getByTestId('se27-tile-与伙伴对话').textContent).toBe('0');
+    act(() => { recordPartnerTalk(); });
+    expect(screen.getByTestId('se27-tile-与伙伴对话').textContent).toBe('1');
   });
 
   it('连续专注：连续每天都有完成任务才累加，中断后从头算；今天还没完成时从昨天往前数', () => {

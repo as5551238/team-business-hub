@@ -152,6 +152,12 @@ export default function Insight() {
   const dashboardShownAt = useRef(0);
   useEffect(() => { if (tab === 'dashboard') dashboardShownAt.current = Date.now(); }, [tab]);
   const [exporting, setExporting] = useState(false);
+  /** 等图表动画结束用的延时；离开「数据看板」或页面关闭时取消 */
+  const exportTimer = useRef<number | null>(null);
+  useEffect(() => {
+    if (exportTimer.current !== null) { window.clearTimeout(exportTimer.current); exportTimer.current = null; setExporting(false); }
+  }, [tab]);
+  useEffect(() => () => { if (exportTimer.current !== null) window.clearTimeout(exportTimer.current); }, []);
   /** 导出施耐德风汇报：把当前页面上显示的指标和图表生成一个独立的网页文件（只包含当前用户能看到的数据） */
   async function exportSe27Report() {
     const charts = Array.from(document.querySelectorAll<HTMLElement>('#main-content .recharts-wrapper, main .recharts-wrapper'))
@@ -212,7 +218,12 @@ export default function Insight() {
     if (exporting) return;
     setExporting(true);
     const wait = Math.max(0, 2600 - (Date.now() - dashboardShownAt.current));
-    window.setTimeout(() => { exportSe27Report().catch(() => setExporting(false)); }, wait);
+    exportTimer.current = window.setTimeout(() => {
+      exportTimer.current = null;
+      // 等待期间已经离开「数据看板」：导出按钮不在页面上，就不再生成文件
+      if (!document.querySelector('[data-testid="se27-export"]')) { setExporting(false); return; }
+      exportSe27Report().catch(() => setExporting(false));
+    }, wait);
   }
 
   const totalTasks = activeTasks.length;

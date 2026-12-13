@@ -37,6 +37,23 @@ describe('导出施耐德风汇报', () => {
     expect(html).not.toContain('onerror');
   });
 
+  it('属性值没有引号、等号两侧有空格、内嵌网页、行内样式、大写的事件属性等各种写法也都会被清理', () => {
+    const html = buildSe27ReportHtml({
+      title: '报告', date: '2026-12-12', kpis: [],
+      charts: [{ title: '图', svg: '<svg><foreignObject><body onload=alert(1)></body></foreignObject><a xlink:href="javascript:alert(2)"><rect fill="red" onclick = alert(3) /></a><circle style="fill:url(javascript:alert(4))" r="5" ONMOUSEOVER=\'alert(5)\' /><image href=javascript:alert(6) /></svg>' }],
+    });
+    expect(html).not.toContain('alert(');
+    // 导出的网页本身有 <body> 标签是正常的；这里确认图形里没有带入内嵌网页和带事件属性的正文
+    expect(html).not.toContain('<foreignObject');
+    expect(html).not.toContain('<body onload');
+    expect(html.match(/<body/g)).toHaveLength(1);
+    expect(html).not.toMatch(/\son[a-z-]+\s*=/i);
+    expect(html).not.toContain('style=');
+    expect(html).not.toContain('javascript:');
+    // 正常的图形元素保留
+    expect(html).toContain('<rect fill="red"');
+  });
+
   it('没有任何内容时也能生成只有标题和日期的完整网页', () => {
     const html = buildSe27ReportHtml({ title: '空报告', date: '2026-12-12', kpis: [], charts: [] });
     expect(html.startsWith('<!DOCTYPE html>')).toBe(true);

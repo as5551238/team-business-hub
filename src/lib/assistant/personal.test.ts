@@ -26,6 +26,9 @@ describe('个人数据按账号保存', () => {
     expect(localStorage.length).toBe(0);
     setPersonalDataOwner('a');
     expect(loadPersonalJSON('tbh-wins', [])).toEqual([]);
+    // 再回到「没有登录人」：之前放在内存里的数据已经清掉，不会串给下一位
+    setPersonalDataOwner(null);
+    expect(loadPersonalJSON('tbh-wins', [])).toEqual([]);
   });
 
   it('内容损坏或浏览器不允许读取时返回默认值', () => {

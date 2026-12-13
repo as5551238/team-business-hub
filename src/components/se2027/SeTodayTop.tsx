@@ -12,7 +12,7 @@
  * 指向成长面板的「成长」入口也一并隐藏，不留点了没有反应的入口。
  * 「是否正在查看别人」由本组件读取应用状态自己判断，不依赖每个调用处记得传入。
  */
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { BookOpen, CheckSquare, FolderKanban, Sun, Target } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { useSe27 } from '@/hooks/useSe27';
@@ -22,6 +22,7 @@ import { computeWeeklyProgress, myTasks } from '@/lib/assistant/priorities';
 import { loadPartnerTalks } from '@/lib/assistant/partnerTalks';
 import { receivedRecognitions } from '@/lib/interactions';
 import { toLocalDateISO } from '@/lib/localDate';
+import { isItemDeleted } from '@/lib/deletedItems';
 import './se2027.css';
 
 interface Facts {
@@ -61,6 +62,14 @@ function useFacts(): Facts {
   const myId = me?.id;
   const name = me?.nickname || me?.name || '';
   const { tasks, comments, notifications } = state;
+  // 与伙伴对话的次数保存在本机：有新的对话后界面会收到通知，这里重新读取一次
+  const [refreshed, setRefreshed] = useState(0);
+  useEffect(() => {
+    const refresh = () => setRefreshed(value => value + 1);
+    window.addEventListener('tbh-assistant-changed', refresh);
+    window.addEventListener('focus', refresh);
+    return () => { window.removeEventListener('tbh-assistant-changed', refresh); window.removeEventListener('focus', refresh); };
+  }, []);
   return useMemo(() => {
     const today = todayISO();
     const mine = myTasks(tasks, myId);
@@ -83,7 +92,8 @@ function useFacts(): Facts {
       focusStreak += 1;
       cursor.setDate(cursor.getDate() - 1);
     }
-    const learningNotes = state.notes.filter(note => note.createdBy === myId && (note.folder === '学习' || note.category === '学习' || note.tags.includes('学习'))).length;
+    // 回收站里的笔记不算
+    const learningNotes = state.notes.filter(note => note.createdBy === myId && !isItemDeleted(note) && (note.folder === '学习' || note.category === '学习' || note.tags.includes('学习'))).length;
     return {
       name,
       dueToday: open.filter(task => task.dueDate === today).length,
@@ -103,7 +113,8 @@ function useFacts(): Facts {
       thanks: receivedRecognitions(notifications, myId).length,
       partnerTalks: loadPartnerTalks(),
     };
-  }, [tasks, comments, notifications, state.notes, myId, name]);
+    // refreshed：通知到来后重新计算
+  }, [tasks, comments, notifications, state.notes, myId, name, refreshed]);
 }
 
 function GrowthPanel() {

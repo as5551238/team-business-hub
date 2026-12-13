@@ -472,6 +472,19 @@
 :root[data-se27~="nav"][data-se27-sidebar="light"] aside.bg-sidebar .text-white {
   color: hsl(var(--primary));
 }
+/* 侧栏里的数量角标是彩色底，上面的数字要保持白色 */
+:root[data-se27~="nav"][data-se27-sidebar="light"] aside.bg-sidebar nav button span.text-white {
+  color: #ffffff;
+}
+/* 「本地模式」的连接状态原来是很淡的白字，白底上看不见 */
+:root[data-se27~="nav"][data-se27-sidebar="light"] aside.bg-sidebar .text-white\/40 {
+  color: hsl(var(--muted-foreground));
+}
+/* 次要文字（英文名、部门、角色）原来是一半透明的浅色，白底上偏淡 */
+:root[data-se27~="nav"][data-se27-sidebar="light"] aside.bg-sidebar .text-sidebar-foreground\/50,
+:root[data-se27~="nav"][data-se27-sidebar="light"] aside.bg-sidebar .text-sidebar-foreground\/40 {
+  color: hsl(var(--muted-foreground));
+}
 :root[data-se27~="nav"][data-se27-sidebar="light"] aside.bg-sidebar .border-white\/10 {
   border-color: hsl(var(--border));
 }

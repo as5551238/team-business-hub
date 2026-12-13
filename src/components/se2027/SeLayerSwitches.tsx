@@ -66,7 +66,8 @@ export function SeLayerSwitches({ testId = 'se27-layer-switches' }: { testId?: s
           ? '每一层都可以单独关闭，关闭后对应内容从界面上消失。设置只保存在本机。'
           : '选择「施耐德2027」主题后生效；现在也可以先把各层调好。'}
       </p>
-      {theme === 'se2027' && <SidebarStylePicker />}
+      {/* 侧栏风格属于「导航外观」图层：这一层关闭时选择它没有效果，所以不显示 */}
+      {theme === 'se2027' && layers.nav && <SidebarStylePicker />}
       {THEME_LAYER_KEYS.map(key => (
         <label key={key} className="flex min-h-9 items-center justify-between gap-3 text-sm">
           <span>{THEME_LAYER_LABELS[key]}<span className="sr-only">：{THEME_LAYER_DESCRIPTIONS[key]}</span></span>

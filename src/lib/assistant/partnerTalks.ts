@@ -18,5 +18,7 @@ export function loadPartnerTalks(): number {
 export function recordPartnerTalk(): number {
   const next = loadPartnerTalks() + 1;
   savePersonalJSON(KEY, next);
+  // 通知界面上的成长面板重新读取次数（与助手层其他数据变化时的做法相同）
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('tbh-assistant-changed'));
   return next;
 }
