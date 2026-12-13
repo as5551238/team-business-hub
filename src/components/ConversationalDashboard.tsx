@@ -10,7 +10,8 @@
  * - 保留手动切换能力（DR-52 兜底原则）
  */
 
-import React, { useState, useCallback, useMemo, Suspense, lazy } from 'react';
+import React, { useState, useCallback, useMemo, Suspense } from 'react';
+import { lazyLoad } from '@/lib/lazyLoad';
 import { cn } from '@/lib/utils';
 import { AiHomepageChat } from '@/components/AiHomepageChat';
 import { LayoutDashboard, Grid3X3, Clock, BarChart3, Shield } from 'lucide-react';
@@ -37,11 +38,11 @@ const PANEL_TABS: Array<{ key: PanelType; label: string; icon: React.ElementType
 ];
 
 // 懒加载面板组件
-const MorningBriefingPanel = lazy(() =>
+const MorningBriefingPanel = lazyLoad(() =>
   import('@/components/MorningBriefingPanel').then(m => ({ default: m.MorningBriefingPanel }))
 );
 
-const WeeklyReportPanel = lazy(() =>
+const WeeklyReportPanel = lazyLoad(() =>
   import('@/components/WeeklyReportPanel').then(m => ({ default: m.WeeklyReportPanel }))
 );
 

@@ -1,5 +1,5 @@
 import { useNavLayout, getNavLayout, inMainNav, navLabel, NAV_LAYOUT_LABELS, NAV_LAYOUT_PARALLEL_UNTIL, NAV_V2_ENABLED, type NavLayout } from '@/lib/navLayout';
-import React, { useState, useMemo, useCallback, useEffect, useRef, useSyncExternalStore, lazy, Suspense } from 'react';
+import React, { useState, useMemo, useCallback, useEffect, useRef, useSyncExternalStore, Suspense } from 'react';
 import { useStore } from '@/store/useStore';
 import { useViewingMember, useMemberLookup, useActiveMembers, usePermissions } from '@/store/hooks';
 import { hasPermission } from '@/store/reducer';
@@ -25,7 +25,7 @@ import { isItemDeleted } from '@/lib/deletedItems';
 import { resetOfflineBanner, useOfflineBannerDismissed } from '@/lib/offlineBanner';
 import type { ConnectionMode } from '@/store/types';
 // 「我的成长」抽屉只在打开时才加载，新增面板的代码不进入首屏脚本
-const GrowthDrawer = lazy(() => import('@/components/assistant/AssistantPanels').then(m => ({ default: m.GrowthDrawer })));
+const GrowthDrawer = lazyLoad(() => import('@/components/assistant/AssistantPanels').then(m => ({ default: m.GrowthDrawer })));
 import { useAssistantFeatures, isFeatureOn, uid, todayISO } from '@/lib/assistant/core';
 import { toLocalDateISO } from '@/lib/localDate';
 import { DataRangeSwitch } from '@/components/assistant/DataRangeSwitch';
@@ -34,8 +34,11 @@ import { discardTicket } from '@/lib/appTicket';
 import { refreshSupabaseHeaders } from '@/supabase/client';
 import { notify } from '@/lib/assistant/feedback';
 import { isLegacyViewNotice } from '@/lib/assistant/visibility';
-import { dismissItem, snoozeItem, SNOOZE_OPTIONS, type InboxItem } from '@/lib/inboxModel';
-import { acknowledgeReminders, overdueReminders } from '@/lib/sidebarReminders';import { ADMIN_ONLY_PAGES, canOpenPage, canUseTeamFeatures } from '@/lib/assistant/scope';
+import type { InboxItem } from '@/lib/inboxModel';
+import { requestOpenDetail, type DetailItemType } from '@/lib/openDetail';
+import { ADMIN_ONLY_PAGES, canOpenPage, canUseTeamFeatures } from '@/lib/assistant/scope';
+import { useOverdueReminders } from '@/hooks/useOverdueReminders';
+import { ReminderSection } from '@/components/ReminderSection';
 import { PersonalScopePill } from '@/components/assistant/DataRangeSwitch';
 import { OperationToast } from '@/components/OperationToast';
 import { requestNotificationPermission, sendBrowserNotification, isNotificationSupported } from '@/lib/browserNotify';
@@ -56,6 +59,7 @@ import {
 import { EmptyState } from '@/components/ui/EmptyState';
 import { CURRENT_USER_KEY } from '@/store/types';
 import { DemoShell } from '@/components/demoLayout/DemoShell';
+import { lazyLoad } from '@/lib/lazyLoad';
 
 // Density mode context — accessible by any child page
 export type DensityMode = 'comfortable' | 'compact';
@@ -165,6 +169,8 @@ interface NotificationDropdownProps {
   unreadCount: number;
   /** 还没有处理的逾期提醒；侧栏「任务中心」的角标就是它的数量 */
   reminders: InboxItem[];
+  /** 是否显示「提醒」一节（受功能开关控制） */
+  remindersOn: boolean;
   onMarkAllRead: () => void;
   onMarkRead: (id: string) => void;
   onNavigate: (page: Page, itemId: string, itemType: string) => void;
@@ -172,39 +178,16 @@ interface NotificationDropdownProps {
   onDismissReminder: (item: InboxItem) => void;
 }
 
-const NotificationDropdown = React.memo(function NotificationDropdown({ notifications, unreadCount, reminders, onMarkAllRead, onMarkRead, onNavigate, onSnoozeReminder, onDismissReminder }: NotificationDropdownProps) {
+const NotificationDropdown = React.memo(function NotificationDropdown({ notifications, unreadCount, reminders, remindersOn, onMarkAllRead, onMarkRead, onNavigate, onSnoozeReminder, onDismissReminder }: NotificationDropdownProps) {
   return (
     <div role="region" aria-label="通知列表" className="absolute right-0 top-full mt-1 w-80 bg-card rounded-lg shadow-lg border border-border z-50 animate-slide-up">
       <div className="flex items-center justify-between px-4 py-3 border-b border-border">
-        <span className="font-semibold text-sm">通知与提醒</span>
+        <span className="font-semibold text-sm">{remindersOn ? '通知与提醒' : '通知'}</span>
         {(unreadCount > 0 || reminders.length > 0) && <button type="button" className="text-xs text-primary hover:underline" data-testid="notif-mark-all" onClick={onMarkAllRead}>全部已读</button>}
       </div>
       <div className="max-h-80 overflow-y-auto">
-        {/* 逾期提醒：可以点开任务处理，也可以稍后提醒或忽略 */}
-        {reminders.length > 0 && (
-          <div data-testid="reminder-list">
-            <div className="px-4 py-1.5 text-[11px] text-muted-foreground bg-muted/40">提醒 · {reminders.length} 项逾期。点标题去处理，或选择稍后提醒、忽略。</div>
-            {reminders.slice(0, 5).map(item => (
-              <div key={item.id} className="px-4 py-2 border-b border-border/50" data-testid="reminder-row">
-                <div className="flex items-start gap-2">
-                  <div className="w-1.5 h-1.5 rounded-full bg-destructive mt-1.5 flex-shrink-0" />
-                  <div className="flex-1 min-w-0">
-                    <button type="button" className="text-sm font-medium text-left hover:underline truncate block max-w-full" data-testid="reminder-open" onClick={() => onNavigate('tasks', item.taskId || item.detailId, 'task')}>{item.title}</button>
-                    {item.sub && <div className="text-xs text-muted-foreground mt-0.5">{item.sub}</div>}
-                    <div className="flex items-center gap-1.5 mt-1">
-                      <select aria-label="稍后提醒" data-testid="reminder-snooze" className="text-[11px] border border-border rounded px-1 py-0.5 bg-card max-w-[130px]" value="" onChange={e => { if (e.target.value) onSnoozeReminder(item, e.target.value); }}>
-                        <option value="">稍后提醒</option>
-                        {SNOOZE_OPTIONS.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}
-                      </select>
-                      <button type="button" className="text-[11px] border border-border rounded px-1.5 py-0.5 hover:bg-muted" data-testid="reminder-dismiss" onClick={() => onDismissReminder(item)}>忽略</button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
-            {reminders.length > 5 && <div className="px-4 py-1.5 text-[11px] text-muted-foreground">还有 {reminders.length - 5} 项，到「任务中心」查看</div>}
-          </div>
-        )}
+        {/* 逾期提醒（与手机端的通知列表共用同一节）：可以点开任务处理，也可以稍后提醒或忽略 */}
+        <ReminderSection reminders={reminders} onOpen={item => onNavigate('tasks', item.taskId || item.detailId, 'task')} onSnooze={onSnoozeReminder} onDismiss={onDismissReminder} />
         {notifications.slice(0, 8).map(n => {
           // 与原来相同：按关联类型跳转到对应的页面（没有关联事项的通知也会跳转，例如同步失败）。
           // 只有「成员提交的使用反馈」没有关联事项，点一下只标记为已读、不跳转
@@ -371,16 +354,10 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
   const isAdmin = isAdminRole(user?.role);
   // 以前管理员查看成员界面时发出的通知不再显示
   const unreadCount = useMemo(() => state.notifications.filter(n => !n.read && !isLegacyViewNotice(n.id)).length, [state.notifications]);
-  // 侧边栏上的数量只统计没有删除的事项（删除后的事项仍留在列表里，带有 deletedAt）
-  // 侧栏「任务中心」的角标是逾期提醒：本人负责或参与的、还没有处理的逾期任务；
-  // 被「稍后提醒」「忽略」或点过「全部已读」之后不再计数（规则见 lib/sidebarReminders）
-  const [remindersVersion, setRemindersVersion] = useState(0);
-  const reminderItems = useMemo(() => {
-    void remindersVersion;
-    if (!user) return [] as InboxItem[];
-    return overdueReminders({ tasks: state.tasks, goals: state.goals, comments: state.comments, risks: [], userId: user.id, isAdmin: false, today: todayISO() }, Date.now());
-  }, [state.tasks, state.goals, state.comments, user?.id, remindersVersion]);
-  const overdueCount = reminderItems.length;
+  // 侧栏「任务中心」的角标是逾期提醒：本人负责或参与的、还没有处理的逾期任务，
+  // 被「稍后提醒」「忽略」或点过「全部已读」之后不再计数（规则见 lib/sidebarReminders）。
+  // 「逾期提醒」开关关闭后恢复原来的角标；手机端外壳用的是同一个钩子，两端的角标一致
+  const { remindersOn, reminderItems, overdueCount, markAllRead: handleMarkAllRead, snoozeReminder: handleSnoozeReminder, dismissReminder: handleDismissReminder } = useOverdueReminders();
   // 目标、项目中心的角标是「进行中的数量」，不是提醒，也不能处理：默认不显示，可以在「新功能开关」里打开
   const sideCounts = isFeatureOn('sideCounts');
   const activeGoalsCount = useMemo(() => state.goals.filter(g => !isItemDeleted(g) && g.status === 'in_progress').length, [state.goals]);
@@ -693,6 +670,10 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
       if (mod && e.key === 's') { e.preventDefault(); window.dispatchEvent(new CustomEvent('tbh-save-current')); return; }
       if (mod && e.key === ',') { e.preventDefault(); onPageChange('admin'); return; } // Settings
 
+      // 按着 Ctrl、Cmd 或 Alt 时，后面的单键快捷键和 g 前缀导航都不处理：
+      // 这些组合是浏览器和系统的快捷键（例如复制是 Ctrl/Cmd+C），不能被占用
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+
       // --- g-prefix (Vim-style navigation) — P3#13 fix: check BEFORE single-key shortcuts to avoid conflicts ---
       if (keyBufferRef.current === 'g') {
         keyBufferRef.current = '';
@@ -705,8 +686,6 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
       }
 
       // --- Single key shortcuts ---
-      // 按着 Ctrl、Cmd 或 Alt 时不算单键：这些组合是浏览器和系统的快捷键（例如复制是 Ctrl/Cmd+C），不能被占用
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
       // Escape: close dropdowns / command palette
       if (e.key === 'Escape') { closeAllDropdowns(); setCommandPaletteOpen(false); return; }
 
@@ -777,22 +756,15 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
     setQuickCreateType(kind);
     setQuickCreateOpen(true);
   }, []);
-  // 「全部已读」：通知全部标为已读；当时的逾期提醒也记为已读（一段时间内不再计数，规则见 lib/sidebarReminders）
-  const handleMarkAllRead = useCallback(() => {
-    dispatch({ type: 'MARK_ALL_NOTIFICATIONS_READ' });
-    if (reminderItems.length > 0) {
-      acknowledgeReminders(reminderItems.map(item => item.taskId).filter((id): id is string => !!id), Date.now());
-      setRemindersVersion(value => value + 1);
-    }
-  }, [dispatch, reminderItems]);
-  const handleSnoozeReminder = useCallback((item: InboxItem, key: string) => { snoozeItem(item, key); setRemindersVersion(value => value + 1); }, []);
-  const handleDismissReminder = useCallback((item: InboxItem) => { dismissItem(item); setRemindersVersion(value => value + 1); }, []);
   const handleMarkRead = useCallback((id: string) => dispatch({ type: 'MARK_NOTIFICATION_READ', payload: id }), [dispatch]);
   const handleNotificationNavigate = useCallback((page: Page, itemId: string, itemType: string) => {
     onPageChange(page);
     setShowNotifications(false);
-    setTimeout(() => { window.dispatchEvent(new CustomEvent('tbh-open-detail', { detail: { itemId, itemType } })); }, 600);
-  }, [onPageChange]);
+    if (!itemId || !(itemType === 'task' || itemType === 'goal' || itemType === 'project')) return;
+    // 目标页面还没有显示时（例如第一次打开任务页），它可能要加载一会儿：请求留给它，显示之后再打开
+    // （原来是固定等 0.6 秒，页面没加载完时就打不开。见 lib/openDetail）
+    requestOpenDetail(itemId, itemType as DetailItemType, { forNextPage: currentPage !== page });
+  }, [onPageChange, currentPage]);
   const handleSwitchUser = useCallback((id: string) => {
     // 登录自主：对方在这台设备上设过密码时，不能直接切换到对方（否则密码就被绕过了）；
     // 需要查看对方的情况，请使用头部的「成员」入口。管理员查看成员的界面不留记录。
@@ -1097,7 +1069,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
               {unreadCount > 0 && <span className="absolute top-1 right-1 w-2 h-2 bg-destructive rounded-full" />}
             </button>
             {showNotifications && (
-              <NotificationDropdown notifications={notificationsMemo} unreadCount={unreadCount} reminders={reminderItems} onMarkAllRead={handleMarkAllRead} onMarkRead={handleMarkRead} onNavigate={handleNotificationNavigate} onSnoozeReminder={handleSnoozeReminder} onDismissReminder={handleDismissReminder} />
+              <NotificationDropdown notifications={notificationsMemo} unreadCount={unreadCount} reminders={remindersOn ? reminderItems : []} remindersOn={remindersOn} onMarkAllRead={handleMarkAllRead} onMarkRead={handleMarkRead} onNavigate={handleNotificationNavigate} onSnoozeReminder={handleSnoozeReminder} onDismissReminder={handleDismissReminder} />
             )}
           </div>
           <div className="relative">

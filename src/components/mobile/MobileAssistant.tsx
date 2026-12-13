@@ -11,7 +11,7 @@
  * - 记笔记提供「质量模板」快选：现场过程审核记录 / 供应商会议纪要 / 8D 问题报告
  *   （复用 PRESET_NOTE_TEMPLATES，两步生成结构化质量文档）
  */
-import { lazy, Suspense, Component, useState, useMemo, useCallback, type ReactNode } from 'react';
+import { Suspense, Component, useState, useMemo, useCallback, type ReactNode } from 'react';
 import { useStore } from '@/store/useStore';
 import { useViewingMember } from '@/store/hooks';
 import { activeGoals, activeTasks } from '@/store/shared';
@@ -22,26 +22,19 @@ import { generateWeeklyReportLocal } from '@/lib/ai/aiWeeklyReport';
 import { PRESET_NOTE_TEMPLATES, type NoteTemplate } from '@/lib/noteTemplates';
 import { NOTE_COLORS } from '@/pages/admin/constants';
 import { QuickCreateModal } from '@/components/QuickCreateModal';
-import { RefreshCw, CheckSquare, StickyNote, Target, History, X, FileText, Plus, ChevronUp } from 'lucide-react';
+import { CheckSquare, StickyNote, Target, History, X, FileText, Plus, ChevronUp } from 'lucide-react';
 import type { Task } from '@/types';
+import { lazyLoad } from '@/lib/lazyLoad';
+import { LoadErrorNotice } from '@/components/LoadErrorNotice';
 
-const ConversationalDashboard = lazy(() => import('@/components/ConversationalDashboard').then(m => ({ default: m.ConversationalDashboard })));
+const ConversationalDashboard = lazyLoad(() => import('@/components/ConversationalDashboard').then(m => ({ default: m.ConversationalDashboard })));
 
-class AssistantBoundary extends Component<{ children: ReactNode }, { hasError: boolean; message: string }> {
-  state = { hasError: false, message: '' };
-  static getDerivedStateFromError(e: Error) { return { hasError: true, message: e.message }; }
+class AssistantBoundary extends Component<{ children: ReactNode }, { hasError: boolean; error: Error | null }> {
+  state = { hasError: false, error: null as Error | null };
+  static getDerivedStateFromError(error: Error) { return { hasError: true, error }; }
   render() {
     if (this.state.hasError) {
-      return (
-        <div className="flex flex-col items-center justify-center h-full min-h-[60vh] gap-3 text-muted-foreground p-6 text-center">
-          <div className="text-3xl">⚠️</div>
-          <p className="text-sm">助手暂时不可用</p>
-          <p className="text-xs opacity-70 break-all max-w-xs">{this.state.message}</p>
-          <button onClick={() => this.setState({ hasError: false, message: '' })} className="flex items-center gap-1.5 px-3 py-1.5 text-xs border border-border rounded-lg hover:bg-muted">
-            <RefreshCw size={14} /> 重试
-          </button>
-        </div>
-      );
+      return <LoadErrorNotice name="助手" error={this.state.error} className="h-full min-h-[60vh]" onRetry={() => this.setState({ hasError: false, error: null })} />;
     }
     return this.props.children;
   }

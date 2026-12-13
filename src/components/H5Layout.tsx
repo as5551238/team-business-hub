@@ -4,7 +4,7 @@
  * 对齐主 Layout 核心功能；项目/报告/管理入口提示在浏览器打开后可用
  * 「帮助与更新说明」可以从「我的」打开（入口受同名开关控制），其他页面仍提示在浏览器打开后可用
  */
-import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, Suspense } from 'react';
 import { getRoleLabel } from '@/lib/roleUtils';
 import { useStore } from '@/store/useStore';
 import { noteVisibleTo } from '@/store/hooks';
@@ -19,9 +19,10 @@ import { stripHtml } from '@/lib/h5Mode';
 import { ordinaryNotes } from '@/lib/noteList';
 import DOMPurify from 'dompurify';
 import { Sun, CheckSquare, Target, User, Plus, Bell, BellOff, Settings, BookOpen, ExternalLink, Smartphone, X, Search, ChevronRight, CircleHelp } from 'lucide-react';
+import { lazyLoad } from '@/lib/lazyLoad';
 
 // 「帮助与更新说明」按需加载：不打开它的时候不加载这部分代码
-const HelpPage = lazy(() => import('@/pages/HelpPage'));
+const HelpPage = lazyLoad(() => import('@/pages/HelpPage'));
 
 interface H5LayoutProps {
   children?: React.ReactNode;

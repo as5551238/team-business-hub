@@ -56,7 +56,7 @@ const DEMO_PAGE_TITLE: Record<string, string> = {
 /** 先显示演示样式的列表页、可以打开完整页面的三个页面 */
 const LIST_PAGES = new Set(['tasks', 'knowledge', 'insight']);
 
-/** 「帮助与更新说明」：所有角色都能用的页面，入口受同名开关控制 */
+/** 「帮助与更新说明」：只对管理员开放的页面，入口受同名开关控制 */
 const HELP_ITEM = { page: 'help', label: '帮助与更新说明', icon: <CircleHelp size={20} /> };
 
 /** 「外观」：所有角色都能用。新布局没有顶栏主题菜单，选择主题和调整施耐德2027 的图层都在这个弹窗里。
@@ -231,7 +231,7 @@ export function DemoShell({ currentPage, onPageChange, children, onlineUsers }: 
                 >
                   <span>⚙</span>设置
                 </button>}
-                {/* 帮助与更新说明：所有角色都能用，紧跟在导航入口后面（有「设置」时排在它下面） */}
+                {/* 帮助与更新说明：只对管理员开放，紧跟在导航入口后面（有「设置」时排在它下面） */}
                 {helpOn && <button
                   type="button"
                   className={'nav-btn' + (currentPage === 'help' ? ' active' : '')}

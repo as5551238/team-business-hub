@@ -6,7 +6,7 @@
  * 记录只有本人和管理员可见，管理员另外可以看到团队汇总。
  * 这个面板只在功能开关 qcase 打开时显示（判断在 Knowledge.tsx）。
  */
-import { Suspense, lazy, useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import { AlertTriangle, BarChart3, ChevronDown, ChevronRight, Download, Plus, Search, Share2, X } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { notify } from '@/lib/assistant/feedback';
@@ -26,9 +26,10 @@ import QualityCaseSummary from './QualityCaseSummary';
 import ResponsiveTable from './QualityCaseTable';
 import { QualityStatusBadge, QualityStatusCounts } from './QualityCaseUi';
 import { QC_BUTTON_DANGER, QC_BUTTON_PRIMARY, QC_BUTTON_SECONDARY, QC_CARD, QC_INPUT } from './qualityCaseStyles';
+import { lazyLoad } from '@/lib/lazyLoad';
 
 /** 图表用到图表库，打开「图表分析」时才加载 */
-const QualityCaseCharts = lazy(() => import('./QualityCaseCharts'));
+const QualityCaseCharts = lazyLoad(() => import('./QualityCaseCharts'));
 
 type View = 'list' | 'form' | 'detail' | 'summary' | 'charts' | 'share';
 

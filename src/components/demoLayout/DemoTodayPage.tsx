@@ -10,7 +10,7 @@
  * 在「我的今日」最后追加应用原有的「本周和以后」卡片；有地方请求打开「后续计划」时改为显示「我的今日」。
  * 开关关闭时一切与原来相同。
  */
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import type { CollabUser } from '@/lib/collab';
 import { useStore } from '@/store/useStore';
 import { NAV_LAYOUT_LABELS } from '@/lib/navLayout';
@@ -29,6 +29,7 @@ import { useDemoView, useEscapeClose, useKpis } from './DemoBoardView';
 import { Kpis } from './DemoBoardParts';
 import { collectRisks, dayDiff, dueLabel, ganttBars, isOpenTask, nameWithMe, parseRecognition, upcomingSchedule } from './DemoBoardData';
 import DemoTodayMy from './DemoTodayMy';
+import { lazyLoad } from '@/lib/lazyLoad';
 
 type Tab = 'my' | 'biz' | 'risk' | 'plan' | 'gantt' | 'team';
 type SubTab = Exclude<Tab, 'my' | 'team'>;
@@ -68,7 +69,7 @@ function requestedTab(requested: string | null | undefined, planMerged: boolean)
 }
 
 // 应用原有的详情面板很重（附件、AI 对话等），点开一条任务时才加载
-const ItemDetailPanel = lazy(() => import('@/components/ItemDetailPanel').then(m => ({ default: m.ItemDetailPanel })));
+const ItemDetailPanel = lazyLoad(() => import('@/components/ItemDetailPanel').then(m => ({ default: m.ItemDetailPanel })));
 
 /** 别人正在查看的页面在「日程与协作」里的叫法 */
 const PAGE_LABEL: Record<string, string> = {

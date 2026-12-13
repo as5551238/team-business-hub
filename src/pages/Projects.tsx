@@ -1,5 +1,6 @@
 import { useState, useMemo, useCallback, useRef, useEffect, Suspense, useTransition, useSyncExternalStore } from 'react';
 import { useStore } from '@/store/useStore';
+import { openPendingDetail } from '@/lib/openDetail';
 import { useTags, useViewingMember, usePermissions } from '@/store/hooks';
 import { ItemDetailPanel } from '@/components/ItemDetailPanel';
 import type { Project, ProjectStatus, TaskPriority, Comment } from '@/types';
@@ -42,7 +43,7 @@ export default function Projects() {
   const { onlineUsers } = useCollabPresence(state.currentUser?.id || '', state.currentUser?.name || '');
   const currentUser = state.currentUser;
   const [detailItem, setDetailItem] = useState<{ type: 'project'; id: string } | null>(null);
-  useEffect(() => { const h = (e: Event) => { const d = (e as CustomEvent).detail; if (d && d.itemType === 'project') setDetailItem({ type: 'project', id: d.itemId }); }; window.addEventListener('tbh-open-detail', h); return () => window.removeEventListener('tbh-open-detail', h); }, []);
+  useEffect(() => { const h = (e: Event) => { const d = (e as CustomEvent).detail; if (d && d.itemType === 'project') setDetailItem({ type: 'project', id: d.itemId }); }; window.addEventListener('tbh-open-detail', h); openPendingDetail('project', id => setDetailItem({ type: 'project', id })); return () => window.removeEventListener('tbh-open-detail', h); }, []);
   useEffect(() => { const h = (e: Event) => { const d = (e as CustomEvent).detail; if (!d || d.page !== 'projects') return; if (d.statuses) setSelectedStatuses(new Set(d.statuses as string[])); }; window.addEventListener('tbh-nav-filter', h); return () => window.removeEventListener('tbh-nav-filter', h); }, []);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
   const [showAIFlow, setShowAIFlow] = useState(false);

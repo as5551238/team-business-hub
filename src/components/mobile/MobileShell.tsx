@@ -5,8 +5,15 @@
  * 移动端拥有自己的信息架构：5 个触控位（今日 / 任务 / ＋ / 助手 / 我的），
  * 其余页面作为子页面从「我的」进入，顶部显示返回栏。全部功能仍可达。
  */
-import { useState, useEffect, useRef, useSyncExternalStore, useCallback, lazy, Suspense, Component, type ReactNode } from 'react';
+import { useState, useSyncExternalStore, useCallback, Suspense, Component, type ReactNode } from 'react';
+import { lazyLoad } from '@/lib/lazyLoad';
 import { useStore } from '@/store/useStore';
+import { useOverdueReminders } from '@/hooks/useOverdueReminders';
+import { isLegacyViewNotice } from '@/lib/assistant/visibility';
+import { requestOpenDetail } from '@/lib/openDetail';
+import type { InboxItem } from '@/lib/inboxModel';
+import { LoadErrorNotice } from '@/components/LoadErrorNotice';
+import { ReminderSection } from '@/components/ReminderSection';
 import { isFeatureOn, useAssistantFeatures } from '@/lib/assistant/core';
 import { isHelpFeedbackNotice } from '@/lib/helpFeedback';
 import { DataRangeSwitch } from '@/components/assistant/DataRangeSwitch';
@@ -14,7 +21,7 @@ import { useOpenDetailRequests } from '@/hooks/useOpenDetailRequests';
 import { QuickCreateModal } from '@/components/QuickCreateModal';
 import { PWAInstallPrompt } from '@/components/PWAInstallPrompt';
 import { isSubPage, pageToTab, pageForDetailType, TAB_LABELS, SUB_PAGE_LABELS, MOBILE_BREAKPOINT, LANDSCAPE_PHONE_QUERY, isMobileViewport, SHELL_SUBPAGE_CONTRACT, type ShellTab } from '@/lib/mobileNav';
-import { Sun, CheckSquare, Sparkles, User, Plus, Bell, ChevronLeft, X, RefreshCw } from 'lucide-react';
+import { Sun, CheckSquare, Sparkles, User, Plus, Bell, ChevronLeft, X } from 'lucide-react';
 
 interface MobileShellProps {
   currentPage: string;
@@ -22,9 +29,9 @@ interface MobileShellProps {
   children: ReactNode;
 }
 
-const MobileToday = lazy(() => import('@/components/mobile/MobileToday').then(m => ({ default: m.MobileToday })));
-const MobileAssistant = lazy(() => import('@/components/mobile/MobileAssistant').then(m => ({ default: m.MobileAssistant })));
-const MobileMe = lazy(() => import('@/components/mobile/MobileMe').then(m => ({ default: m.MobileMe })));
+const MobileToday = lazyLoad(() => import('@/components/mobile/MobileToday').then(m => ({ default: m.MobileToday })));
+const MobileAssistant = lazyLoad(() => import('@/components/mobile/MobileAssistant').then(m => ({ default: m.MobileAssistant })));
+const MobileMe = lazyLoad(() => import('@/components/mobile/MobileMe').then(m => ({ default: m.MobileMe })));
 
 // ---- 视口检测：竖屏按宽度（与 Tailwind md 断点一致），横屏按"触控 + 短视口" ----
 const PORTRAIT_QUERY = `(max-width: ${MOBILE_BREAKPOINT - 1}px)`;
@@ -43,21 +50,13 @@ export function useIsMobileViewport(): boolean {
 }
 
 // ---- 单 Tab 错误边界：一个 Tab 崩溃不拖垮整个壳层 ----
-class TabBoundary extends Component<{ name: string; children: ReactNode }, { hasError: boolean; message: string }> {
-  state = { hasError: false, message: '' };
-  static getDerivedStateFromError(e: Error) { return { hasError: true, message: e.message }; }
+class TabBoundary extends Component<{ name: string; children: ReactNode }, { hasError: boolean; error: Error | null }> {
+  state = { hasError: false, error: null as Error | null };
+  static getDerivedStateFromError(error: Error) { return { hasError: true, error }; }
   render() {
     if (this.state.hasError) {
-      return (
-        <div className="flex flex-col items-center justify-center gap-3 text-muted-foreground p-6 text-center min-h-[50vh]">
-          <div className="text-3xl">⚠️</div>
-          <p className="text-sm">{this.props.name}加载出错</p>
-          <p className="text-xs opacity-70 break-all max-w-xs">{this.state.message}</p>
-          <button onClick={() => this.setState({ hasError: false, message: '' })} className="flex items-center gap-1.5 px-3 py-1.5 text-xs border border-border rounded-lg hover:bg-muted">
-            <RefreshCw size={14} /> 重试
-          </button>
-        </div>
-      );
+      // 应用发布了新版本而页面文件取不到时，提示里会说明原因并引导刷新（见 LoadErrorNotice）
+      return <LoadErrorNotice name={this.props.name} error={this.state.error} className="min-h-[50vh]" onRetry={() => this.setState({ hasError: false, error: null })} />;
     }
     return this.props.children;
   }
@@ -68,7 +67,7 @@ function TabLoader() {
 }
 
 export function MobileShell({ currentPage, onPageChange, children }: MobileShellProps) {
-  const { state, dispatch } = useStore();
+  const { state } = useStore();
   // 界面分层开启时，任务页头部显示「团队整体 / 我的」切换（「今日」页本身就是「我的」）
   const assistantFeatures = useAssistantFeatures();
   const layersOn = assistantFeatures.master && assistantFeatures.on.layers;
@@ -81,7 +80,10 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
   const subPage = isSubPage(currentPage);
   const activeTab: ShellTab = isTasks ? 'tasks' : subPage ? 'me' : tab;
 
-  const unread = state.notifications.filter(n => !n.read).length;
+  // 以前管理员查看成员界面时发出的通知不再显示、不计入未读
+  const unread = state.notifications.filter(n => !n.read && !isLegacyViewNotice(n.id)).length;
+  // 底部「任务」的角标与电脑端侧栏「任务中心」的角标是同一个数：本人还没有处理的逾期提醒（规则见 hooks/useOverdueReminders）
+  const { remindersOn, reminderItems, overdueCount, markAllRead, snoozeReminder, dismissReminder } = useOverdueReminders();
 
   const goTab = useCallback((t: ShellTab) => {
     if (t === 'tasks') { onPageChange('tasks'); return; }
@@ -94,22 +96,14 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
     if (currentPage !== 'dashboard') onPageChange('dashboard');
   }, [currentPage, onPageChange]);
 
-  /** 打开详情时等待页面挂载的延时 */
-  const openDetailTimers = useRef<number[]>([]);
   const openDetail = useCallback((id: string, type: 'goal' | 'project' | 'task') => {
     const page = pageForDetailType(type);
     const needNav = currentPage !== page;
     if (needNav) onPageChange(page);
-    // 页面挂载后再派发，确保监听器已就位。外壳卸载时取消还没到时间的延时，避免页面已经关闭后还去派发
-    openDetailTimers.current.push(window.setTimeout(() => {
-      window.dispatchEvent(new CustomEvent('tbh-open-detail', { detail: { itemId: id, itemType: type } }));
-    }, needNav ? 260 : 0));
+    // 目标页面还没有显示时它可能要加载一会儿（例如第一次打开任务页）：请求留给它，显示之后再打开
+    // （原来是固定等 0.26 秒。见 lib/openDetail）
+    requestOpenDetail(id, type, { forNextPage: needNav });
   }, [currentPage, onPageChange]);
-
-  useEffect(() => {
-    const timers = openDetailTimers.current;
-    return () => { timers.forEach(id => window.clearTimeout(id)); };
-  }, []);
 
   // 个人聚焦：「今日」页里的条目（业务优先级、逾期提示等）请求打开详情时，打开对应的那一条任务，不停留在任务列表
   useOpenDetailRequests(openDetail, isFeatureOn('focus') && currentPage === 'dashboard');
@@ -126,8 +120,8 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
         className={`flex flex-col items-center justify-center flex-1 h-full min-h-[56px] transition-colors ${active ? 'text-primary' : 'text-muted-foreground'}`}
       >
         <span className="relative">{icon}
-          {t === 'tasks' && unread > 0 && (
-            <span className="absolute -top-1 -right-2 min-w-[14px] h-[14px] flex items-center justify-center text-[9px] font-bold text-white bg-destructive rounded-full px-0.5">{unread > 9 ? '9+' : unread}</span>
+          {t === 'tasks' && overdueCount > 0 && (
+            <span data-testid="tab-badge-tasks" className="absolute -top-1 -right-2 min-w-[14px] h-[14px] flex items-center justify-center text-[9px] font-bold text-white bg-destructive rounded-full px-0.5">{overdueCount > 9 ? '9+' : overdueCount}</span>
           )}
         </span>
         <span className="text-[10px] mt-0.5">{label}</span>
@@ -198,29 +192,51 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
       <PWAInstallPrompt />
 
       {notifOpen && (
-        <NotificationSheet onClose={() => setNotifOpen(false)} onOpen={(id, type) => { setNotifOpen(false); openDetail(id, type); }} />
+        <NotificationSheet
+          onClose={() => setNotifOpen(false)}
+          onOpen={(id, type) => { setNotifOpen(false); openDetail(id, type); }}
+          remindersOn={remindersOn}
+          reminders={remindersOn ? reminderItems : []}
+          onMarkAllRead={markAllRead}
+          onSnoozeReminder={snoozeReminder}
+          onDismissReminder={dismissReminder}
+        />
       )}
     </div>
   );
 }
 
-function NotificationSheet({ onClose, onOpen }: { onClose: () => void; onOpen: (id: string, type: 'goal' | 'project' | 'task') => void }) {
+function NotificationSheet({ onClose, onOpen, remindersOn, reminders, onMarkAllRead, onSnoozeReminder, onDismissReminder }: {
+  onClose: () => void;
+  onOpen: (id: string, type: 'goal' | 'project' | 'task') => void;
+  /** 是否显示「提醒」一节（受功能开关控制） */
+  remindersOn: boolean;
+  /** 还没有处理的逾期提醒 */
+  reminders: InboxItem[];
+  /** 「全部已读」：通知全部标为已读，当时的逾期提醒也记为已读 */
+  onMarkAllRead: () => void;
+  onSnoozeReminder: (item: InboxItem, key: string) => void;
+  onDismissReminder: (item: InboxItem) => void;
+}) {
   const { state, dispatch } = useStore();
-  const list = [...state.notifications].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')).slice(0, 30);
+  // 以前管理员查看成员界面时发出的通知不再显示
+  const list = [...state.notifications].filter(n => !isLegacyViewNotice(n.id)).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')).slice(0, 30);
   return (
     <div className="fixed inset-0 z-[90] bg-black/40 flex items-end justify-center" onClick={onClose} role="dialog" aria-modal="true" aria-label="通知">
       <div className="bg-card w-full max-w-lg max-h-[75vh] rounded-t-2xl flex flex-col shadow-xl" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between p-4 border-b border-border">
-          <h2 className="text-base font-semibold">通知</h2>
+          <h2 className="text-base font-semibold">{remindersOn ? '通知与提醒' : '通知'}</h2>
           <div className="flex items-center gap-2">
-            {list.some(n => !n.read) && (
-              <button onClick={() => dispatch({ type: 'MARK_ALL_NOTIFICATIONS_READ' })} className="text-xs text-primary">全部已读</button>
+            {(list.some(n => !n.read) || reminders.length > 0) && (
+              <button onClick={onMarkAllRead} className="text-xs text-primary" data-testid="notif-mark-all">全部已读</button>
             )}
             <button onClick={onClose} className="p-1.5 rounded-md hover:bg-muted" aria-label="关闭"><X size={18} /></button>
           </div>
         </div>
         <div className="flex-1 overflow-y-auto divide-y divide-border">
-          {list.length === 0 && <p className="text-sm text-muted-foreground text-center py-10">暂无通知</p>}
+          {/* 逾期提醒（与电脑端的通知下拉共用同一节）：可以点开任务处理，也可以稍后提醒或忽略 */}
+          <ReminderSection reminders={reminders} comfortable onOpen={item => onOpen(item.taskId || item.detailId, 'task')} onSnooze={onSnoozeReminder} onDismiss={onDismissReminder} />
+          {list.length === 0 && reminders.length === 0 && <p className="text-sm text-muted-foreground text-center py-10">暂无通知</p>}
           {list.map(n => {
             const type = n.relatedType === 'goal' || n.relatedType === 'project' ? n.relatedType : 'task';
             return (

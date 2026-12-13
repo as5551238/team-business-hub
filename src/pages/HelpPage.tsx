@@ -7,10 +7,10 @@
  * 3. 重新查看新手引导：打开引导向导（新手引导不再自动出现，需要时在这里打开）
  * 4. 提交反馈：保存在本机，并给团队里的管理员发应用内通知（规则在 lib/helpFeedback.ts）
  *
- * 所有角色都能使用，电脑和手机上都一样。入口和本页受「帮助与更新说明」开关控制：
- * 开关关闭时入口不显示，直接打开地址时只看到一句未开启的说明。
+ * 只对管理员开放（入口和页面都是），电脑和手机上都一样。入口和本页还受「帮助与更新说明」开关控制：
+ * 开关关闭时入口不显示，管理员直接打开地址时只看到一句未开启的说明。
  */
-import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { Suspense, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { CircleHelp } from 'lucide-react';
 import { useStore } from '@/store/useStore';
@@ -18,9 +18,10 @@ import { useAssistantFeatures } from '@/lib/assistant/core';
 import { listUpdates } from '@/lib/updates';
 import { ROLE_GUIDES, guideForRole, guideRoleFor, type GuideRole } from '@/lib/roleGuides';
 import { HELP_FEEDBACK_MAX_LENGTH, feedbackNotifications, submitHelpFeedback } from '@/lib/helpFeedback';
+import { lazyLoad } from '@/lib/lazyLoad';
 
 // 引导向导按需加载：不点「重新查看新手引导」就不加载这部分代码
-const OnboardingWizard = lazy(() => import('@/components/OnboardingWizard').then(m => ({ default: m.OnboardingWizard })));
+const OnboardingWizard = lazyLoad(() => import('@/components/OnboardingWizard').then(m => ({ default: m.OnboardingWizard })));
 
 /** 卡片：标题加内容，四块内容共用同一种样式 */
 function Card({ id, title, children }: { id: string; title: string; children: ReactNode }) {

@@ -34,7 +34,7 @@ export type FeedbackNotification = Omit<Notification, 'read'> & { read?: boolean
 
 /**
  * 这条通知是不是「成员提交的使用反馈」。反馈通知没有关联事项：在通知列表里点一下只标记为已读，不跳转页面。
- * 其他通知（包括同样没有关联事项的同步失败、管理员查看记录等）点击后与原来一样处理。
+ * 其他通知（包括同样没有关联事项的同步失败等）点击后与原来一样处理。
  */
 export function isHelpFeedbackNotice(notice: Pick<Notification, 'id'>): boolean {
   return notice.id.startsWith(FEEDBACK_NOTICE_ID_PREFIX);

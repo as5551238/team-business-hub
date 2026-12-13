@@ -683,7 +683,8 @@ describe('习惯打卡（界面）', () => {
     expect(future.length).toBe(6 - weekdayIndex);
     // 已经过去的、今天之前的圆点都不是按钮，也都不是「还没到」
     const past = Array.from(dots).filter(dot => dot.querySelector('[role="img"]')?.getAttribute('aria-label')?.endsWith('未打卡'));
-    expect(past.length).toBe(weekdayIndex - 1); // 昨天已打卡，不算在「未打卡」里
+    // 昨天已打卡，不算在「未打卡」里；周一时这一周还没有今天之前的日子
+    expect(past.length).toBe(Math.max(0, weekdayIndex - 1));
   });
 
   it('今天的圆点：点一下打卡，再点一下取消；打卡记录只写进本机的个人空间', () => {

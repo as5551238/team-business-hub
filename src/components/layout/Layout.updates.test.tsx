@@ -4,6 +4,8 @@
  * - 离线横幅关闭后，侧边栏底部的「网络离线」一行可以点击，点一下重新显示横幅
  * - 电脑端右上角悬浮的「新建」按钮：受「工作台合并」开关控制，点开后打开快速新建窗口并预设类型
  * - 布局切换放在侧边栏底部，默认是现有布局
+ * - 任务中心的角标是逾期提醒，通知下拉里有「提醒」一节；「逾期提醒」开关关闭后恢复原样
+ * - 以前管理员查看成员界面时发出的通知不再显示
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -14,6 +16,8 @@ import { ensureAppStateDefaults } from '@/store/types';
 import { setFeature, setMaster } from '@/lib/assistant/core';
 import { toLocalDateISO } from '@/lib/localDate';
 import { dismissOfflineBanner, isOfflineBannerDismissed, resetOfflineBanner } from '@/lib/offlineBanner';
+import { OPEN_DETAIL_EVENT, openPendingDetail } from '@/lib/openDetail';
+import { dismissItem, inboxStorage } from '@/lib/inboxModel';
 
 // jsdom 没有 matchMedia：侧边栏宽度、主题和「是否已安装」的检测会用到，这里替换成空实现
 Object.defineProperty(window, 'matchMedia', {
@@ -76,6 +80,7 @@ beforeEach(() => {
   setMaster(true);
   setFeature('help', true);
   setFeature('wbmerge', true);
+  setFeature('reminders', true);
   mockConnectionMode = 'local';
   resetOfflineBanner();
   Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1280 });
@@ -314,5 +319,118 @@ describe('布局切换放在侧边栏底部', () => {
     const view = renderLayout();
     const sidebar = view.container.querySelector('aside') as HTMLElement;
     expect(within(sidebar).queryByTestId('nav-layout-switch')).toBeNull();
+  });
+});
+
+describe('逾期提醒：开关关闭后恢复原样', () => {
+  const task = (id: string, patch: Partial<Task>): Task => ({
+    id, title: id, description: '', projectId: null, goalId: null, parentId: null, status: 'todo', priority: 'medium', leaderId: 'li',
+    supporterIds: [], tags: [], category: '', appType: 'personal', startDate: null, dueDate: null, reminderDate: null, completedAt: null,
+    subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none', blockedBy: [], sprintId: null, discussionThreadId: null,
+    summary: '', teamId: '__default__', createdAt: AT, updatedAt: AT, ...patch,
+  });
+  const now = Date.now();
+  const overdue = (id: string) => task(id, { dueDate: dayFrom(now, -3) });
+
+  /** 原来的样子：角标是本人逾期任务的数量，通知下拉的标题是「通知」，里面没有「提醒」一节 */
+  function expectOriginal() {
+    const view = renderLayout();
+    const sidebar = view.container.querySelector('aside') as HTMLElement;
+    expect(within(sidebar).getByRole('button', { name: /任务中心/ }).textContent).toContain('1');
+    fireEvent.click(screen.getByRole('button', { name: '通知' }));
+    const list = screen.getByRole('region', { name: '通知列表' });
+    expect(within(list).getByText('通知')).toBeTruthy();
+    expect(within(list).queryByTestId('reminder-list')).toBeNull();
+    expect(within(list).queryByTestId('notif-mark-all')).toBeNull();
+    expect(list.textContent).toContain('暂无通知');
+  }
+
+  it('「逾期提醒」开关关闭：恢复原来的角标和通知下拉，「忽略」过的任务也照常计数', () => {
+    setFeature('reminders', false);
+    dismissItem({ id: 'overdue-1', kind: 'overdue', title: '', detailType: 'task', detailId: 'overdue-1', taskId: 'overdue-1', commentId: null, priority: 1, goalId: null, goalTitle: null, goalProgress: null } as never, inboxStorage('li'));
+    mockState = baseState({ tasks: [overdue('overdue-1')] });
+    expectOriginal();
+  });
+
+  it('新功能总开关关闭：同样恢复原样', () => {
+    setMaster(false);
+    mockState = baseState({ tasks: [overdue('overdue-1')] });
+    expectOriginal();
+    setMaster(true);
+  });
+
+  it('开关打开时，「忽略」过的任务不再计数', () => {
+    setFeature('reminders', true);
+    dismissItem({ id: 'overdue-1', kind: 'overdue', title: '', detailType: 'task', detailId: 'overdue-1', taskId: 'overdue-1', commentId: null, priority: 1, goalId: null, goalTitle: null, goalProgress: null } as never, inboxStorage('li'));
+    const view = renderLayout();
+    const sidebar = view.container.querySelector('aside') as HTMLElement;
+    expect(within(sidebar).getByRole('button', { name: /任务中心/ }).textContent).not.toContain('1');
+  });
+});
+
+describe('逾期提醒：「全部已读」与打开任务', () => {
+  const task = (id: string): Task => ({
+    id, title: id, description: '', projectId: null, goalId: null, parentId: null, status: 'todo', priority: 'medium', leaderId: 'li',
+    supporterIds: [], tags: [], category: '', appType: 'personal', startDate: null, dueDate: dayFrom(Date.now(), -3), reminderDate: null, completedAt: null,
+    subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none', blockedBy: [], sprintId: null, discussionThreadId: null,
+    summary: '', teamId: '__default__', createdAt: AT, updatedAt: AT,
+  });
+
+  it('24 小时内连续两次点「全部已读」：之前已读的提醒不会重新出现', () => {
+    mockState = baseState({ tasks: [task('overdue-a')] });
+    const view = renderLayout();
+    const sidebar = view.container.querySelector('aside') as HTMLElement;
+    const badge = () => within(sidebar).getByRole('button', { name: /任务中心/ }).textContent;
+    expect(badge()).toContain('1');
+    fireEvent.click(screen.getByRole('button', { name: '通知' }));
+    fireEvent.click(screen.getByTestId('notif-mark-all'));
+    expect(badge()).not.toContain('1');
+    // 之后又有一项逾期：只计数新的这一项
+    mockState = baseState({ tasks: [task('overdue-a'), task('overdue-b')] });
+    view.rerender(<Layout currentPage="dashboard" onPageChange={vi.fn()} currentUser={MEMBER}>页面内容</Layout>);
+    expect(badge()).toContain('1');
+    // 通知下拉还开着，直接再点一次「全部已读」：两项都不计数，而不是变回 2
+    fireEvent.click(screen.getByTestId('notif-mark-all'));
+    expect(badge()).not.toContain('1');
+    expect(badge()).not.toContain('2');
+  });
+
+  it('以前管理员查看成员界面时发出的通知不再显示，也不计入未读', () => {
+    mockState = baseState({ notifications: [{ id: 'view-1700000000000', type: 'assigned', title: '管理员查看了你的个人界面', message: '', relatedId: '', relatedType: 'note', memberId: 'boss', read: false, createdAt: '2026-12-09T08:00:00.000Z' }] });
+    const view = renderLayout();
+    const sidebar = view.container.querySelector('aside') as HTMLElement;
+    expect(within(sidebar).queryByText('1')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '通知' }));
+    expect(screen.queryByText('管理员查看了你的个人界面')).toBeNull();
+  });
+
+  it('点提醒标题：任务页不是当前页面时，请求留给任务页，等它显示后再打开这条任务', () => {
+    mockState = baseState({ tasks: [task('overdue-1')] });
+    const onPageChange = vi.fn();
+    renderLayout('dashboard', onPageChange);
+    fireEvent.click(screen.getByRole('button', { name: '通知' }));
+    fireEvent.click(screen.getByTestId('reminder-open'));
+    expect(onPageChange).toHaveBeenCalledWith('tasks');
+    // 任务页显示出来（开始监听）时取回这个请求
+    const open = vi.fn();
+    openPendingDetail('task', open);
+    expect(open).toHaveBeenCalledWith('overdue-1');
+  });
+
+  it('已经停在任务页时点提醒标题：立即打开这条任务，请求不留给下一个页面', () => {
+    mockState = baseState({ tasks: [task('overdue-1')] });
+    const listener = vi.fn();
+    window.addEventListener(OPEN_DETAIL_EVENT, listener);
+    try {
+      renderLayout('tasks', vi.fn());
+      fireEvent.click(screen.getByRole('button', { name: '通知' }));
+      fireEvent.click(screen.getByTestId('reminder-open'));
+      expect(listener).toHaveBeenCalledTimes(1);
+      const open = vi.fn();
+      openPendingDetail('task', open);
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener(OPEN_DETAIL_EVENT, listener);
+    }
   });
 });

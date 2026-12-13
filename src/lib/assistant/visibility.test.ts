@@ -1,7 +1,7 @@
 /** 界面分层：可见范围、管理员查看成员界面（不留记录）、团队节奏 */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach } from 'vitest';
 import {
-  isTeamTask, isPersonalTask, canViewMember, rangeFromViewing, visibleTasks, recordMemberView, loadMemberViews, viewsOf, isLegacyViewNotice,
+  isTeamTask, isPersonalTask, canViewMember, rangeFromViewing, visibleTasks, clearLegacyMemberViews, isLegacyViewNotice,
   teamRhythm, rhythmMessage, PERSONAL_TAG,
 } from './visibility';
 
@@ -70,21 +70,28 @@ describe('统一的可见范围判断', () => {
 });
 
 describe('管理员查看成员界面不留记录', () => {
-  it('查看成员的界面不会保存查看记录，也查不到任何记录', () => {
-    const now = new Date('2026-12-05T21:05:00');
-    expect(recordMemberView(member, 'u2', now)).toBe(false);
-    expect(recordMemberView(member, 'u2', new Date('2026-12-06T08:00:00'))).toBe(false);
-    expect(localStorage.getItem('tbh-member-views')).toBeNull();
-    expect(loadMemberViews()).toEqual([]);
-    expect(viewsOf('u2')).toEqual([]);
-  });
-  it('以前保存过的查看记录会被清除；损坏的旧内容也能安全处理', () => {
+  it('以前保存在本机的查看记录会被清除；没有记录、内容损坏时都能安全处理', () => {
+    expect(clearLegacyMemberViews()).toBeUndefined();
     localStorage.setItem('tbh-member-views', JSON.stringify([{ at: '2026-12-05T00:00:00.000Z', who: 'u9', whoName: 'x', target: 'u2' }]));
-    expect(loadMemberViews()).toEqual([]);
+    clearLegacyMemberViews();
     expect(localStorage.getItem('tbh-member-views')).toBeNull();
     localStorage.setItem('tbh-member-views', '"坏"');
-    expect(loadMemberViews()).toEqual([]);
-    expect(viewsOf('u2')).toEqual([]);
+    clearLegacyMemberViews();
+    expect(localStorage.getItem('tbh-member-views')).toBeNull();
+  });
+
+  it('浏览器不允许访问存储时不清除，也不报错', () => {
+    const spy = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('blocked'); });
+    expect(() => clearLegacyMemberViews()).not.toThrow();
+    spy.mockRestore();
+  });
+
+  it('清除时只动查看记录这一项，别的本机数据不受影响', () => {
+    localStorage.setItem('tbh-member-views', '[]');
+    localStorage.setItem('tbh-reminders-ack', '[]');
+    clearLegacyMemberViews();
+    expect(localStorage.getItem('tbh-member-views')).toBeNull();
+    expect(localStorage.getItem('tbh-reminders-ack')).toBe('[]');
   });
   it('认得出以前查看成员界面时发出的站内通知', () => {
     expect(isLegacyViewNotice('view-abc123')).toBe(true);

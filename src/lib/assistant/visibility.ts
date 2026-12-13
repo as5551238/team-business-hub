@@ -10,7 +10,6 @@
  * 说明：目前团队数据仍会同步到每个人的浏览器，这里的过滤是界面层面的。
  * 要做到数据层面的私密，需要服务端按人下发（第二阶段）。
  */
-import { loadJSON, saveJSON, todayISO } from './core';
 
 export interface VisibilityTask {
   id: string; title?: string; status?: string; dueDate?: string | null; completedAt?: string | null;
@@ -56,22 +55,17 @@ export function visibleTasks(tasks: VisibilityTask[], viewer: VisibilityViewer, 
 }
 
 /* ================= 管理员查看成员界面（不留记录） ================= */
-export interface MemberViewRecord { at: string; who: string; whoName: string; target: string }
 const VIEWS_KEY = 'tbh-member-views';
 
 /**
  * 产品决定（2026-12-13）：管理员查看成员的个人界面不留记录——本机不保存查看记录，也不给对方发通知。
- * 以前保存过的记录在这里顺手清除。下面几个函数保留原名，方便各处的调用保持不变。
+ * 以前的版本在本机保存过查看记录，现在已经没有用处：打开应用时调用这个函数清除。
  */
-export function loadMemberViews(): MemberViewRecord[] {
+export function clearLegacyMemberViews(): void {
   try { localStorage.removeItem(VIEWS_KEY); } catch { /* 存储不可用时忽略 */ }
-  return [];
 }
-/** 不再记录查看；始终返回 false（表示没有产生新记录）。参数保留是为了各处的调用写法不变 */
-export function recordMemberView(_viewer?: VisibilityViewer, _targetId?: string, _now?: Date): boolean { return false; }
-/** 没有查看记录 */
-export function viewsOf(_targetId?: string): MemberViewRecord[] { return []; }
-/** 以前查看成员界面时发出的站内通知（现已不再产生）；界面上不再显示这类通知 */
+
+/** 以前管理员查看成员界面时发出的站内通知（现已不再产生）；界面上不再显示这类通知，也不计入未读 */
 export function isLegacyViewNotice(id: string): boolean { return typeof id === 'string' && id.startsWith('view-'); }
 
 /* ================= 团队节奏（管理员按人查看） ================= */

@@ -62,6 +62,28 @@ describe('只有管理员才能打开的页面', () => {
   });
 });
 
+describe('帮助与更新说明只对管理员开放', () => {
+  it('员工、经理和没有登录的人不能打开；管理员可以。不受「个人聚焦」开关和总开关影响', () => {
+    expect(canOpenPage(admin, 'help')).toBe(true);
+    expect(canOpenPage(member, 'help')).toBe(false);
+    expect(canOpenPage(manager, 'help')).toBe(false);
+    expect(canOpenPage(leader, 'help')).toBe(false);
+    expect(canOpenPage(null, 'help')).toBe(false);
+    setFeature('focus', false);
+    expect(canOpenPage(member, 'help')).toBe(false);
+    expect(canOpenPage(admin, 'help')).toBe(true);
+    setFeature('focus', true);
+    setMaster(false);
+    expect(canOpenPage(member, 'help')).toBe(false);
+    setMaster(true);
+  });
+
+  it('导航入口：非管理员看不到它，管理员看得到', () => {
+    expect(visibleNavPages(member, ['tasks', 'help', 'goals'])).toEqual(['tasks', 'goals']);
+    expect(visibleNavPages(admin, ['tasks', 'help', 'goals'])).toEqual(['tasks', 'help', 'goals']);
+  });
+});
+
 describe('工作台页签', () => {
   it('业务现况、风险智能：非管理员不能使用', () => {
     for (const tab of ['business', 'riskAI']) {

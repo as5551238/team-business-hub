@@ -1,8 +1,11 @@
-import { useState, useEffect, useRef, useCallback, lazy, Suspense, Component, useMemo, type ReactNode, type ErrorInfo } from 'react';
+import { useState, useEffect, useRef, useCallback, Suspense, Component, useMemo, type ReactNode, type ErrorInfo } from 'react';
+import { lazyLoad } from '@/lib/lazyLoad';
 // 新增层的全局监听：按需加载，首屏只多加载功能开关
-const AssistantBridge = lazy(() => import('@/components/assistant/AssistantBridge').then(m => ({ default: m.AssistantBridge })));
+const AssistantBridge = lazyLoad(() => import('@/components/assistant/AssistantBridge').then(m => ({ default: m.AssistantBridge })));
 import { isFeatureOn } from '@/lib/assistant/core';
 import { canOpenPage } from '@/lib/assistant/scope';
+import { clearLegacyMemberViews } from '@/lib/assistant/visibility';
+import { LoadErrorNotice } from '@/components/LoadErrorNotice';
 import { AdminOnlyNotice } from '@/components/assistant/AdminOnlyNotice';
 import { KEEP_OPTIONS, readLoginState, isLoginValid, persistLogin, clearLoginState, hasDevicePassword, verifyDevicePassword, getKeepChoice, type KeepChoice } from '@/lib/assistant/loginPrefs';
 // 账号密码（所有设备一致）：规则与云端调用，以及「设置密码 / 输入密码」界面
@@ -10,10 +13,10 @@ import { passwordRequired, fetchPasswordStatus, markPasswordChecked, PASSWORD_UN
 import { PasswordStep, SessionPasswordGate, LoginNoticeBar, setLoginNotice } from '@/components/account/PasswordStep';
 // 通行凭证：登录后取得，保存在本机，之后每次请求都带上
 import { obtainTicket, loadTicket, TICKET_UNAVAILABLE_TEXT, type IssueTicketResult } from '@/lib/appTicket';
-const BusinessLoopPage = lazy(() => import('@/pages/BusinessLoopPage'));
-const AgentHubPage = lazy(() => import('@/pages/AgentHubPage'));
+const BusinessLoopPage = lazyLoad(() => import('@/pages/BusinessLoopPage'));
+const AgentHubPage = lazyLoad(() => import('@/pages/AgentHubPage'));
 // 「伙伴」页面只在优化布局下进入；按需加载，现有布局不会加载它的代码
-const Partner = lazy(() => import('@/pages/Partner'));
+const Partner = lazyLoad(() => import('@/pages/Partner'));
 import Layout from '@/components/layout/Layout';
 import { initSentry, setSentryUser, clearSentryUser } from '@/lib/sentry';
 import { DegradedBanner } from '@/components/DegradedMode';
@@ -24,23 +27,23 @@ import { startAutomaton, stopAutomaton } from '@/lib/ai/aiAutomaton';
 import { initNativeFeatures } from '@/lib/nativeBridge';
 import { initSwUpdateGuard } from '@/lib/swUpdate';
 import { getNavLayout } from '@/lib/navLayout';
-const Dashboard = lazy(() => import('@/pages/Dashboard'));
-const Goals = lazy(() => import('@/pages/Goals'));
-const Projects = lazy(() => import('@/pages/Projects'));
-const Tasks = lazy(() => import('@/pages/Tasks'));
-const Insight = lazy(() => import('@/pages/Insight'));
-const Knowledge = lazy(() => import('@/pages/Knowledge'));
-const Admin = lazy(() => import('@/pages/Admin'));
-const Health = lazy(() => import('@/pages/Health'));
-const PrivacyPage = lazy(() => import('@/pages/PrivacyPage').then(m => ({ default: m.PrivacyPage })));
-const ConsentDialog = lazy(() => import('@/pages/PrivacyPage').then(m => ({ default: m.ConsentDialog })));
-// 帮助与更新说明：所有角色都能用；开关关闭时页面里只显示一句未开启的说明
-const HelpPage = lazy(() => import('@/pages/HelpPage'));
+const Dashboard = lazyLoad(() => import('@/pages/Dashboard'));
+const Goals = lazyLoad(() => import('@/pages/Goals'));
+const Projects = lazyLoad(() => import('@/pages/Projects'));
+const Tasks = lazyLoad(() => import('@/pages/Tasks'));
+const Insight = lazyLoad(() => import('@/pages/Insight'));
+const Knowledge = lazyLoad(() => import('@/pages/Knowledge'));
+const Admin = lazyLoad(() => import('@/pages/Admin'));
+const Health = lazyLoad(() => import('@/pages/Health'));
+const PrivacyPage = lazyLoad(() => import('@/pages/PrivacyPage').then(m => ({ default: m.PrivacyPage })));
+const ConsentDialog = lazyLoad(() => import('@/pages/PrivacyPage').then(m => ({ default: m.ConsentDialog })));
+// 帮助与更新说明：只对管理员开放（入口和页面都是）；开关关闭时页面里只显示一句未开启的说明
+const HelpPage = lazyLoad(() => import('@/pages/HelpPage'));
 // 供应商打开的质量问题链接页面（地址是 #/q/随机串）：供应商不用登录，也不进入团队的应用；按需加载
-const SupplierSharePage = lazy(() => import('@/components/quality/SupplierSharePage'));
+const SupplierSharePage = lazyLoad(() => import('@/components/quality/SupplierSharePage'));
 import { supplierShareTokenFromHash } from '@/lib/qualityShare';
 import { StoreProvider, useStore } from '@/store/useStore';
-import { UserPlus, LogIn, Phone, MessageCircle, Mail, ArrowRight, Search, RefreshCw, Users, Key, Building2 } from 'lucide-react';
+import { UserPlus, LogIn, Phone, MessageCircle, Mail, ArrowRight, Search, Users, Key, Building2 } from 'lucide-react';
 import { setCurrentTeamId } from '@/store/supabase';
 import { setRLSContext, getSupabaseClient, refreshSupabaseHeaders } from '@/supabase/client';
 import { wechatOAuthLogin, phoneOtpLogin, emailMagicLink } from '@/lib/authBridge';
@@ -54,7 +57,7 @@ class PageErrorBoundary extends Component<{ children: ReactNode; name: string },
   }
   render() {
     if (this.state.hasError) {
-      return <div className="flex flex-col items-center justify-center h-full gap-3 text-muted-foreground p-6"><div className="text-3xl">⚠️</div><div className="text-sm font-medium">{this.props.name} 页面加载出错</div><div className="text-xs text-red-500 bg-red-50 rounded-lg px-3 py-2 max-w-lg text-center break-all">{this.state.error?.message || '未知错误'}</div><button onClick={() => { this.setState({ hasError: false, error: null }); }} className="flex items-center gap-1.5 px-3 py-1.5 text-xs border border-border rounded-lg hover:bg-muted"><RefreshCw size={14} /> 重试</button></div>;
+      return <LoadErrorNotice name={this.props.name} error={this.state.error} className="h-full" onRetry={() => this.setState({ hasError: false, error: null })} />;
     }
     return this.props.children;
   }
@@ -812,10 +815,11 @@ function AppInner({ loggedIn }: { loggedIn: string }) {
   // Member users default to personal view (viewingMemberId = own ID), set during login
 
   /**
-   * 只对管理员开放的页面（管理中心、整体业务、Agent 协作）。
-   * 「个人聚焦与可见范围」开关打开后，其他角色直接访问地址时只看到一句说明，不加载页面内容，所以不会报错。
+   * 只对管理员开放的页面（管理中心、整体业务、Agent 协作、帮助与更新说明）。
+   * 前三个在「个人聚焦与可见范围」开关打开后才限定管理员；「帮助与更新说明」始终只对管理员开放。
+   * 其他角色直接访问地址时只看到一句说明，不加载页面内容，所以不会报错。
    */
-  function adminOnlyPage(page: 'admin' | 'biz' | 'agents', pageElement: ReactNode) {
+  function adminOnlyPage(page: 'admin' | 'biz' | 'agents' | 'help', pageElement: ReactNode) {
     return canOpenPage(state.currentUser, page) ? pageElement : <AdminOnlyNotice />;
   }
 
@@ -830,7 +834,7 @@ function AppInner({ loggedIn }: { loggedIn: string }) {
       case 'admin': return adminOnlyPage('admin', <Admin />);
       case 'health': return <Health />;
       case 'privacy': return <PrivacyPage onBack={() => navigateTo('dashboard')} />;
-      case 'help': return <HelpPage />;
+      case 'help': return adminOnlyPage('help', <HelpPage />);
       case 'biz': return adminOnlyPage('biz', <BusinessLoopPage />);
       case 'agents': return adminOnlyPage('agents', <AgentHubPage />);
       // 「伙伴」只在优化布局渲染；现有布局下万一地址是 #/partner，按工作台显示
@@ -991,6 +995,8 @@ function AppShell() {
   // 登录自主开启时，登录状态可能在会话存储里（「不保持」），所以从统一的位置读取
   // 应用启动时就把主题和施耐德2027 的图层写到页面根元素上，不依赖界面上是否显示了某个组件
   useEffect(() => startThemeRootSync(), []);
+  // 以前「管理员查看成员界面」留在本机的记录已经不再需要，打开应用时清除
+  useEffect(() => { clearLegacyMemberViews(); }, []);
   const [loggedIn, setLoggedIn] = useState<string | null>(() => { try { return isFeatureOn('login') ? (readLoginState()?.userId ?? null) : localStorage.getItem(LOGIN_KEY); } catch { return null; } });
   // 成长值等个人数据按账号保存：登录、切换用户、退出登录时更新归属
   useEffect(() => { setPersonalDataOwner(loggedIn); }, [loggedIn]);

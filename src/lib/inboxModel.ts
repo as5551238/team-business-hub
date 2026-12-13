@@ -60,6 +60,36 @@ function writeMap(key: string, map: Record<string, number>, storage?: StorageLik
 export function getSnoozeMap(storage?: StorageLike): Record<string, number> { return readMap(SNOOZE_KEY, storage); }
 export function getDismissMap(storage?: StorageLike): Record<string, number> { return readMap(DISMISS_KEY, storage); }
 
+/** 「条目 → 时间」的两份记录合成一份（以新的为准）；旧的那份读不出来时只用新的 */
+function mergeMaps(legacy: string, next: string): string {
+  try {
+    const older: unknown = JSON.parse(legacy);
+    if (!older || typeof older !== 'object' || Array.isArray(older)) return next;
+    return JSON.stringify({ ...(older as Record<string, unknown>), ...JSON.parse(next) });
+  } catch { return next; }
+}
+
+/**
+ * 按账号分开的存储：「稍后提醒」「忽略」的记录属于各个账号，共用一台电脑时互不影响
+ * （同一条提醒对不同的人可以有不同的处理）。
+ * 以前按浏览器保存的记录（没有账号后缀）仍然有效：这个账号还没有自己的记录时沿用旧的；
+ * 这个账号第一次写入时以旧记录为基础，所以以前「忽略」过的条目不会重新出现。
+ */
+export function inboxStorage(userId?: string): StorageLike {
+  const suffix = userId ? `:u:${userId}` : '';
+  if (!suffix) return localStorage;
+  const scoped = (key: string) => key + suffix;
+  return {
+    getItem: (key: string) => localStorage.getItem(scoped(key)) ?? localStorage.getItem(key),
+    setItem: (key: string, value: string) => {
+      const legacy = localStorage.getItem(key);
+      const first = !!legacy && localStorage.getItem(scoped(key)) === null;
+      localStorage.setItem(scoped(key), first ? mergeMaps(legacy, value) : value);
+    },
+    removeItem: (key: string) => localStorage.removeItem(scoped(key)),
+  };
+}
+
 /** 稍后选项 → 目标时间戳 */
 export const SNOOZE_OPTIONS: { key: string; label: string; hours: number }[] = [
   { key: '3h', label: '3 小时后', hours: 3 },

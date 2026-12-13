@@ -1,4 +1,4 @@
-import { useState, lazy, Suspense, useEffect } from 'react';
+import { useState, Suspense, useEffect } from 'react';
 import { Users, Wrench, Calendar, Settings as SettingsIcon, GitBranch, Zap, Globe, Target, Bot, Server, Shield, BarChart3, Terminal, CreditCard, RotateCcw, Store, ShieldCheck, Radio, LayoutTemplate, ChevronDown, ChevronRight, FileText } from 'lucide-react';
 import type { AdminTab } from './admin/constants';
 import { useStore } from '@/store/useStore';
@@ -6,28 +6,29 @@ import { TabErrorBoundary, TabLoader } from '@/components/TabErrorBoundary';
 import { isAdminRole, isManagerRole } from '@/lib/roleUtils';
 import { useNavLayout } from '@/lib/navLayout';
 import { AdminRelocationGuide } from '@/components/partner/AdminRelocationGuide';
+import { lazyLoad } from '@/lib/lazyLoad';
 
-const TeamTab = lazy(() => import('./admin/TeamTab').then(m => ({ default: m.TeamTab })));
-const ToolboxTab = lazy(() => import('./admin/ToolboxTab').then(m => ({ default: m.ToolboxTab })));
-const ScheduleTab = lazy(() => import('./admin/ScheduleTab').then(m => ({ default: m.ScheduleTab })));
-const SettingsTab = lazy(() => import('./admin/SettingsTab').then(m => ({ default: m.SettingsTab })));
-const FlowConfigTab = lazy(() => import('./admin/FlowConfigTab').then(m => ({ default: m.FlowConfigTab })));
-const AutomationTab = lazy(() => import('./admin/AutomationTab').then(m => ({ default: m.AutomationTab })));
-const IntegrationsTab = lazy(() => import('./admin/IntegrationsTab').then(m => ({ default: m.IntegrationsTab })));
-const KpiTab = lazy(() => import('./admin/KpiTab').then(m => ({ default: m.KpiTab })));
-const AgentAuditTab = lazy(() => import('./admin/AgentAuditTab').then(m => ({ default: m.AgentAuditTab })));
-const DeployTab = lazy(() => import('./admin/DeployTab').then(m => ({ default: m.DeployTab })));
-const RiskRadarTab = lazy(() => import('./admin/RiskRadarTab').then(m => ({ default: m.RiskRadarTab })));
-const TeamLoadTab = lazy(() => import('./admin/TeamLoadTab').then(m => ({ default: m.TeamLoadTab })));
-const McpToolsTab = lazy(() => import('./admin/McpToolsTab').then(m => ({ default: m.McpToolsTab })));
-const BillingTab = lazy(() => import('./admin/BillingTab').then(m => ({ default: m.BillingTab })));
-const RetroTrackingTab = lazy(() => import('./admin/RetroTrackingTab').then(m => ({ default: m.RetroTrackingTab })));
-const AgentMarketplaceTab = lazy(() => import('./admin/AgentMarketplaceTab').then(m => ({ default: m.AgentMarketplaceTab })));
-const ComplianceBaselineTab = lazy(() => import('./admin/ComplianceBaselineTab').then(m => ({ default: m.ComplianceBaselineTab })));
-const CollabTab = lazy(() => import('./admin/CollabTab').then(m => ({ default: m.CollabTab })));
-const TemplateMarketTab = lazy(() => import('./admin/TemplateMarketTab').then(m => ({ default: m.TemplateMarketTab })));
-const AutomatonTab = lazy(() => import('./admin/AutomatonTab').then(m => ({ default: m.AutomatonTab })));
-const PrivacySection = lazy(() => import('@/pages/PrivacyPage').then(m => ({ default: m.PrivacyPage })));
+const TeamTab = lazyLoad(() => import('./admin/TeamTab').then(m => ({ default: m.TeamTab })));
+const ToolboxTab = lazyLoad(() => import('./admin/ToolboxTab').then(m => ({ default: m.ToolboxTab })));
+const ScheduleTab = lazyLoad(() => import('./admin/ScheduleTab').then(m => ({ default: m.ScheduleTab })));
+const SettingsTab = lazyLoad(() => import('./admin/SettingsTab').then(m => ({ default: m.SettingsTab })));
+const FlowConfigTab = lazyLoad(() => import('./admin/FlowConfigTab').then(m => ({ default: m.FlowConfigTab })));
+const AutomationTab = lazyLoad(() => import('./admin/AutomationTab').then(m => ({ default: m.AutomationTab })));
+const IntegrationsTab = lazyLoad(() => import('./admin/IntegrationsTab').then(m => ({ default: m.IntegrationsTab })));
+const KpiTab = lazyLoad(() => import('./admin/KpiTab').then(m => ({ default: m.KpiTab })));
+const AgentAuditTab = lazyLoad(() => import('./admin/AgentAuditTab').then(m => ({ default: m.AgentAuditTab })));
+const DeployTab = lazyLoad(() => import('./admin/DeployTab').then(m => ({ default: m.DeployTab })));
+const RiskRadarTab = lazyLoad(() => import('./admin/RiskRadarTab').then(m => ({ default: m.RiskRadarTab })));
+const TeamLoadTab = lazyLoad(() => import('./admin/TeamLoadTab').then(m => ({ default: m.TeamLoadTab })));
+const McpToolsTab = lazyLoad(() => import('./admin/McpToolsTab').then(m => ({ default: m.McpToolsTab })));
+const BillingTab = lazyLoad(() => import('./admin/BillingTab').then(m => ({ default: m.BillingTab })));
+const RetroTrackingTab = lazyLoad(() => import('./admin/RetroTrackingTab').then(m => ({ default: m.RetroTrackingTab })));
+const AgentMarketplaceTab = lazyLoad(() => import('./admin/AgentMarketplaceTab').then(m => ({ default: m.AgentMarketplaceTab })));
+const ComplianceBaselineTab = lazyLoad(() => import('./admin/ComplianceBaselineTab').then(m => ({ default: m.ComplianceBaselineTab })));
+const CollabTab = lazyLoad(() => import('./admin/CollabTab').then(m => ({ default: m.CollabTab })));
+const TemplateMarketTab = lazyLoad(() => import('./admin/TemplateMarketTab').then(m => ({ default: m.TemplateMarketTab })));
+const AutomatonTab = lazyLoad(() => import('./admin/AutomatonTab').then(m => ({ default: m.AutomatonTab })));
+const PrivacySection = lazyLoad(() => import('@/pages/PrivacyPage').then(m => ({ default: m.PrivacyPage })));
 
 // --- Grouped tab structure: 5 sections instead of 19 flat tabs ---
 interface TabItem { key: AdminTab; label: string; icon: typeof Users }

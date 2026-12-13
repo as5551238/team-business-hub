@@ -13,7 +13,7 @@ export const SHELL_TABS: readonly ShellTab[] = ['today', 'tasks', 'assistant', '
 
 /**
  * 不在底部导航、需要从「我的」或今日进入的页面。
- * biz（整体业务）/ agents（Agent 协作）是新增模块，help（帮助与更新说明）是所有角色都能用的页面，
+ * biz（整体业务）/ agents（Agent 协作）是新增模块，help（帮助与更新说明）只对管理员开放，
  * 它们的入口都受「新功能开关」控制，关闭开关后「我的」里不显示入口；
  * 但它们必须登记在此，否则移动端打开对应地址时会被当作「今日」处理。
  */

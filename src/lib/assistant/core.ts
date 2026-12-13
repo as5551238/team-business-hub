@@ -8,9 +8,9 @@
 import { useSyncExternalStore } from 'react';
 import { toLocalDateISO } from '@/lib/localDate';
 
-export type FeatureKey = 'greet' | 'prio' | 'align' | 'prog' | 'succ' | 'grow' | 'ext' | 'biz' | 'agents' | 'login' | 'greetPlus' | 'layers' | 'rhythm' | 'focus' | 'qcase' | 'tpl' | 'help' | 'batch' | 'wbmerge' | 'acpwd' | 'qshare' | 'appearance' | 'sideCounts';
+export type FeatureKey = 'greet' | 'prio' | 'align' | 'prog' | 'succ' | 'grow' | 'ext' | 'biz' | 'agents' | 'login' | 'greetPlus' | 'layers' | 'rhythm' | 'focus' | 'qcase' | 'tpl' | 'help' | 'batch' | 'wbmerge' | 'acpwd' | 'qshare' | 'appearance' | 'sideCounts' | 'reminders';
 
-export const FEATURE_KEYS: readonly FeatureKey[] = ['greet', 'prio', 'align', 'prog', 'succ', 'grow', 'ext', 'biz', 'agents', 'login', 'greetPlus', 'layers', 'rhythm', 'focus', 'qcase', 'tpl', 'help', 'batch', 'wbmerge', 'acpwd', 'qshare', 'appearance', 'sideCounts'];
+export const FEATURE_KEYS: readonly FeatureKey[] = ['greet', 'prio', 'align', 'prog', 'succ', 'grow', 'ext', 'biz', 'agents', 'login', 'greetPlus', 'layers', 'rhythm', 'focus', 'qcase', 'tpl', 'help', 'batch', 'wbmerge', 'acpwd', 'qshare', 'appearance', 'sideCounts', 'reminders'];
 
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
   greet: '开场问候',
@@ -36,6 +36,7 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   qshare: '供应商链接',
   appearance: '「外观」入口（新布局）',
   sideCounts: '侧栏显示进行中的目标、项目数量',
+  reminders: '逾期提醒（任务中心角标与通知里的「提醒」）',
 };
 
 const FLAGS_KEY = 'tbh-assistant-features';

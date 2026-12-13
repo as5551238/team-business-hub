@@ -2,7 +2,7 @@
  * 微信 / 飞书内嵌的简化布局（H5Layout）
  *
  * - 知识库页签的笔记列表和数量角标不含质量问题库的记录（开关打开时）
- * - 「我的」里有「帮助与更新说明」入口，受同名开关控制；打开后可以返回
+ * - 「我的」里有「帮助与更新说明」入口，只对管理员显示，并受同名开关控制；打开后可以返回
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -83,6 +83,11 @@ describe('简化布局：帮助与更新说明的入口', () => {
     fireEvent.click(screen.getByRole('button', { name: '返回' }));
     expect(screen.queryByTestId('help-page')).toBeNull();
     expect(screen.getByRole('heading', { level: 1, name: '个人中心' })).toBeTruthy();
+  });
+
+  it('员工看不到入口（帮助与更新说明只对管理员开放）', () => {
+    renderAt('#/me');
+    expect(screen.queryByTestId('h5-nav-help')).toBeNull();
   });
 
   it('帮助开关关闭时，「我的」里没有入口', () => {

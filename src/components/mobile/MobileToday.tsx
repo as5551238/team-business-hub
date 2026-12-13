@@ -8,11 +8,11 @@
  * 新增层（开场问候、我的业务优先级、贴合度、做成的事等）插在 Hero 之后，
  * 与桌面工作台使用同一套组件，受「新功能开关」控制；关闭后本页与原来完全一致。
  */
-import { lazy, Suspense, useMemo, useState, useEffect, useCallback, type ReactNode } from 'react';
+import { Suspense, useMemo, useState, useEffect, useCallback, type ReactNode } from 'react';
 import { useStore } from '@/store/useStore';
 import { activeTasks, activeGoals } from '@/store/shared';
 import { generateMorningBriefingLocal } from '@/lib/ai/aiMorningBriefing';
-import { buildInboxItems, snoozeItem, dismissItem, getSnoozeMap, getDismissMap, SNOOZE_OPTIONS, snoozeTargetTs, type InboxItem } from '@/lib/inboxModel';
+import { buildInboxItems, snoozeItem, dismissItem, getSnoozeMap, getDismissMap, inboxStorage, SNOOZE_OPTIONS, snoozeTargetTs, type InboxItem } from '@/lib/inboxModel';
 import { takeDigestIfDue } from '@/lib/browserNotify';
 import { SwipeRow } from '@/components/mobile/SwipeRow';
 import { GreetingCard, AssistantTodayPanels } from '@/components/assistant/AssistantPanels';
@@ -21,10 +21,11 @@ import { isAdminRole } from '@/lib/roleUtils';
 import { useSe27 } from '@/hooks/useSe27';
 import { CheckCircle2, Circle, AlertTriangle, Clock, PlayCircle, AtSign, Lock, ShieldQuestion, X, Target } from 'lucide-react';
 import type { Task } from '@/types';
+import { lazyLoad } from '@/lib/lazyLoad';
 
 /* 施耐德2027：「今日」页的图层。按需加载 */
-const SeTodayMobileBefore = lazy(() => import('@/components/se2027/SeTodayTop').then(module => ({ default: module.SeTodayMobileBefore })));
-const SeTodayMobileAfter = lazy(() => import('@/components/se2027/SeTodayTop').then(module => ({ default: module.SeTodayMobileAfter })));
+const SeTodayMobileBefore = lazyLoad(() => import('@/components/se2027/SeTodayTop').then(module => ({ default: module.SeTodayMobileBefore })));
+const SeTodayMobileAfter = lazyLoad(() => import('@/components/se2027/SeTodayTop').then(module => ({ default: module.SeTodayMobileAfter })));
 
 interface Props {
   onOpenDetail: (id: string, type: 'goal' | 'project' | 'task') => void;
@@ -60,7 +61,7 @@ export function MobileToday({ onOpenDetail, onNavigate }: Props) {
 
   const briefing = useMemo(() => generateMorningBriefingLocal(state), [state]);
   const inbox = useMemo(
-    () => buildInboxItems({ tasks, goals, comments: state.comments || [], risks: briefing.riskAlerts, userId, isAdmin, today }, getSnoozeMap(), getDismissMap()),
+    () => buildInboxItems({ tasks, goals, comments: state.comments || [], risks: briefing.riskAlerts, userId, isAdmin, today }, getSnoozeMap(inboxStorage(userId)), getDismissMap(inboxStorage(userId))),
     [tasks, goals, state.comments, briefing, userId, isAdmin, today],
   );
 
@@ -105,15 +106,15 @@ export function MobileToday({ onOpenDetail, onNavigate }: Props) {
       const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
       dispatch({ type: 'UPDATE_TASK', payload: { id: item.taskId, updates: { dueDate: iso } } });
     } else {
-      snoozeItem(item, key);
+      snoozeItem(item, key, inboxStorage(userId));
     }
     setSnoozeTarget(null);
-  }, [snoozeTarget, dispatch]);
+  }, [snoozeTarget, dispatch, userId]);
 
   const ignoreItem = useCallback(() => {
-    if (snoozeTarget) dismissItem(snoozeTarget);
+    if (snoozeTarget) dismissItem(snoozeTarget, inboxStorage(userId));
     setSnoozeTarget(null);
-  }, [snoozeTarget]);
+  }, [snoozeTarget, userId]);
 
   const hour = new Date().getHours();
   const greeting = hour < 12 ? '早上好' : hour < 18 ? '下午好' : '晚上好';
@@ -191,7 +192,7 @@ export function MobileToday({ onOpenDetail, onNavigate }: Props) {
       )}
       <GreetingCard mobile />
       <AssistantTodayPanels mobile />
-      {/* 新增：我的隐私（谁看过我的界面、收到的沟通）；受开关控制 */}
+      {/* 我的隐私（收到的沟通，以及「管理员查看成员的界面不会留下记录」的说明）；受开关控制 */}
       <MyPrivacyCard />
 
       {/* 逾期 */}

@@ -1,5 +1,6 @@
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
 import { useStore } from '@/store/useStore';
+import { openPendingDetail } from '@/lib/openDetail';
 import { useTags, useViewingMember, useMemberLookup, usePermissions } from '@/store/hooks';
 import { ItemDetailPanel } from '@/components/ItemDetailPanel';
 import type { Goal, GoalStatus, GoalType, TaskPriority, RepeatCycle } from '@/types';
@@ -60,7 +61,7 @@ export default function Goals() {
   const allowedGoalModes = filterViewModes('goals', VALID_VIEW_MODES);
   const effectiveViewMode = allowedGoalModes.includes(viewMode) ? viewMode : 'detail';
   const [detailItem, setDetailItem] = useState<{ type: 'goal'; id: string } | null>(null);
-  useEffect(() => { const h = (e: Event) => { const d = (e as CustomEvent).detail; if (d && d.itemType === 'goal') setDetailItem({ type: 'goal', id: d.itemId }); }; window.addEventListener('tbh-open-detail', h); return () => window.removeEventListener('tbh-open-detail', h); }, []);
+  useEffect(() => { const h = (e: Event) => { const d = (e as CustomEvent).detail; if (d && d.itemType === 'goal') setDetailItem({ type: 'goal', id: d.itemId }); }; window.addEventListener('tbh-open-detail', h); openPendingDetail('goal', id => setDetailItem({ type: 'goal', id })); return () => window.removeEventListener('tbh-open-detail', h); }, []);
   useEffect(() => { const h = (e: Event) => { const d = (e as CustomEvent).detail; if (!d || d.page !== 'goals') return; if (d.statuses) setSelectedStatuses(new Set(d.statuses as string[])); }; window.addEventListener('tbh-nav-filter', h); return () => window.removeEventListener('tbh-nav-filter', h); }, []);
 
   const [selectedStatuses, setSelectedStatuses] = useState<Set<string>>(new Set());

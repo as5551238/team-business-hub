@@ -10,7 +10,7 @@
  * - 现有布局下本页不渲染任何内容；侧栏入口和页头标题同样只在优化布局出现
  * - 页面底部的「设置」（默认收起）：收纳管理中心里 AI 与自动化的六个页签，与管理中心是同一批组件
  */
-import { lazy, Suspense, useState, type ComponentType } from 'react';
+import { Suspense, useState, type ComponentType } from 'react';
 import { Bot, ChevronDown, ChevronUp, MessageSquare, Lock, Settings } from 'lucide-react';
 import { useNavLayout } from '@/lib/navLayout';
 import { useStore } from '@/store/useStore';
@@ -22,17 +22,18 @@ import { FocusPanel, CrossFindingsPanel, PartnerValueCards } from '@/components/
 import { ActionTrackerPanel, FeedbackDraftsPanel, OneOnOnePanel } from '@/components/partner/TeamActionPanels';
 import AgentFlow from '@/components/partner/AgentFlow';
 import { PartnerLogPanel } from '@/components/dashboard/today/SuggestionCards';
+import { lazyLoad } from '@/lib/lazyLoad';
 
 // 对话区和回顾面板只在打开本页时加载
-const ConversationalDashboard = lazy(() => import('@/components/ConversationalDashboard').then(m => ({ default: m.ConversationalDashboard })));
-const ReviewPanel = lazy(() => import('@/components/review/ReviewPanel').then(m => ({ default: m.ReviewPanel })));
+const ConversationalDashboard = lazyLoad(() => import('@/components/ConversationalDashboard').then(m => ({ default: m.ConversationalDashboard })));
+const ReviewPanel = lazyLoad(() => import('@/components/review/ReviewPanel').then(m => ({ default: m.ReviewPanel })));
 // 「设置」里的六个页签：与管理中心是同一批组件，都不需要传参；展开「设置」时才加载
-const McpToolsTab = lazy(() => import('@/pages/admin/McpToolsTab').then(m => ({ default: m.McpToolsTab })));
-const AgentAuditTab = lazy(() => import('@/pages/admin/AgentAuditTab').then(m => ({ default: m.AgentAuditTab })));
-const AgentMarketplaceTab = lazy(() => import('@/pages/admin/AgentMarketplaceTab').then(m => ({ default: m.AgentMarketplaceTab })));
-const AutomatonTab = lazy(() => import('@/pages/admin/AutomatonTab').then(m => ({ default: m.AutomatonTab })));
-const AutomationTab = lazy(() => import('@/pages/admin/AutomationTab').then(m => ({ default: m.AutomationTab })));
-const FlowConfigTab = lazy(() => import('@/pages/admin/FlowConfigTab').then(m => ({ default: m.FlowConfigTab })));
+const McpToolsTab = lazyLoad(() => import('@/pages/admin/McpToolsTab').then(m => ({ default: m.McpToolsTab })));
+const AgentAuditTab = lazyLoad(() => import('@/pages/admin/AgentAuditTab').then(m => ({ default: m.AgentAuditTab })));
+const AgentMarketplaceTab = lazyLoad(() => import('@/pages/admin/AgentMarketplaceTab').then(m => ({ default: m.AgentMarketplaceTab })));
+const AutomatonTab = lazyLoad(() => import('@/pages/admin/AutomatonTab').then(m => ({ default: m.AutomatonTab })));
+const AutomationTab = lazyLoad(() => import('@/pages/admin/AutomationTab').then(m => ({ default: m.AutomationTab })));
+const FlowConfigTab = lazyLoad(() => import('@/pages/admin/FlowConfigTab').then(m => ({ default: m.FlowConfigTab })));
 
 /** 「设置」里收纳的六个页签，顺序与管理中心对照表一致。
  *  可见范围沿用管理中心页签的规则：默认只对管理者（admin / manager / leader）开放，adminOnly 的只对管理员开放 */

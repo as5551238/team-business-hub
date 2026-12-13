@@ -5,7 +5,7 @@
  * 挑哪几条做焦点、收进来的东西归到哪里、哪些事需要我回应，都由 lib/todayBoard.ts 和 lib/suggestions.ts 计算；
  * 这里只负责展示，以及调用 store 里已有的 action（ADD_TASK、UPDATE_TASK、ADD_COMMENT、ADD_NOTIFICATION）。
  */
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { Suspense, useMemo, useState } from 'react';
 import type { Task } from '@/types';
 import { useStore } from '@/store/useStore';
 import { usePermissions } from '@/store/hooks';
@@ -30,9 +30,10 @@ import { useDemoPersonal, useDemoView, useEscapeClose } from './DemoBoardView';
 import { CountdownRows, DemoBoardDrawer, HabitDots, KindTag } from './DemoBoardParts';
 import { captureKind, parseRecognition } from './DemoBoardData';
 import { useSe27 } from '@/hooks/useSe27';
+import { lazyLoad } from '@/lib/lazyLoad';
 
 /* 施耐德2027：工作台的三个图层。按需加载 */
-const SeTodayTop = lazy(() => import('@/components/se2027/SeTodayTop').then(module => ({ default: module.SeTodayTop })));
+const SeTodayTop = lazyLoad(() => import('@/components/se2027/SeTodayTop').then(module => ({ default: module.SeTodayTop })));
 
 /** 页面上打开的浮层，同一时间只有一个（与演示的 #drawer / #modal 相同） */
 type Overlay =

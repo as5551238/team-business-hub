@@ -1,23 +1,24 @@
 import React from 'react';
+import { lazyLoad } from '@/lib/lazyLoad';
 import { viewRegistry } from '@/lib/viewRegistry';
 import { LayoutGrid, ListTodo, Table, TrendingUp, Clock } from 'lucide-react';
 
-const ProjectTreeNode = React.lazy(() =>
+const ProjectTreeNode = lazyLoad(() =>
   import('@/pages/projects/views').then(m => ({ default: m.ProjectTreeNode }))
 );
-const ProjectListView = React.lazy(() =>
+const ProjectListView = lazyLoad(() =>
   import('@/pages/projects/views').then(m => ({ default: m.ProjectListView }))
 );
-const ProjectTableView = React.lazy(() =>
+const ProjectTableView = lazyLoad(() =>
   import('@/pages/projects/views').then(m => ({ default: m.ProjectTableView }))
 );
-const ProjectKanbanView = React.lazy(() =>
+const ProjectKanbanView = lazyLoad(() =>
   import('@/pages/projects/views').then(m => ({ default: m.ProjectKanbanView }))
 );
-const ProjectMatrixView = React.lazy(() =>
+const ProjectMatrixView = lazyLoad(() =>
   import('@/pages/projects/views').then(m => ({ default: m.ProjectMatrixView }))
 );
-const ProjectTimelineView = React.lazy(() =>
+const ProjectTimelineView = lazyLoad(() =>
   import('@/pages/projects/views').then(m => ({ default: m.ProjectTimelineView }))
 );
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, useCallback, Suspense, lazy } from 'react';
+import { useEffect, useMemo, useRef, useState, useCallback, Suspense } from 'react';
 import { ReportsAssistantCards } from '@/components/assistant/AssistantPanels';
 import { useStore } from '@/store/useStore';
 import { useViewingMember, useReviewList, usePermissions } from '@/store/hooks';
@@ -15,9 +15,10 @@ import { EmptyState } from '@/components/ui/EmptyState';
 import { TabErrorBoundary, TabLoader } from '@/components/TabErrorBoundary';
 import ViewModeSwitch from '@/components/ViewModeSwitch';
 import type { ReviewPeriod, ReviewMetrics } from '@/types';
+import { lazyLoad } from '@/lib/lazyLoad';
 
-const AIAnalysisTab = lazy(() => import('@/pages/admin/AIAnalysisTab'));
-const AIReviewPanel = lazy(() => import('@/components/AIReviewPanel'));
+const AIAnalysisTab = lazyLoad(() => import('@/pages/admin/AIAnalysisTab'));
+const AIReviewPanel = lazyLoad(() => import('@/components/AIReviewPanel'));
 
 
 type InsightTab = 'dashboard' | 'review' | 'compare' | 'ai';

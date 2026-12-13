@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { buildInboxItems, snoozeTargetTs, snoozeItem, getSnoozeMap, dismissItem, isDismissed, type InboxItem, type InboxSource } from './inboxModel';
+import { describe, it, expect, beforeEach } from 'vitest';
+import { buildInboxItems, snoozeTargetTs, snoozeItem, getSnoozeMap, getDismissMap, dismissItem, inboxStorage, isDismissed, type InboxItem, type InboxSource } from './inboxModel';
 import type { Task, Goal, Comment } from '@/types';
 import type { RiskAlert } from '@/lib/ai/aiMorningBriefing';
 
@@ -179,5 +179,42 @@ describe('snooze', () => {
     const item: InboxItem = { id: 'r1', kind: 'risk', title: '', detailType: 'task', detailId: 'r1', taskId: null, commentId: null, priority: 2, goalId: null, goalTitle: null, goalProgress: null };
     snoozeItem(item, 'tonight', s, NOW);
     expect(getSnoozeMap(s).r1).toBe(new Date(2026, 11, 3, 20).getTime());
+  });
+});
+
+describe('稍后提醒、忽略的记录按账号保存', () => {
+  const item: InboxItem = { id: 't1', kind: 'overdue', title: '', detailType: 'task', detailId: 't1', taskId: 't1', commentId: null, priority: 1, goalId: null, goalTitle: null, goalProgress: null };
+  beforeEach(() => { localStorage.clear(); });
+
+  it('各个账号的记录互不影响', () => {
+    dismissItem(item, inboxStorage('a'));
+    expect(Object.keys(getDismissMap(inboxStorage('a')))).toEqual(['overdue:t1']);
+    expect(getDismissMap(inboxStorage('b'))).toEqual({});
+    expect(localStorage.getItem('tbh-inbox-dismiss:u:a')).not.toBeNull();
+    expect(localStorage.getItem('tbh-inbox-dismiss')).toBeNull();
+  });
+
+  it('没有给出账号时，与原来一样按浏览器保存', () => {
+    dismissItem(item, inboxStorage());
+    expect(Object.keys(getDismissMap(inboxStorage()))).toEqual(['overdue:t1']);
+    expect(localStorage.getItem('tbh-inbox-dismiss')).not.toBeNull();
+  });
+
+  it('以前按浏览器保存的记录仍然有效：这个账号还没有自己的记录时沿用；第一次写入时以旧记录为基础', () => {
+    localStorage.setItem('tbh-inbox-dismiss', JSON.stringify({ 'mention:c1': 1700000000000 }));
+    expect(getDismissMap(inboxStorage('a'))).toEqual({ 'mention:c1': 1700000000000 });
+    dismissItem(item, inboxStorage('a'));
+    expect(getDismissMap(inboxStorage('a'))).toEqual({ 'mention:c1': 1700000000000, 'overdue:t1': expect.any(Number) });
+    // 旧记录原样保留，留给这台电脑上的其他账号
+    expect(localStorage.getItem('tbh-inbox-dismiss')).toBe(JSON.stringify({ 'mention:c1': 1700000000000 }));
+    expect(Object.keys(getDismissMap(inboxStorage('b')))).toEqual(['mention:c1']);
+  });
+
+  it('旧记录读不出来时直接用新的记录', () => {
+    localStorage.setItem('tbh-inbox-snooze', '不是一份记录');
+    snoozeItem(item, 'tonight', inboxStorage('a'), NOW);
+    const until = getSnoozeMap(inboxStorage('a')).t1;
+    expect(until).toBe(new Date(2026, 11, 3, 20).getTime());
+    expect(JSON.parse(localStorage.getItem('tbh-inbox-snooze:u:a') || '{}')).toEqual({ t1: until });
   });
 });

@@ -1,20 +1,20 @@
-import React from 'react';
+import { lazyLoad } from '@/lib/lazyLoad';
 import { viewRegistry } from '@/lib/viewRegistry';
 import { LayoutGrid, ListTodo, Table, TrendingUp, Clock } from 'lucide-react';
 
-const TaskBoardView = React.lazy(() =>
+const TaskBoardView = lazyLoad(() =>
   import('@/pages/tasks/TaskBoardView').then(m => ({ default: m.TaskBoardView }))
 );
-const TaskListView = React.lazy(() =>
+const TaskListView = lazyLoad(() =>
   import('@/pages/tasks/TaskListView').then(m => ({ default: m.TaskListView }))
 );
-const TaskTableView = React.lazy(() =>
+const TaskTableView = lazyLoad(() =>
   import('@/pages/tasks/TaskTableView').then(m => ({ default: m.TaskTableView }))
 );
-const TaskMatrixView = React.lazy(() =>
+const TaskMatrixView = lazyLoad(() =>
   import('@/pages/tasks/TasksMatrix').then(m => ({ default: m.TaskMatrixView }))
 );
-const TaskTimelineView = React.lazy(() =>
+const TaskTimelineView = lazyLoad(() =>
   import('@/pages/tasks/TasksTimeline').then(m => ({ default: m.TaskTimelineView }))
 );
 

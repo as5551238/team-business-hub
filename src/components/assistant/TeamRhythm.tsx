@@ -45,7 +45,6 @@ export function TeamRhythmCard() {
   function open(row: RhythmRow) {
     setOpenId(row.id); setSent('');
     setText(`${rhythmMessage(row)}\n优先处理：${memberPriorities(tasks, row.id).map((p, i) => `${i + 1}) ${p.title}`).join('；') || '暂无'}`);
-;
   }
   function send(row: RhythmRow) {
     const msg = text.trim();

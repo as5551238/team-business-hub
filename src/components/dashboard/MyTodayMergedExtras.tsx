@@ -9,16 +9,17 @@
  * 原「其他」页签里的「快捷操作」由右上角悬浮的「新建」按钮承担，这里不再显示。
  * 几块内容各自加载、各自兜住错误：一块加载或出错不影响其他内容。
  */
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { isAdminRole } from '@/lib/roleUtils';
 import { TabErrorBoundary } from '@/components/TabErrorBoundary';
+import { lazyLoad } from '@/lib/lazyLoad';
 
-const WeekAndBeyondCard = lazy(() => import('./WeekAndBeyondCard'));
-const TeamWorkloadCard = lazy(() => import('@/pages/dashboard/OtherTab').then(m => ({ default: m.TeamWorkloadCard })));
+const WeekAndBeyondCard = lazyLoad(() => import('./WeekAndBeyondCard'));
+const TeamWorkloadCard = lazyLoad(() => import('@/pages/dashboard/OtherTab').then(m => ({ default: m.TeamWorkloadCard })));
 // 「更多」里的三块内容与原「其他」页签是同一份界面，点开「更多」时才加载
-const MergedOtherSections = lazy(() => import('@/pages/dashboard/OtherTab').then(m => ({ default: m.MergedOtherSections })));
+const MergedOtherSections = lazyLoad(() => import('@/pages/dashboard/OtherTab').then(m => ({ default: m.MergedOtherSections })));
 
 interface MyTodayMergedExtrasProps {
   onOpenDetail: (id: string, type: 'goal' | 'project' | 'task') => void;

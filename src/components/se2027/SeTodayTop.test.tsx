@@ -225,7 +225,12 @@ describe('选了施耐德2027 之后（电脑端）', () => {
   });
 
   it('六个数据格与演示一致：成长值、本周做成的事、连续专注、学习笔记、收到的感谢、与伙伴对话', () => {
+    // 把「现在」固定在周三：下面用到「今天」「昨天」完成的任务，而「本周」从周一起算，
+    // 不固定日期的话，周一运行时「昨天」属于上一周，数字就不同了
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 11, 16, 10, 0));
     useSe27();
+    mockState.tasks[3].completedAt = completedAtLocal(0, 9, 0);
     mockState.tasks.push({ id: 'y', title: '昨天完成', status: 'done', dueDate: null, leaderId: 'u1', supporterIds: [], completedAt: completedAtLocal(-1, 10, 0) });
     mockState.notes = [
       { id: 'n1', title: 'SPC 笔记', folder: '学习', category: '', tags: [], createdBy: 'u1' },

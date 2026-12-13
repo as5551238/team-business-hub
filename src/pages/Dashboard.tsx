@@ -8,7 +8,7 @@ import { consumeDashboardTabRequest, DASHBOARD_TAB_EVENT } from '@/lib/dashboard
  */
 import { GreetingCard, AssistantTodayPanels, WeeklyProgressCard } from '@/components/assistant/AssistantPanels';
 import { TeamRhythmCard, MyPrivacyCard } from '@/components/assistant/TeamRhythm';
-import { useState, useCallback, useEffect, useSyncExternalStore, lazy, Suspense, type ComponentType } from 'react';
+import { useState, useCallback, useEffect, useSyncExternalStore, Suspense, type ComponentType } from 'react';
 import { useStore } from '@/store/useStore';
 import { useViewingMember } from '@/store/hooks';
 import { ItemDetailPanel } from '@/components/ItemDetailPanel';
@@ -25,32 +25,33 @@ import { useOpenDetailRequests } from '@/hooks/useOpenDetailRequests';
 import { mergeDashboardTab, withoutMergedTabs } from './dashboard/mergedTabs';
 
 // ── 懒加载 Tab 组件 ──
-const MyTodayTab = lazy(() => import('./dashboard/MyTodayTab'));
-const BusinessTab = lazy(() => import('./dashboard/BusinessTab'));
-const RiskAITab = lazy(() => import('./dashboard/RiskAITab'));
-const PlansTab = lazy(() => import('./dashboard/PlansTab'));
-const GanttTab = lazy(() => import('./dashboard/GanttTab'));
-const OtherTab = lazy(() => import('./dashboard/OtherTab'));
-const ConversationalDashboard = lazy(() => import('@/components/ConversationalDashboard').then(m => ({ default: m.ConversationalDashboard })));
+const MyTodayTab = lazyLoad(() => import('./dashboard/MyTodayTab'));
+const BusinessTab = lazyLoad(() => import('./dashboard/BusinessTab'));
+const RiskAITab = lazyLoad(() => import('./dashboard/RiskAITab'));
+const PlansTab = lazyLoad(() => import('./dashboard/PlansTab'));
+const GanttTab = lazyLoad(() => import('./dashboard/GanttTab'));
+const OtherTab = lazyLoad(() => import('./dashboard/OtherTab'));
+const ConversationalDashboard = lazyLoad(() => import('@/components/ConversationalDashboard').then(m => ({ default: m.ConversationalDashboard })));
 
 // ── 「团队」标签（仅优化布局）：复用管理中心已有的四个面板，都不需要传参 ──
-const TeamLoadPanel = lazy(() => import('@/pages/admin/TeamLoadTab').then(m => ({ default: m.TeamLoadTab })));
-const RiskRadarPanel = lazy(() => import('@/pages/admin/RiskRadarTab').then(m => ({ default: m.RiskRadarTab })));
-const SchedulePanel = lazy(() => import('@/pages/admin/ScheduleTab').then(m => ({ default: m.ScheduleTab })));
-const CollabPanel = lazy(() => import('@/pages/admin/CollabTab').then(m => ({ default: m.CollabTab })));
+const TeamLoadPanel = lazyLoad(() => import('@/pages/admin/TeamLoadTab').then(m => ({ default: m.TeamLoadTab })));
+const RiskRadarPanel = lazyLoad(() => import('@/pages/admin/RiskRadarTab').then(m => ({ default: m.RiskRadarTab })));
+const SchedulePanel = lazyLoad(() => import('@/pages/admin/ScheduleTab').then(m => ({ default: m.ScheduleTab })));
+const CollabPanel = lazyLoad(() => import('@/pages/admin/CollabTab').then(m => ({ default: m.CollabTab })));
 // 「团队」管理（「团队」标签最上方）：与管理中心「团队」页签是同一个组件，不需要传参；同样只在优化布局下加载
-const TeamManagePanel = lazy(() => import('@/pages/admin/TeamTab').then(m => ({ default: m.TeamTab })));
+const TeamManagePanel = lazyLoad(() => import('@/pages/admin/TeamTab').then(m => ({ default: m.TeamTab })));
 // 回顾面板：按节奏生成回顾，并把风险通知当事人和经理；同样只出现在「团队」标签里
-const ReviewPanel = lazy(() => import('@/components/review/ReviewPanel').then(m => ({ default: m.ReviewPanel })));
+const ReviewPanel = lazyLoad(() => import('@/components/review/ReviewPanel').then(m => ({ default: m.ReviewPanel })));
 // 今日看板（「我的今日」最上方）和团队互动（「团队」标签底部）：同样只出现在优化布局下，
 // 用懒加载，现有布局不会加载这两段代码
-const TodayBoard = lazy(() => import('@/components/dashboard/today/TodayBoard'));
-const TeamInteractions = lazy(() => import('@/components/dashboard/today/TeamInteractions'));
+const TodayBoard = lazyLoad(() => import('@/components/dashboard/today/TodayBoard'));
+const TeamInteractions = lazyLoad(() => import('@/components/dashboard/today/TeamInteractions'));
 // 工作台合并（开关 wbmerge）后追加在「我的今日」最后的内容：只在开关打开、显示「我的今日」时加载
-const MyTodayMergedExtras = lazy(() => import('@/components/dashboard/MyTodayMergedExtras'));
+const MyTodayMergedExtras = lazyLoad(() => import('@/components/dashboard/MyTodayMergedExtras'));
 import { useSe27 } from '@/hooks/useSe27';
+import { lazyLoad } from '@/lib/lazyLoad';
 /* 施耐德2027：工作台的三个图层。按需加载；没有选这个主题、或三个图层都关闭时不会加载 */
-const SeTodayTop = lazy(() => import('@/components/se2027/SeTodayTop').then(module => ({ default: module.SeTodayTop })));
+const SeTodayTop = lazyLoad(() => import('@/components/se2027/SeTodayTop').then(module => ({ default: module.SeTodayTop })));
 
 const TEAM_SECTIONS: { key: string; title: string; icon: typeof TrendingUp; Panel: ComponentType }[] = [
   { key: 'teamload', title: '团队负载', icon: BarChart3, Panel: TeamLoadPanel },
