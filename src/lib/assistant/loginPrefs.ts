@@ -101,6 +101,35 @@ export function clearLoginState(opts: { team?: boolean } = {}): void {
   }
 }
 
+/* ================= 退出原因记录 ================= */
+const LOGOUT_REASON_KEY = 'tbh-last-logout';
+export type LogoutReason = 'explicit' | 'expired' | 'state_missing' | 'ticket_missing' | 'restore_invalid' | 'user_missing';
+const LOGOUT_REASON_TEXT: Record<LogoutReason, string> = {
+  explicit: '本人点了退出登录',
+  expired: '登录状态超过了保持登录的时长',
+  state_missing: '登录状态已不在（选择了不保持登录后重新打开，或在这台设备的其他标签页退出了登录）',
+  ticket_missing: '本机没有有效的通行凭证',
+  restore_invalid: '打开应用时登录状态或凭证已经无效',
+  user_missing: '内存里找不到当前登录人的成员记录',
+};
+/**
+ * 记录最近一次回到登录页的原因和时间，只保存在本机。
+ * 成员反馈“莫名其妙回到登录界面”时，可以据此查明是哪一种情况，不必靠猜。
+ */
+export function recordLogoutReason(reason: LogoutReason, now: number = Date.now()): void {
+  try { localStorage.setItem(LOGOUT_REASON_KEY, JSON.stringify({ reason, text: LOGOUT_REASON_TEXT[reason], at: now })); } catch { /* 存储不可用时忽略 */ }
+}
+/** 读出最近一次回到登录页的记录；没有记录或记录损坏时返回空 */
+export function readLastLogout(): { reason: LogoutReason; text: string; at: number } | null {
+  try {
+    const raw = localStorage.getItem(LOGOUT_REASON_KEY);
+    if (!raw) return null;
+    const v = JSON.parse(raw) as { reason?: unknown; at?: unknown };
+    if (typeof v.reason !== 'string' || !(v.reason in LOGOUT_REASON_TEXT) || typeof v.at !== 'number') return null;
+    return { reason: v.reason as LogoutReason, text: LOGOUT_REASON_TEXT[v.reason as LogoutReason], at: v.at };
+  } catch { return null; }
+}
+
 /* ================= 本机密码 ================= */
 interface LockRecord { salt: string; hash: string; iterations: number; setAt: string }
 type LockStore = Record<string, LockRecord>;

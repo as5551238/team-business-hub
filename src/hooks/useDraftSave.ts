@@ -1,4 +1,4 @@
-import { useRef, useCallback, useEffect } from 'react';
+import { useRef, useCallback, useEffect, useMemo } from 'react';
 
 /**
  * 创建对话框草稿自动保存 hook
@@ -7,7 +7,8 @@ import { useRef, useCallback, useEffect } from 'react';
  */
 export function useDraftSave<T extends Record<string, any>>(
   key: string,
-  initialValue: T,
+  // 这个参数在运行时不使用，只用来让 TypeScript 推断草稿的类型 T
+  _initialValue: T,
   ttlMs: number = 24 * 60 * 60 * 1000 // 默认24小时过期
 ): {
   loadDraft: () => T | null;
@@ -61,5 +62,8 @@ export function useDraftSave<T extends Record<string, any>>(
     try { localStorage.removeItem(fullKey); } catch { /* ignore */ }
   }, [fullKey]);
 
-  return { loadDraft, saveDraft, clearDraft };
+  // 返回的对象在组件的整个生命周期内保持不变：调用方把它或里面的函数放进 effect 的依赖时，
+  // effect 只在真正变化时重新执行。以前每次渲染都返回新对象，调用方的“恢复草稿”会在每次输入后重复执行，
+  // 把刚输入的内容冲掉（2026-12-14 反馈的“项目名称无法输入”）。
+  return useMemo(() => ({ loadDraft, saveDraft, clearDraft }), [loadDraft, saveDraft, clearDraft]);
 }

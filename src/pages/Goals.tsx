@@ -254,10 +254,11 @@ export default function Goals() {
     parentId: '', krTitle: '', krTarget: '', krUnit: '', category: '', repeatCycle: 'none' as RepeatCycle,
   });
 
-  // 创建对话框草稿自动保存
+  // 创建对话框草稿自动保存。恢复草稿只在对话框打开时执行一次，依赖里放稳定的函数（原因见 Projects.tsx 同一处）
   const goalDraft = useDraftSave('goal-create', formData);
-  useEffect(() => { if (showCreateDialog) { const draft = goalDraft.loadDraft(); if (draft) setFormData(f => ({ ...f, ...draft })); } }, [showCreateDialog, goalDraft]);
-  useEffect(() => { if (showCreateDialog && formData.title) goalDraft.saveDraft(formData); }, [showCreateDialog, formData, goalDraft]);
+  const { loadDraft: loadGoalDraft, saveDraft: saveGoalDraft } = goalDraft;
+  useEffect(() => { if (!showCreateDialog) return; const draft = loadGoalDraft(); if (draft) setFormData(f => ({ ...f, ...draft })); }, [showCreateDialog, loadGoalDraft]);
+  useEffect(() => { if (showCreateDialog && formData.title) saveGoalDraft(formData); }, [showCreateDialog, formData, saveGoalDraft]);
 
   function handleCreateGoal() {
     if (!formData.title.trim()) return;

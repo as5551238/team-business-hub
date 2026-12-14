@@ -171,10 +171,13 @@ export default function Projects() {
     leaderId: '', supporterIds: [] as string[], tags: [] as string[], category: '', priority: 'medium' as TaskPriority,
   });
 
-  // 创建对话框草稿自动保存
+  // 创建对话框草稿自动保存。
+  // 恢复草稿只在对话框打开时执行一次：依赖里必须放稳定的函数，不能放每次渲染都会新建的对象，
+  // 否则每输入一个字页面重新渲染，就会把上一次保存的草稿填回来，把刚输入的内容冲掉（2026-12-14 反馈的“项目名称无法输入”）
   const projectDraft = useDraftSave('project-create', formData);
-  useEffect(() => { if (showCreateDialog) { const draft = projectDraft.loadDraft(); if (draft) setFormData(f => ({ ...f, ...draft })); } }, [showCreateDialog, projectDraft]);
-  useEffect(() => { if (showCreateDialog && formData.title) projectDraft.saveDraft(formData); }, [showCreateDialog, formData, projectDraft]);
+  const { loadDraft: loadProjectDraft, saveDraft: saveProjectDraft } = projectDraft;
+  useEffect(() => { if (!showCreateDialog) return; const draft = loadProjectDraft(); if (draft) setFormData(f => ({ ...f, ...draft })); }, [showCreateDialog, loadProjectDraft]);
+  useEffect(() => { if (showCreateDialog && formData.title) saveProjectDraft(formData); }, [showCreateDialog, formData, saveProjectDraft]);
 
   const batchProps = useMemo((): BatchProps => ({ batchMode, selectedIds, onToggleSelect: (id: string) => { setSelectedIds(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; }); } }), [batchMode, selectedIds]);
 

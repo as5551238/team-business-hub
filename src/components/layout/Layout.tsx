@@ -29,7 +29,7 @@ const GrowthDrawer = lazyLoad(() => import('@/components/assistant/AssistantPane
 import { useAssistantFeatures, isFeatureOn, uid, todayISO } from '@/lib/assistant/core';
 import { toLocalDateISO } from '@/lib/localDate';
 import { DataRangeSwitch } from '@/components/assistant/DataRangeSwitch';
-import { clearLoginState, hasDevicePassword } from '@/lib/assistant/loginPrefs';
+import { clearLoginState, hasDevicePassword, recordLogoutReason } from '@/lib/assistant/loginPrefs';
 import { discardTicket } from '@/lib/appTicket';
 import { refreshSupabaseHeaders } from '@/supabase/client';
 import { notify } from '@/lib/assistant/feedback';
@@ -773,6 +773,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
   }, [dispatch]);
   const handleLogout = useCallback(() => {
     // 通行凭证：作废并清除本机的凭证（作废失败也没有关系），并让之后的请求不再带上它
+    try { recordLogoutReason('explicit'); } catch {}
     try { discardTicket(); } catch {}
     try { refreshSupabaseHeaders(); } catch {}
     try { clearLoginState(); } catch {}

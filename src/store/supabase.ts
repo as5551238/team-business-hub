@@ -216,7 +216,11 @@ export function saveLocalStateImmediate(state: AppState) {
     } else {
       localStorage.setItem(STORAGE_KEY, json);
     }
-    localStorage.setItem(CURRENT_USER_KEY, state.currentUser?.id || '');
+    // 登录标识由登录流程负责写入和清除，这里只做同步：内存里有登录人时才写入。
+    // 不能在没有登录人时把它写成空值——这个标识由同一浏览器的所有标签页共用，
+    // 一个没有登录的标签页（例如登录前打开、一直停在登录页的页面）保存数据时如果写入空值，
+    // 已登录的页面下一次重新加载就会被当作已退出登录（2026-12-14 反馈的“登录一段时间后回到登录界面”）。
+    if (state.currentUser?.id) { try { localStorage.setItem(CURRENT_USER_KEY, state.currentUser.id); } catch { /* 存储不可用时忽略 */ } }
   } catch (e) {
     console.error('[saveLocalState] localStorage write failed (possibly full):', e);
   }

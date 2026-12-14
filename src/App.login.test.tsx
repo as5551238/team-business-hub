@@ -8,9 +8,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { AppState, Member } from '@/types';
+import type { ReactElement } from 'react';
 import { ensureAppStateDefaults } from '@/store/types';
 import { setFeature, setMaster } from '@/lib/assistant/core';
-import { setDevicePassword } from '@/lib/assistant/loginPrefs';
+import { setDevicePassword, readLastLogout, setKeepChoice, clearLoginState } from '@/lib/assistant/loginPrefs';
 import { setLoginNotice } from '@/components/account/PasswordStep';
 import { hasPasswordChecked } from '@/lib/accountPassword';
 import { loadTicket, saveTicket, TICKET_UNAVAILABLE_TEXT, type AppTicket } from '@/lib/appTicket';
@@ -753,6 +754,7 @@ describe('退出登录', () => {
     render(<AccountSettings />);
     expect(savedTicket()?.ticket).toBe('ticket-sun');
     click('account-logout');
+    expect(readLastLogout()?.reason).toBe('explicit');
     // 本机的凭证立即清除，登录状态也清除
     expect(savedTicket()).toBeNull();
     expect(localStorage.getItem('tbh-app-ticket')).toBeNull();
@@ -1049,6 +1051,8 @@ describe('登录成功后回到工作台', () => {
     expect(await enteredPage()).toBe('页面:dashboard');
     first.unmount();
     cleanup();
+    // 已登录的人再次打开应用会直接进入，不再出现登录页；这里要验证的是“新的访问者”，所以先清掉上一步留下的登录状态
+    localStorage.clear(); sessionStorage.clear();
 
     window.location.hash = '';
     render(<App />);
@@ -1141,5 +1145,104 @@ describe('登录成功后回到工作台：从系统通知点进来', () => {
     render(<App />);
     loginAs('张明');
     expect(await enteredPage()).toBe('页面:dashboard');
+  });
+});
+
+/**
+ * 让模拟仓库真正更新内存里的登录人：每收到一次 SET_CURRENT_USER，就更新状态并重新渲染应用。
+ * 只记录调用、不更新状态的模拟仓库测不出“登录人被补上、又被清掉”这类来回变化的问题。
+ * 必须在渲染应用之前调用（应用一挂载就会做登录检查并派发动作）；渲染之后把 view 属性指向渲染结果。
+ */
+function liveStore() {
+  const holder: { view?: { rerender: (el: ReactElement) => void } } = {};
+  mocks.dispatch.mockImplementation((action: { type?: string; payload?: unknown }) => {
+    if (action?.type !== 'SET_CURRENT_USER') return;
+    const id = typeof action.payload === 'string' ? action.payload : null;
+    mocks.state = { ...mocks.state, currentUser: id ? mocks.state.members.find(m => m.id === id) ?? null : null };
+    act(() => holder.view?.rerender(<App />));
+  });
+  return holder;
+}
+const setUserCalls = (id: string) => mocks.dispatch.mock.calls.filter(c => c[0]?.type === 'SET_CURRENT_USER' && c[0]?.payload === id).length;
+const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+const EIGHT_DAYS_AGO = () => String(Date.now() - 8 * 24 * 3600 * 1000 - 1000);
+// 这几条用例用一位其他用例没有用过的管理员，避免账号密码的缓存结果互相影响
+const BOSS2: Member = { ...ADMIN, id: 'boss2', name: '张明二' };
+const loginInput = () => screen.queryByPlaceholderText('请输入姓名、手机号、微信号或邮箱');
+const appShell = () => screen.queryByTestId('app-layout');
+
+describe('打开应用时内存里还没有登录人（2026-12-14 反馈：登录一段时间后回到登录界面）', () => {
+  it('登录状态和凭证有效时进入应用，把登录人补上，登录标识不被清除', async () => {
+    cloudAnswers({ member_password_status: false });
+    // 保存的数据里暂时没有当前登录人（例如被另一个没有登录的标签页覆盖过），但登录状态和凭证都在
+    restoreSession('boss2', [BOSS2, SUN], true);
+    mocks.state = { ...mocks.state, currentUser: null };
+    // 这条用例的模拟仓库只记录派发的动作（不更新状态）：它验证的是“启动时不会清掉登录标识、并且会派发补上登录人的动作”
+    render(<App />);
+    await waitFor(() => expect(appShell()).toBeTruthy());
+    expect(setUserCalls('boss2')).toBeGreaterThan(0);
+    expect(localStorage.getItem('tbh-current-user')).toBe('boss2');
+  });
+
+  it('使用中登录状态过期：稳定停在登录页，不会把登录人再补回来', async () => {
+    cloudAnswers({ member_password_status: false });
+    restoreSession('boss2', [BOSS2, SUN]);
+    const live = liveStore();
+    const view = render(<App />);
+    live.view = view;
+    await waitFor(() => expect(appShell()).toBeTruthy());
+    localStorage.setItem('tbh-login-time', EIGHT_DAYS_AGO());
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(loginInput()).toBeTruthy());
+    await wait(150);
+    expect(loginInput()).toBeTruthy();
+    expect(appShell()).toBeNull();
+    expect(localStorage.getItem('tbh-current-user')).toBeNull();
+    expect(setUserCalls('boss2')).toBe(0);
+    expect(readLastLogout()?.reason).toBe('expired');
+  });
+
+  it('打开应用时登录状态已经过期、内存里也没有登录人：稳定停在登录页', async () => {
+    cloudAnswers({});
+    restoreSession('boss');
+    localStorage.setItem('tbh-login-time', EIGHT_DAYS_AGO());
+    mocks.state = { ...mocks.state, currentUser: null };
+    const live = liveStore();
+    const view = render(<App />);
+    live.view = view;
+    await waitFor(() => expect(loginInput()).toBeTruthy());
+    await wait(150);
+    expect(loginInput()).toBeTruthy();
+    expect(appShell()).toBeNull();
+    expect(setUserCalls('boss')).toBe(0);
+    expect(readLastLogout()?.reason).toBe('restore_invalid');
+  });
+
+  it('登录状态被清除后（例如在这台设备的其他标签页退出了登录），回到窗口时回到登录页', async () => {
+    cloudAnswers({ member_password_status: false });
+    restoreSession('boss2', [BOSS2, SUN]);
+    const live = liveStore();
+    const view = render(<App />);
+    live.view = view;
+    await waitFor(() => expect(appShell()).toBeTruthy());
+    clearLoginState();
+    await act(async () => { window.dispatchEvent(new Event('focus')); });
+    await waitFor(() => expect(loginInput()).toBeTruthy());
+    expect(appShell()).toBeNull();
+    expect(readLastLogout()?.reason).toBe('state_missing');
+  });
+
+  it('选择了“不保持登录”后重新打开（登录状态不在了）：即使保存的数据里还有登录人，也回到登录页', async () => {
+    cloudAnswers({});
+    setKeepChoice('none');
+    restoreSession('boss');
+    clearLoginState();
+    const live = liveStore();
+    const view = render(<App />);
+    live.view = view;
+    await waitFor(() => expect(loginInput()).toBeTruthy());
+    await wait(100);
+    expect(appShell()).toBeNull();
+    setKeepChoice('7');
   });
 });

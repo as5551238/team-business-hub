@@ -7,7 +7,7 @@ import { canOpenPage } from '@/lib/assistant/scope';
 import { clearLegacyMemberViews } from '@/lib/assistant/visibility';
 import { LoadErrorNotice } from '@/components/LoadErrorNotice';
 import { AdminOnlyNotice } from '@/components/assistant/AdminOnlyNotice';
-import { KEEP_OPTIONS, readLoginState, isLoginValid, persistLogin, clearLoginState, hasDevicePassword, verifyDevicePassword, getKeepChoice, type KeepChoice } from '@/lib/assistant/loginPrefs';
+import { KEEP_OPTIONS, readLoginState, isLoginValid, persistLogin, clearLoginState, recordLogoutReason, hasDevicePassword, verifyDevicePassword, getKeepChoice, type KeepChoice } from '@/lib/assistant/loginPrefs';
 // 账号密码（所有设备一致）：规则与云端调用，以及「设置密码 / 输入密码」界面
 import { passwordRequired, fetchPasswordStatus, markPasswordChecked, PASSWORD_UNAVAILABLE_NOTICE } from '@/lib/accountPassword';
 import { PasswordStep, SessionPasswordGate, LoginNoticeBar, setLoginNotice } from '@/components/account/PasswordStep';
@@ -136,6 +136,7 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string, passwordHandled?: 
       const st = readLoginState();
       // 恢复登录状态同样要有有效的通行凭证：没有的（例如更新到需要凭证的版本之后）按已退出登录处理
       if (st && (!isLoginValid(st, isFeatureOn('login')) || !loadTicket())) {
+        recordLogoutReason('restore_invalid');
         clearLoginState();
         try { localStorage.removeItem('tbh-login-attempts'); } catch {}
         return;
@@ -145,7 +146,14 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string, passwordHandled?: 
         const member = state.members.find(m => m.id === saved);
         if (member && member.role === 'member') { dispatch({ type: 'SET_VIEWING_MEMBER', payload: saved }); }
         else { dispatch({ type: 'SET_VIEWING_MEMBER', payload: null }); }
+        // 同步内存里的当前登录人：保存的数据里可能没有它（例如被另一个没有登录的标签页覆盖过）。
+        // 不同步的话，应用启动时会因为内存里没有登录人而清掉登录标识，下次打开就回到了登录页。
+        dispatch({ type: 'SET_CURRENT_USER', payload: saved });
         onLogin(saved);
+      } else if (saved) {
+        // 登录状态指向的成员已经不在名单里：按已退出登录处理，否则每次打开都会再记一次
+        recordLogoutReason('user_missing');
+        clearLoginState();
       }
     } catch (e) {
       console.error('[App] failed to restore login state:', e);
@@ -157,6 +165,7 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string, passwordHandled?: 
       try {
         const st = readLoginState();
         if (st && !isLoginValid(st, isFeatureOn('login'))) {
+          recordLogoutReason('expired');
           clearLoginState();
           try { localStorage.removeItem('tbh-login-attempts'); } catch {}
           window.location.reload();
@@ -819,6 +828,18 @@ function AppInner({ loggedIn }: { loggedIn: string }) {
    * 前三个在「个人聚焦与可见范围」开关打开后才限定管理员；「帮助与更新说明」始终只对管理员开放。
    * 其他角色直接访问地址时只看到一句说明，不加载页面内容，所以不会报错。
    */
+  // 自愈：登录状态有效，但内存里的当前登录人还没有恢复出来（保存的数据里缺少它）时，在这里补上。
+  // 不补的话，应用会以“没有登录人”的状态运行：权限判断、“我的”范围等功能都会不正常。
+  // 只在登录状态和通行凭证都有效时补一次：登录状态已经过期时不能补，否则会与“过期后回到登录页”的检查互相触发、来回不停。
+  const healedForRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!loggedIn || state.currentUser || healedForRef.current === loggedIn) return;
+    if (!state.members.some(m => m.id === loggedIn)) return;
+    if (!isLoginValid(readLoginState(), isFeatureOn('login')) || !loadTicket()) return;
+    healedForRef.current = loggedIn;
+    dispatch({ type: 'SET_CURRENT_USER', payload: loggedIn });
+  }, [loggedIn, state.currentUser, state.members, dispatch]);
+
   function adminOnlyPage(page: 'admin' | 'biz' | 'agents' | 'help', pageElement: ReactNode) {
     return canOpenPage(state.currentUser, page) ? pageElement : <AdminOnlyNotice />;
   }
@@ -982,7 +1003,10 @@ function AppShell() {
   useEffect(() => {
     if (!isFeatureOn('login') || !currentUserId) return;
     const check = () => {
-      if (!isLoginValid(readLoginState(), true)) {
+      // 登录状态无效就退出，包括登录状态已经不存在的情况（选择了“不保持”后重新打开、或在这台设备的其他标签页退出了登录）
+      const st = readLoginState();
+      if (!isLoginValid(st, true)) {
+        recordLogoutReason(st ? 'expired' : 'state_missing');
         clearLoginState();
         dispatch({ type: 'SET_CURRENT_USER', payload: null });
       }
@@ -1002,15 +1026,21 @@ function AppShell() {
   useEffect(() => { setPersonalDataOwner(loggedIn); }, [loggedIn]);
 
   // Sync loggedIn with store: when currentUser changes (e.g. logout, or switching users), update localStorage + loggedIn
+  // 注意：应用刚启动、内存里还没有恢复出登录人时，currentUserId 也是空的。这时不能清除登录标识，
+  // 否则登录页还没来得及恢复登录，标识就先被清掉了（结果就是每次打开都要重新登录）。
+  // 只有“之前有登录人、后来变成没有”（也就是退出登录）时才清除。
+  const hadUserRef = useRef(false);
   useEffect(() => {
     if (currentUserId) {
+      hadUserRef.current = true;
       // 选择「不保持」时，登录标识只写入会话存储，并清掉本地存储里的旧标识，保证关闭浏览器后即退出
       const sessionOnly = isFeatureOn('login') && getKeepChoice() === 'none';
       try {
         (sessionOnly ? sessionStorage : localStorage).setItem(LOGIN_KEY, currentUserId);
         (sessionOnly ? localStorage : sessionStorage).removeItem(LOGIN_KEY);
       } catch {}
-    } else {
+    } else if (hadUserRef.current) {
+      hadUserRef.current = false;
       try { localStorage.removeItem(LOGIN_KEY); sessionStorage.removeItem(LOGIN_KEY); } catch {}
     }
     setLoggedIn(currentUserId);
@@ -1021,6 +1051,7 @@ function AppShell() {
   const ticketValid = useMemo(() => loggedIn === null || loadTicket() !== null, [loggedIn]);
   useEffect(() => {
     if (ticketValid) return;
+    recordLogoutReason('ticket_missing');
     clearLoginState();
     dispatch({ type: 'SET_CURRENT_USER', payload: null });
     setLoggedIn(null);
