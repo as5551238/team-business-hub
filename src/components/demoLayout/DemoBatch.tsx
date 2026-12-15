@@ -106,7 +106,7 @@ export function DemoBatchHead<T extends DemoBatchRow>({ batch }: { batch: DemoBa
         onShowDoneChange={batch.setShowDone}
         hiddenDone={batch.hiddenDone}
         batchMode={batch.batchMode}
-        hasItems={batch.rows.length > 0}
+        itemCount={batch.rows.length}
         allSelected={ops.allSelected}
         someSelected={ops.someSelected}
         onSelectAll={ops.selectAll}

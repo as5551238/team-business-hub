@@ -28,6 +28,7 @@ import { isFeatureOn, useAssistantFeatures, todayISO } from '@/lib/assistant/cor
 import { toLocalDateISO } from '@/lib/localDate';
 import { applyShowDoneFilter } from '@/lib/batchOps';
 import { useBatchOps, useShowDonePref } from '@/components/batch/useBatchOps';
+import { useRowSelection } from '@/components/batch/useRowSelection';
 import { BatchToolbar } from '@/components/batch/BatchToolbar';
 import { BatchListControls } from '@/components/batch/BatchListControls';
 
@@ -179,7 +180,9 @@ export default function Projects() {
   useEffect(() => { if (!showCreateDialog) return; const draft = loadProjectDraft(); if (draft) setFormData(f => ({ ...f, ...draft })); }, [showCreateDialog, loadProjectDraft]);
   useEffect(() => { if (showCreateDialog && formData.title) saveProjectDraft(formData); }, [showCreateDialog, formData, saveProjectDraft]);
 
-  const batchProps = useMemo((): BatchProps => ({ batchMode, selectedIds, onToggleSelect: (id: string) => { setSelectedIds(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; }); } }), [batchMode, selectedIds]);
+  // 勾选：点行上的勾选框、批量模式下点击整行、按住 Shift 点击选中一段。功能开关关闭时与原来的勾选一致
+  const rowSelection = useRowSelection({ enabled: batchOn, batchMode, selectedIds, setSelectedIds });
+  const batchProps = useMemo((): BatchProps => ({ batchMode, selectedIds, onToggleSelect: rowSelection.onToggleSelect, onRowSelect: rowSelection.onRowSelect }), [batchMode, selectedIds, rowSelection.onToggleSelect, rowSelection.onRowSelect]);
 
   const batchOps = useBatchOps({
     enabled: batchOn, kind: 'project', slice: state, dispatch,
@@ -234,7 +237,7 @@ export default function Projects() {
           {batchOn && (
             <BatchListControls
               showDone={showDone} onShowDoneChange={setShowDone} hiddenDone={shownProjects.hiddenDone}
-              batchMode={batchMode} hasItems={filteredProjects.length > 0}
+              batchMode={batchMode} itemCount={filteredProjects.length}
               allSelected={batchOps.allSelected} someSelected={batchOps.someSelected} onSelectAll={batchOps.selectAll}
             />
           )}

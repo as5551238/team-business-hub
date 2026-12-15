@@ -12,9 +12,9 @@ import {
   statusLabels, statusColors, typeLabels, typeColors,
   bizLabels, bizColors, progressColor
 } from './constants';
-import { batchRowAriaLabel } from '@/components/batch/batchRow';
+import { batchRowAriaLabel, batchRowHandler, BATCH_ROW_SELECTABLE_CLASS, BATCH_ROW_SELECTED_CLASS, type RowSelectHandler } from '@/components/batch/batchRow';
 
-export const GoalCard = React.memo(function GoalCard({ goal, members, projects, expanded, hasChildren, onToggle, tags, onOpenDetail, commentCount, batchMode, selected, onToggleSelect }: {
+export const GoalCard = React.memo(function GoalCard({ goal, members, projects, expanded, hasChildren, onToggle, tags, onOpenDetail, commentCount, batchMode, selected, onToggleSelect, onRowSelect }: {
   goal: Goal;
   members: { id: string; name: string; avatar: string }[];
   projects: { id: string; title: string; goalId: string | null }[];
@@ -27,6 +27,8 @@ export const GoalCard = React.memo(function GoalCard({ goal, members, projects, 
   batchMode: boolean;
   selected: boolean;
   onToggleSelect: () => void;
+  /** 批量模式下点击整行（功能开关打开时才有） */
+  onRowSelect?: RowSelectHandler;
 }) {
   const { dispatch } = useStore();
   const { can } = usePermissions();
@@ -57,11 +59,11 @@ export const GoalCard = React.memo(function GoalCard({ goal, members, projects, 
   }
 
   return (
-    <div data-item-id={goal.id} data-item-type="goal" className={`bg-card rounded-xl border shadow-sm overflow-hidden transition-all ${dragOver ? 'border-primary ring-2 ring-primary/30 shadow-md' : 'border-border'}`} draggable onDragStart={handleDragStart} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} onClick={onOpenDetail}>
+    <div data-item-id={goal.id} data-item-type="goal" className={`bg-card rounded-xl border shadow-sm overflow-hidden transition-all ${dragOver ? 'border-primary ring-2 ring-primary/30 shadow-md' : 'border-border'} ${batchMode && onRowSelect ? (selected ? BATCH_ROW_SELECTED_CLASS : BATCH_ROW_SELECTABLE_CLASS) : ''}`} draggable onDragStart={handleDragStart} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} onClick={batchRowHandler({ batchMode, onRowSelect }, goal.id, onOpenDetail)}>
       <div className="p-3 md:p-4">
         <div className="flex items-start gap-2 md:gap-3 mb-3">
           {batchMode ? (
-            <button className="flex-shrink-0 mt-1" onClick={e => { e.stopPropagation(); onToggleSelect(); }}>
+            <button className={`flex-shrink-0 mt-1 ${batchMode && onRowSelect ? "p-2 -m-2" : ""}`} onClick={e => { e.stopPropagation(); onToggleSelect(); }}>
               <input type="checkbox" checked={selected} readOnly aria-label={batchRowAriaLabel(goal.title)} className="w-4 h-4 rounded" />
             </button>
           ) : null}
@@ -183,12 +185,12 @@ export const GoalCard = React.memo(function GoalCard({ goal, members, projects, 
   );
 });
 
-export const GoalTreeNode = React.memo(function GoalTreeNode({ goal, filteredGoals, members, projects, expandedGoals, toggleExpand, tags, depth, onOpenDetail, commentCounts, batchMode, selectedIds, onToggleSelect, visited }: {
+export const GoalTreeNode = React.memo(function GoalTreeNode({ goal, filteredGoals, members, projects, expandedGoals, toggleExpand, tags, depth, onOpenDetail, commentCounts, batchMode, selectedIds, onToggleSelect, onRowSelect, visited }: {
   goal: Goal; filteredGoals: Goal[]; members: { id: string; name: string; avatar: string }[];
   projects: { id: string; title: string; goalId: string | null }[];
   expandedGoals: Set<string>; toggleExpand: (id: string) => void;
   tags: Array<{ id: string; name: string; color: string }>; depth: number; onOpenDetail: (id: string) => void;
-  commentCounts: Map<string, number>; batchMode: boolean; selectedIds: Set<string>; onToggleSelect: (id: string) => void;
+  commentCounts: Map<string, number>; batchMode: boolean; selectedIds: Set<string>; onToggleSelect: (id: string) => void; onRowSelect?: RowSelectHandler;
   visited?: Set<string>;
 }) {
   if (depth > 10 || (visited && visited.has(goal.id))) return null;
@@ -198,11 +200,11 @@ export const GoalTreeNode = React.memo(function GoalTreeNode({ goal, filteredGoa
   const nextVisited = new Set(visited); nextVisited.add(goal.id);
   return (
     <div>
-      <GoalCard goal={goal} members={members} projects={projects} expanded={isExpanded} hasChildren={hasChildren} onToggle={() => toggleExpand(goal.id)} tags={tags} onOpenDetail={() => onOpenDetail(goal.id)} commentCount={commentCounts.get(goal.id) || 0} batchMode={batchMode} selected={selectedIds.has(goal.id)} onToggleSelect={() => onToggleSelect(goal.id)} />
+      <GoalCard goal={goal} members={members} projects={projects} expanded={isExpanded} hasChildren={hasChildren} onToggle={() => toggleExpand(goal.id)} tags={tags} onOpenDetail={() => onOpenDetail(goal.id)} commentCount={commentCounts.get(goal.id) || 0} batchMode={batchMode} selected={selectedIds.has(goal.id)} onToggleSelect={() => onToggleSelect(goal.id)} onRowSelect={onRowSelect} />
       {hasChildren && isExpanded && (
         <div className="mt-3 space-y-3 border-l-2 border-primary/20 pl-4" style={{ marginLeft: Math.min(depth * 20 + 16, 80) + 'px' }}>
           {children.map(child => (
-            <GoalTreeNode key={child.id} goal={child} filteredGoals={filteredGoals} members={members} projects={projects} expandedGoals={expandedGoals} toggleExpand={toggleExpand} tags={tags} depth={depth + 1} onOpenDetail={onOpenDetail} commentCounts={commentCounts} batchMode={batchMode} selectedIds={selectedIds} onToggleSelect={onToggleSelect} visited={nextVisited} />
+            <GoalTreeNode key={child.id} goal={child} filteredGoals={filteredGoals} members={members} projects={projects} expandedGoals={expandedGoals} toggleExpand={toggleExpand} tags={tags} depth={depth + 1} onOpenDetail={onOpenDetail} commentCounts={commentCounts} batchMode={batchMode} selectedIds={selectedIds} onToggleSelect={onToggleSelect} onRowSelect={onRowSelect} visited={nextVisited} />
           ))}
         </div>
       )}
@@ -210,7 +212,7 @@ export const GoalTreeNode = React.memo(function GoalTreeNode({ goal, filteredGoa
   );
 });
 
-export function GoalListView({ goals, members, onOpenDetail, commentCounts, batchMode, selectedIds, onToggleSelect }: { goals: Goal[]; members: { id: string; name: string; avatar: string }[]; onOpenDetail: (id: string) => void; commentCounts: Map<string, number>; batchMode: boolean; selectedIds: Set<string>; onToggleSelect: (id: string) => void }) {
+export function GoalListView({ goals, members, onOpenDetail, commentCounts, batchMode, selectedIds, onToggleSelect, onRowSelect }: { goals: Goal[]; members: { id: string; name: string; avatar: string }[]; onOpenDetail: (id: string) => void; commentCounts: Map<string, number>; batchMode: boolean; selectedIds: Set<string>; onToggleSelect: (id: string) => void; onRowSelect?: RowSelectHandler }) {
   const { dispatch } = useStore();
   const { can } = usePermissions();
   const [showMenuId, setShowMenuId] = useState<string | null>(null);
@@ -283,9 +285,9 @@ export function GoalListView({ goals, members, onOpenDetail, commentCounts, batc
     const hasKids = (childrenMap.get(goal.id)?.length || 0) > 0;
     const cc = commentCounts.get(goal.id) || 0;
     return (
-      <div key={goal.id} data-item-id={goal.id} data-item-type="goal" className="flex items-center gap-2 px-3 md:px-4 py-2.5 md:py-3 hover:bg-muted/30 transition-colors group cursor-pointer border-b border-border/50" style={{ paddingLeft: (16 + depth * 24) + 'px' }} onClick={() => onOpenDetail(goal.id)}>
+      <div key={goal.id} data-item-id={goal.id} data-item-type="goal" className={`flex items-center gap-2 px-3 md:px-4 py-2.5 md:py-3 transition-colors group cursor-pointer border-b border-border/50 ${batchMode && onRowSelect ? (selectedIds.has(goal.id) ? BATCH_ROW_SELECTED_CLASS : BATCH_ROW_SELECTABLE_CLASS) : "hover:bg-muted/30"}`} style={{ paddingLeft: (16 + depth * 24) + 'px' }} onClick={batchRowHandler({ batchMode, onRowSelect }, goal.id, () => onOpenDetail(goal.id), () => goals.map(g => g.id))}>
         {batchMode && (
-          <button className="flex-shrink-0" onClick={e => { e.stopPropagation(); onToggleSelect(goal.id); }}>
+          <button className={`flex-shrink-0 ${batchMode && onRowSelect ? "p-2 -m-2" : ""}`} onClick={e => { e.stopPropagation(); onToggleSelect(goal.id); }}>
             <input type="checkbox" checked={selectedIds.has(goal.id)} readOnly aria-label={batchRowAriaLabel(goal.title)} className="w-3.5 h-3.5 rounded" />
           </button>
         )}
@@ -394,7 +396,7 @@ function GoalMatrixQuadrantBox({ qKey, quadrants, grouped, quadrantBoxRefs, memb
   );
 }
 
-export function GoalMatrixView({ goals, members, onOpenDetail, commentCounts, batchMode, selectedIds, onToggleSelect }: { goals: Goal[]; members: { id: string; name: string; avatar: string }[]; onOpenDetail: (id: string) => void; commentCounts: Map<string, number>; batchMode: boolean; selectedIds: Set<string>; onToggleSelect: (id: string) => void }) {
+export function GoalMatrixView({ goals, members, onOpenDetail, commentCounts, batchMode, selectedIds, onToggleSelect, onRowSelect }: { goals: Goal[]; members: { id: string; name: string; avatar: string }[]; onOpenDetail: (id: string) => void; commentCounts: Map<string, number>; batchMode: boolean; selectedIds: Set<string>; onToggleSelect: (id: string) => void; onRowSelect?: RowSelectHandler }) {
   const { dispatch } = useStore();
   const { can } = usePermissions();
   const dragRef = useRef<{ id: string; el: HTMLElement } | null>(null);

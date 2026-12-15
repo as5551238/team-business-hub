@@ -30,6 +30,7 @@ import { isFeatureOn, useAssistantFeatures, todayISO } from '@/lib/assistant/cor
 import { toLocalDateISO } from '@/lib/localDate';
 import { applyShowDoneFilter } from '@/lib/batchOps';
 import { useBatchOps, useShowDonePref } from '@/components/batch/useBatchOps';
+import { useRowSelection } from '@/components/batch/useRowSelection';
 import { BatchToolbar } from '@/components/batch/BatchToolbar';
 import { BatchListControls } from '@/components/batch/BatchListControls';
 
@@ -193,6 +194,8 @@ export default function Goals() {
       return next;
     });
   }, []);
+  // 勾选：点行上的勾选框、批量模式下点击整行、按住 Shift 点击选中一段。功能开关关闭时与原来的勾选一致
+  const rowSelection = useRowSelection({ enabled: batchOn, batchMode, selectedIds, setSelectedIds });
 
   const commentCounts = useMemo(() => {
     const map = new Map<string, number>();
@@ -314,7 +317,7 @@ export default function Goals() {
           {batchOn && (
             <BatchListControls
               showDone={showDone} onShowDoneChange={setShowDone} hiddenDone={shownGoals.hiddenDone}
-              batchMode={batchMode} hasItems={filteredGoals.length > 0}
+              batchMode={batchMode} itemCount={filteredGoals.length}
               allSelected={batchOps.allSelected} someSelected={batchOps.someSelected} onSelectAll={batchOps.selectAll}
             />
           )}
@@ -407,7 +410,7 @@ export default function Goals() {
         <div className="space-y-4">
           {topGoals.map(goal => {
             const node = (
-              <GoalTreeNode key={goal.id} goal={goal} filteredGoals={filteredGoals} members={state.members} projects={state.projects} expandedGoals={expandedGoals} toggleExpand={toggleExpand} tags={tags} depth={0} onOpenDetail={() => setDetailItem({ type: 'goal', id: goal.id })} commentCounts={commentCounts} batchMode={batchMode} selectedIds={selectedIds} onToggleSelect={toggleSelect} />
+              <GoalTreeNode key={goal.id} goal={goal} filteredGoals={filteredGoals} members={state.members} projects={state.projects} expandedGoals={expandedGoals} toggleExpand={toggleExpand} tags={tags} depth={0} onOpenDetail={() => setDetailItem({ type: 'goal', id: goal.id })} commentCounts={commentCounts} batchMode={batchMode} selectedIds={selectedIds} onToggleSelect={rowSelection.onToggleSelect} onRowSelect={rowSelection.onRowSelect} />
             );
             // 优化布局专属：目标行下方显示「进展更新」。现有布局下仍然只有原来的目标行，结构不变
             return layout === 'optimized' ? (
@@ -428,7 +431,7 @@ export default function Goals() {
       {effectiveViewMode === 'list' && (
         <div>
           {filteredGoals.length > 0 ? (
-            <GoalListView goals={filteredGoals} members={state.members} onOpenDetail={id => setDetailItem({ type: 'goal', id })} commentCounts={commentCounts} batchMode={batchMode} selectedIds={selectedIds} onToggleSelect={toggleSelect} />
+            <GoalListView goals={filteredGoals} members={state.members} onOpenDetail={id => setDetailItem({ type: 'goal', id })} commentCounts={commentCounts} batchMode={batchMode} selectedIds={selectedIds} onToggleSelect={rowSelection.onToggleSelect} onRowSelect={rowSelection.onRowSelect} />
           ) : (
             <div className="bg-card rounded-xl border"><EmptyState icon={Target} title={emptyMessage} description={emptyDesc} actionLabel={emptyAction} onAction={emptyAction ? () => setShowCreateDialog(true) : undefined} /></div>
           )}
@@ -438,7 +441,7 @@ export default function Goals() {
       {effectiveViewMode === 'matrix' && (
         <div>
           {filteredGoals.length > 0 ? (
-            <GoalMatrixView goals={filteredGoals} members={state.members} onOpenDetail={id => setDetailItem({ type: 'goal', id })} commentCounts={commentCounts} batchMode={batchMode} selectedIds={selectedIds} onToggleSelect={toggleSelect} />
+            <GoalMatrixView goals={filteredGoals} members={state.members} onOpenDetail={id => setDetailItem({ type: 'goal', id })} commentCounts={commentCounts} batchMode={batchMode} selectedIds={selectedIds} onToggleSelect={rowSelection.onToggleSelect} onRowSelect={rowSelection.onRowSelect} />
           ) : (
             <div className="bg-card rounded-xl border"><EmptyState icon={Target} title={emptyMessage} description={emptyDesc} actionLabel={emptyAction} onAction={emptyAction ? () => setShowCreateDialog(true) : undefined} /></div>
           )}

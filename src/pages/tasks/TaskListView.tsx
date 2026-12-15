@@ -49,6 +49,21 @@ export function TaskListView({
     return res;
   }
 
+  // 各行的显示顺序，与下面渲染各行的顺序相同：按日期分组时只算显示出来的分组；父任务在前，子任务紧随其后
+  const rowOrder = (): string[] => {
+    const ids: string[] = [];
+    const walk = (task: Task) => {
+      ids.push(task.id);
+      (childMap[task.id] || []).forEach(walk);
+    };
+    topTasks.forEach(task => {
+      if (shownIds && !shownIds.has(task.id)) return;
+      if (shownIds) { const desc = [task, ...getAllDescendants(task.id)]; if (!desc.every(d => shownIds.has(d.id))) return; }
+      walk(task);
+    });
+    return ids;
+  };
+
   return (
     <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
       {inlineSelectAll && listGroups.length > 0 && listGroups[0].tasks.length > 0 && (
@@ -64,7 +79,7 @@ export function TaskListView({
           {topTasks.map(task => {
             if (shownIds && !shownIds.has(task.id)) return null;
             if (shownIds) { const desc = [task, ...getAllDescendants(task.id)]; if (!desc.every(d => shownIds.has(d.id))) return null; }
-            return <TaskRow key={task.id} task={task} depth={0} childMap={childMap} expandedTask={expandedTask} commentCounts={commentCounts} batchProps={batchProps} onOpenDetail={onOpenDetail} onToggleExpand={onToggleExpand} onToggleSubtask={onToggleSubtask} onUpdateStatus={onUpdateStatus} getName={getName} getAvatar={getAvatar} getProjectTitle={getProjectTitle} />;
+            return <TaskRow key={task.id} task={task} depth={0} childMap={childMap} expandedTask={expandedTask} commentCounts={commentCounts} batchProps={batchProps} onOpenDetail={onOpenDetail} onToggleExpand={onToggleExpand} onToggleSubtask={onToggleSubtask} onUpdateStatus={onUpdateStatus} getName={getName} getAvatar={getAvatar} getProjectTitle={getProjectTitle} rowOrder={rowOrder} />;
           })}
         </div>
       ))}

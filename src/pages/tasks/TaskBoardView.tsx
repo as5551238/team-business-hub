@@ -82,6 +82,8 @@ export function TaskBoardView({
   );
 
   function renderKanbanColumns(cols: Array<{ key: string; label: string; color?: string }>, getItems: (col: string) => Task[], showStatus?: boolean, enableDrag?: boolean, onDropCustom?: (taskId: string, colKey: string) => void) {
+    // 各张卡片的显示顺序：从左到右一列一列地数，每列里的卡片从上到下（与看板的阅读顺序一致）
+    const rowOrder = () => cols.flatMap(col => getItems(col.key).map(task => task.id));
     return (
       <div className="overflow-x-auto -mx-4 px-4 pb-2"><div className="flex gap-4 min-w-max">
         {cols.map(col => {
@@ -89,7 +91,7 @@ export function TaskBoardView({
           return (
             <div key={col.key} className={`w-[260px] sm:w-[300px] flex-shrink-0 bg-muted/30 rounded-xl border border-border pt-3`} onDragOver={(e: React.DragEvent) => e.preventDefault()} onDrop={(e: React.DragEvent) => { e.preventDefault(); const taskId = e.dataTransfer.getData('text/plain'); if (!taskId || !can('tasks_edit')) return; if (onDropCustom) { onDropCustom(taskId, col.key); return; } if (enableDrag) { const validStatuses: Record<string, TaskStatus> = { todo: 'todo', in_progress: 'in_progress', done: 'done', blocked: 'blocked', cancelled: 'cancelled' }; const newStatus = validStatuses[col.key]; if (newStatus) { const t = state.tasks.find(x => x.id === taskId); dispatch({ type: 'UPDATE_TASK', payload: { id: taskId, updates: { status: newStatus } } }); broadcastOp({ type: 'update', entity: 'task', entityId: taskId, field: 'status', oldValue: t?.status || '', newValue: newStatus }); } } }}>
               <div className={`flex items-center gap-2 px-4 pb-2 border-b-2 mx-3 mb-3 ${col.color || 'border-t-gray-400'}`}><span className="font-semibold text-sm">{col.label}</span><span className="text-xs text-muted-foreground ml-auto">{items.length}</span></div>
-              <div className="px-3 pb-3 space-y-2 max-h-[calc(100vh-320px)] overflow-y-auto">{items.length === 0 && <EmptyState title="暂无任务" compact />}{items.map(task => <TaskCard key={task.id} task={task} compact tags={tags} commentCounts={commentCounts} batchProps={batchProps} onOpenDetail={onOpenDetail} getName={getName} getAvatar={getAvatar} enableDrag={!!enableDrag || !!onDropCustom} />)}</div>
+              <div className="px-3 pb-3 space-y-2 max-h-[calc(100vh-320px)] overflow-y-auto">{items.length === 0 && <EmptyState title="暂无任务" compact />}{items.map(task => <TaskCard key={task.id} task={task} compact tags={tags} commentCounts={commentCounts} batchProps={batchProps} onOpenDetail={onOpenDetail} getName={getName} getAvatar={getAvatar} enableDrag={!!enableDrag || !!onDropCustom} rowOrder={rowOrder} />)}</div>
             </div>
           );
         })}
@@ -184,6 +186,9 @@ export function TaskBoardView({
   }
 
   if (kanbanCustomMode) {
+    // 自定义列不超过 3 列时按状态分列；列数更多时每一列都显示全部任务（与原来的做法一致）
+    const customColumnItems = (col: string) => (customColumns.length <= 3 ? filteredTasks.filter(t => { const statusMap: Record<string, string> = { '待处理': 'todo', '进行中': 'in_progress', '已完成': 'done' }; return statusMap[col] ? t.status === statusMap[col] : false; }) : filteredTasks);
+    const rowOrder = () => customColumns.flatMap(col => customColumnItems(col).map(task => task.id));
     return (
       <div className="space-y-3">
         <div className="flex items-center gap-2 flex-wrap">
@@ -197,7 +202,7 @@ export function TaskBoardView({
           {customColumns.map(col => (
             <div key={col} className="w-[260px] sm:w-[300px] flex-shrink-0 bg-muted/30 rounded-xl border border-border pt-3">
               <div className="flex items-center gap-2 px-4 pb-2 border-b-2 mx-3 mb-3 border-t-blue-400"><span className="font-semibold text-sm">{col}</span></div>
-              <div className="px-3 pb-3 space-y-2 max-h-[calc(100vh-320px)] overflow-y-auto">{(customColumns.length <= 3 ? filteredTasks.filter(t => { const statusMap: Record<string, string> = { '待处理': 'todo', '进行中': 'in_progress', '已完成': 'done' }; return statusMap[col] ? t.status === statusMap[col] : false; }) : filteredTasks).map(task => <TaskCard key={task.id} task={task} compact tags={tags} commentCounts={commentCounts} batchProps={batchProps} onOpenDetail={onOpenDetail} getName={getName} getAvatar={getAvatar} />)}{filteredTasks.length === 0 && <EmptyState title="暂无任务" compact />}</div>
+              <div className="px-3 pb-3 space-y-2 max-h-[calc(100vh-320px)] overflow-y-auto">{customColumnItems(col).map(task => <TaskCard key={task.id} task={task} compact tags={tags} commentCounts={commentCounts} batchProps={batchProps} onOpenDetail={onOpenDetail} getName={getName} getAvatar={getAvatar} rowOrder={rowOrder} />)}{filteredTasks.length === 0 && <EmptyState title="暂无任务" compact />}</div>
             </div>
           ))}
         </div></div>

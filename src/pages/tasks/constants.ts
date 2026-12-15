@@ -1,12 +1,19 @@
 import type { TaskStatus, TaskPriority } from '@/types';
 import { Clock, AlertCircle, CheckCircle2, Circle, Ban } from 'lucide-react';
 import { todayISO } from '@/lib/assistant/core';
+import type { RowSelectHandler } from '@/components/batch/batchRow';
 
 export type ViewMode = 'board' | 'list' | 'table' | 'matrix' | 'timeline';
 export type BusinessPriority = 'S' | 'A' | 'B' | 'C';
 export type KanbanGroupBy = 'status' | 'tag' | 'priority' | 'category' | 'level' | 'person' | 'time';
 
-export interface BatchProps { batchMode: boolean; selectedIds: Set<string>; onToggleSelect: (id: string) => void }
+export interface BatchProps {
+  batchMode: boolean;
+  selectedIds: Set<string>;
+  onToggleSelect: (id: string) => void;
+  /** 进入批量模式后点击整行时调用（功能开关打开时页面才提供）。没有提供时，点击行仍然是原来的行为 */
+  onRowSelect?: RowSelectHandler;
+}
 
 export const STATUS_CONFIG: Record<TaskStatus, { label: string; color: string; icon: any }> = {
   todo: { label: '待处理', color: 'bg-gray-100 text-gray-600', icon: Circle },

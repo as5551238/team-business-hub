@@ -128,7 +128,7 @@ describe('项目中心：批量操作', () => {
     await enterBatch();
     expect(screen.queryByTestId('project-table-select-all')).toBeNull();
     // 「全选」只在标题行出现一次
-    expect(screen.getAllByText('全选')).toHaveLength(1);
+    expect(screen.getAllByText(/全选本列表/)).toHaveLength(1);
     // 表头留着一个空的表头单元格，行上的勾选框和各列仍然对齐
     expect(screen.getAllByRole('columnheader')[0].textContent).toBe('');
     fireEvent.click(rowBox('项目a'));

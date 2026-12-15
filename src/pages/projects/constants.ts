@@ -1,3 +1,4 @@
+import type { RowSelectHandler } from '@/components/batch/batchRow';
 import type { ProjectStatus, TaskPriority } from '@/types';
 import { ListTodo, LayoutGrid, TrendingUp, Clock } from 'lucide-react';
 
@@ -37,4 +38,6 @@ export function getTouchPos(e: TouchEvent | MouseEvent) {
   return { x: (e as MouseEvent).clientX, y: (e as MouseEvent).clientY };
 }
 
-export interface BatchProps { batchMode: boolean; selectedIds: Set<string>; onToggleSelect: (id: string) => void; isSelected?: boolean }
+export interface BatchProps { batchMode: boolean; selectedIds: Set<string>; onToggleSelect: (id: string) => void;
+  /** 进入批量模式后点击整行时调用（功能开关打开时页面才提供）。没有提供时，点击行仍然是原来的行为 */
+  onRowSelect?: RowSelectHandler; isSelected?: boolean }

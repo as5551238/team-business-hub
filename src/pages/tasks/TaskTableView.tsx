@@ -5,7 +5,8 @@ import { ChevronRight } from 'lucide-react';
 import { TaskCard, StatusBadge, PriorityBadge } from './TasksComponents';
 import { isOverdue, type BatchProps } from './constants';
 import { useVirtualScroll } from '@/hooks/useVirtualScroll';
-import { batchRowAriaLabel } from '@/components/batch/batchRow';
+import { batchRowAriaLabel, batchRowHandler, batchRowState } from '@/components/batch/batchRow';
+import { BatchRowHitArea } from '@/components/batch/BatchRowHitArea';
 
 export interface TaskTableViewProps {
   sortedTasks: Task[];
@@ -29,6 +30,8 @@ export function TaskTableView({
   const needsVirtual = sortedTasks.length > 50;
   const virtual = useVirtualScroll({ itemCount: sortedTasks.length, rowHeight: TASK_TABLE_ROW_H });
   const visibleTasks = needsVirtual ? sortedTasks.slice(virtual.startIdx, virtual.endIdx) : sortedTasks;
+  // 各行的显示顺序：与排序后的表格一致。列表很长时只渲染了其中一部分，顺序仍然按全部记录计算
+  const rowOrder = () => sortedTasks.map(task => task.id);
 
   return (
     <div className="bg-card rounded-xl border border-border shadow-sm overflow-hidden">
@@ -50,9 +53,11 @@ export function TaskTableView({
             {needsVirtual && virtual.startIdx > 0 && <tr style={{ height: virtual.startIdx * TASK_TABLE_ROW_H }} />}
             {visibleTasks.map(task => {
               const od = isOverdue(task);
+              // 批量模式下点击这一行切换选中（不再打开详情）；其他时候点击这一行打开详情
+              const row = batchRowState(batchProps, task.id);
               return (
-                <tr key={task.id} className={cn('border-b border-border/50 hover:bg-muted/30 cursor-pointer transition-colors', od && 'bg-red-50/30')} onClick={() => setDetailItem({ type: 'task', id: task.id })}>
-                  {batchProps.batchMode && <td className="px-2" onClick={e => e.stopPropagation()}><input type="checkbox" checked={batchProps.selectedIds.has(task.id)} aria-label={batchRowAriaLabel(task.title)} className="rounded" onChange={() => batchProps.onToggleSelect(task.id)} /></td>}
+                <tr key={task.id} data-batch-selected={row.active && row.selected || undefined} className={cn('border-b border-border/50 hover:bg-muted/30 cursor-pointer transition-colors', od && 'bg-red-50/30', row.className)} onClick={batchRowHandler(batchProps, task.id, () => setDetailItem({ type: 'task', id: task.id }), rowOrder)}>
+                  {batchProps.batchMode && <td className="px-2" onClick={e => e.stopPropagation()}><BatchRowHitArea onHit={() => batchProps.onToggleSelect(task.id)}><input type="checkbox" checked={row.selected} aria-label={batchRowAriaLabel(task.title)} className="rounded" onChange={() => batchProps.onToggleSelect(task.id)} /></BatchRowHitArea></td>}
                   <td className="px-4 py-2.5"><div className="flex items-center gap-2 min-w-[200px]">{task.parentId && <ChevronRight className="w-3.5 h-3.5 text-purple-400 flex-shrink-0" />}<span className={cn('truncate', task.status === 'done' && 'line-through text-muted-foreground')}>{task.title}</span>{getTaskTitle(task.parentId || undefined) && <span className="text-[10px] text-purple-600 bg-purple-50 px-1 py-0.5 rounded whitespace-nowrap flex-shrink-0">{getTaskTitle(task.parentId || undefined)}</span>}</div></td>
                   <td className="px-4 py-2.5"><StatusBadge status={task.status} /></td>
                   <td className="px-4 py-2.5"><PriorityBadge priority={task.priority} /></td>

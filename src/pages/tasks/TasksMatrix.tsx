@@ -4,7 +4,8 @@ import { cn } from '@/lib/utils';
 import { GripVertical, MessageSquare } from 'lucide-react';
 import { StatusBadge } from './TasksComponents';
 import { getQuadrantForPriority, getTouchPos, type BatchProps } from './constants';
-import { batchRowAriaLabel } from '@/components/batch/batchRow';
+import { batchRowAriaLabel, batchRowHandler, batchRowState } from '@/components/batch/batchRow';
+import { BatchRowHitArea } from '@/components/batch/BatchRowHitArea';
 
 export function TaskMatrixView({ filteredTasks, setDetailItem, getMemberName, getQuadrantForPriority: _gfq, handleDropToQuadrant, commentCounts, batchProps }: {
   filteredTasks: Task[];
@@ -26,6 +27,8 @@ export function TaskMatrixView({ filteredTasks, setDetailItem, getMemberName, ge
     '不紧急不重要': { accent: 'border-gray-200 bg-gray-50', hoverAccent: 'border-gray-300 bg-gray-50 ring-2 ring-gray-200' },
   };
   const quadrantKeys = ['紧急重要', '重要不紧急', '紧急不重要', '不紧急不重要'];
+  // 各张卡片的显示顺序：四个象限从左上到右下（手机上从上到下），象限里的卡片从上到下
+  const rowOrder = () => quadrantKeys.flatMap(key => filteredTasks.filter(t => gfq(t.priority) === key).map(t => t.id));
 
   function resetHover() {
     const prev = hoverQRef.current;
@@ -96,9 +99,13 @@ export function TaskMatrixView({ filteredTasks, setDetailItem, getMemberName, ge
             <div className="flex items-center gap-2 mb-3"><span className="text-sm font-bold">{key}</span><span className="text-xs text-muted-foreground ml-auto">{qTasks.length} 项</span></div>
             <div className="space-y-2 max-h-[calc(100vh-380px)] overflow-y-auto">
               {qTasks.length === 0 && <p className="text-xs text-muted-foreground text-center py-8 opacity-60">拖入任务</p>}
-              {qTasks.map(task => (
-                <div key={task.id} role="button" aria-label={`拖拽任务：${task.title}，或点击查看详情`} className="bg-white/80 rounded-lg border border-border/50 shadow-sm p-2.5 hover:shadow-md transition-all cursor-pointer" onMouseDown={e => { if (e.button !== 0) return; e.preventDefault(); dragRef.current = { id: task.id, el: e.currentTarget }; e.currentTarget.classList.add('opacity-30', 'scale-95'); }} onTouchStart={e => { const t = e.touches[0]; if (!t) return; dragRef.current = { id: task.id, el: e.currentTarget as HTMLElement }; (e.currentTarget as HTMLElement).classList.add('opacity-30', 'scale-95'); }} onClick={() => { if (!dragRef.current) setDetailItem({ type: 'task', id: task.id }); }}>
-                  {batchProps.batchMode && <div className="mb-1" onClick={e => e.stopPropagation()}><input type="checkbox" checked={batchProps.selectedIds.has(task.id)} aria-label={batchRowAriaLabel(task.title)} className="rounded" onChange={() => batchProps.onToggleSelect(task.id)} /></div>}
+              {qTasks.map(task => {
+                // 批量模式下点击卡片切换选中（不再打开详情）；其他时候点击卡片打开详情
+                const onCardClick = batchRowHandler(batchProps, task.id, () => setDetailItem({ type: 'task', id: task.id }), rowOrder);
+                const row = batchRowState(batchProps, task.id);
+                return (
+                <div key={task.id} role="button" aria-label={`拖拽任务：${task.title}，或点击查看详情`} data-batch-selected={row.active && row.selected || undefined} className={cn('bg-white/80 rounded-lg border border-border/50 shadow-sm p-2.5 hover:shadow-md transition-all cursor-pointer', row.className)} onMouseDown={e => { if (e.button !== 0) return; e.preventDefault(); dragRef.current = { id: task.id, el: e.currentTarget }; e.currentTarget.classList.add('opacity-30', 'scale-95'); }} onTouchStart={e => { const t = e.touches[0]; if (!t) return; dragRef.current = { id: task.id, el: e.currentTarget as HTMLElement }; (e.currentTarget as HTMLElement).classList.add('opacity-30', 'scale-95'); }} onClick={event => { if (!dragRef.current) onCardClick(event); }}>
+                  {batchProps.batchMode && <div className="mb-1" onClick={e => e.stopPropagation()}><BatchRowHitArea onHit={() => batchProps.onToggleSelect(task.id)}><input type="checkbox" checked={batchProps.selectedIds.has(task.id)} aria-label={batchRowAriaLabel(task.title)} className="rounded" onChange={() => batchProps.onToggleSelect(task.id)} /></BatchRowHitArea></div>}
                   <div className="flex items-center gap-2 mb-1">
                     <GripVertical className="w-3.5 h-3.5 text-muted-foreground/50 flex-shrink-0" aria-hidden="true" />
                     <StatusBadge status={task.status} />
@@ -107,7 +114,8 @@ export function TaskMatrixView({ filteredTasks, setDetailItem, getMemberName, ge
                   <p className="text-sm font-medium truncate pl-5">{task.title}</p>
                   {(commentCounts[task.id] || 0) > 0 && <span className="text-[10px] text-muted-foreground flex items-center gap-0.5 pl-5 mt-0.5"><MessageSquare size={10} />{commentCounts[task.id]}</span>}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         );
