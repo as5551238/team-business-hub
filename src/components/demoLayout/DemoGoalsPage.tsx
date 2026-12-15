@@ -119,6 +119,8 @@ export default function DemoGoalsPage() {
               key={goal.id}
               goal={goal}
               canReply={!mine}
+              onRowClick={batch.batchMode && batch.rowSelect ? batch.rowHandler(goal.id, () => {}) : undefined}
+              rowClassName={batch.batchMode ? batch.rowClass(goal.id) : undefined}
               checkbox={batch.batchMode ? (
                 <DemoRowCheckbox title={goal.title} selected={batch.isSelected(goal.id)} onToggle={() => batch.toggleSelect(goal.id)} />
               ) : undefined}
@@ -150,7 +152,7 @@ export default function DemoGoalsPage() {
 }
 
 /** 一条团队目标：标题、负责人、关键结果、进展更新、进度（演示里的 prow 和 goalUpdates）。进入批量模式后，行首多一个勾选框（checkbox） */
-function GoalRow({ goal, canReply, checkbox }: { goal: Goal; canReply: boolean; checkbox?: ReactNode }) {
+function GoalRow({ goal, canReply, checkbox, onRowClick, rowClassName }: { goal: Goal; canReply: boolean; checkbox?: ReactNode; onRowClick?: (event: React.MouseEvent<HTMLDivElement>) => void; rowClassName?: string }) {
   const { state, dispatch } = useStore();
   const me = state.currentUser;
   const [draft, setDraft] = useState('');
@@ -184,7 +186,7 @@ function GoalRow({ goal, canReply, checkbox }: { goal: Goal; canReply: boolean; 
   }
 
   return (
-    <div className="prow" style={{ cursor: 'default' }}>
+    <div data-batch-row-id={goal.id} className={`prow ${rowClassName || ''}`} style={{ cursor: onRowClick ? 'pointer' : 'default' }} onClick={onRowClick}>
       {checkbox}
       <div className="t">
         <b>{goal.title}</b>

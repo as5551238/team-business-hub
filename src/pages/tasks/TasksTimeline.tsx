@@ -39,7 +39,7 @@ export function TaskTimelineView({ timelineBuckets, commentCounts, batchProps, o
               {tasks.map(task => {
                 const row = batchRowState(batchProps, task.id);
                 return (
-                <div key={task.id} data-batch-selected={row.active && row.selected || undefined} className={cn('bg-card rounded-lg border border-border shadow-sm p-3 hover:shadow-md hover:border-primary/20 transition-all cursor-pointer', row.className)} onClick={batchRowHandler(batchProps, task.id, () => onOpenDetail(task), rowOrder)}>
+                <div data-batch-row-id={task.id} key={task.id} data-batch-selected={row.active && row.selected || undefined} className={cn('bg-card rounded-lg border border-border shadow-sm p-3 hover:shadow-md hover:border-primary/20 transition-all cursor-pointer', row.className)} onClick={batchRowHandler(batchProps, task.id, () => onOpenDetail(task), rowOrder)}>
       {batchProps.batchMode && <div className="mb-2" onClick={e => e.stopPropagation()}><BatchRowHitArea onHit={() => batchProps.onToggleSelect(task.id)}><input type="checkbox" checked={batchProps.selectedIds.has(task.id)} aria-label={batchRowAriaLabel(task.title)} className="rounded" onChange={() => batchProps.onToggleSelect(task.id)} /></BatchRowHitArea></div>}
                   <div className="flex items-center gap-2 mb-1.5">
                     <PriorityBadge priority={task.priority} />

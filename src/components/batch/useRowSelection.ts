@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { selectByClick, toggleSelection } from '@/lib/batchOps/range';
 import type { RowSelectEvent, RowSelectHandler } from './batchRow';
+import { useDragSelect } from './useDragSelect';
 
 export interface UseRowSelectionParams {
   /** 功能开关是否打开 */
@@ -31,6 +32,9 @@ export function useRowSelection({ enabled, batchMode, selectedIds, setSelectedId
   useEffect(() => {
     if (!batchMode) anchorRef.current = null;
   }, [batchMode]);
+
+  // 批量模式下按住鼠标划过多行，选中划过的这一段（行需要带 data-batch-row-id）
+  useDragSelect({ enabled: enabled && batchMode, selectedIds, setSelectedIds });
 
   const onToggleSelect = useCallback((id: string) => {
     setSelectedIds(prev => toggleSelection(prev, id));

@@ -192,6 +192,8 @@ export function DemoProjectsPage() {
                 goalTitle={goalTitleOf(project.goalId)}
                 ownerName={memberNameOf(project.leaderId)}
                 onOpen={() => openProject(project.id)}
+                onRowClick={batch.batchMode && batch.rowSelect ? batch.rowHandler(project.id, () => openProject(project.id)) : undefined}
+                rowClassName={batch.batchMode ? batch.rowClass(project.id) : undefined}
                 checkbox={batch.batchMode ? (
                   <DemoRowCheckbox title={project.title} selected={batch.isSelected(project.id)} onToggle={() => batch.toggleSelect(project.id)} />
                 ) : undefined}
@@ -248,22 +250,27 @@ export function DemoProjectsPage() {
 }
 
 /** 项目列表里的一行。进入批量模式后，行首多一个勾选框（checkbox）；点勾选框不会打开项目 */
-function ProjectRow({ project, goalTitle, ownerName, onOpen, checkbox }: {
+function ProjectRow({ project, goalTitle, ownerName, onOpen, checkbox, onRowClick, rowClassName }: {
   project: Project;
   goalTitle: string;
   ownerName: string;
   onOpen: () => void;
   checkbox?: ReactNode;
+  /** 批量模式下点击整行（功能开关打开时才提供）：切换这一行的选中 */
+  onRowClick?: (event: React.MouseEvent<HTMLDivElement>) => void;
+  /** 批量模式下这一行的样式（已选中有底色） */
+  rowClassName?: string;
 }) {
   const record = getMethodState(project.id);
   const method = record ? getMethod(record.methodId) : undefined;
   const closed = isClosedState(method, record);
   return (
     <div
-      className="prow"
+      className={`prow ${rowClassName || ''}`}
+      data-batch-row-id={project.id}
       role="button"
       tabIndex={0}
-      onClick={onOpen}
+      onClick={onRowClick ?? onOpen}
       onKeyDown={event => {
         // 只处理焦点在这一行上时的按键：焦点在行内的勾选框上时（例如按空格键勾选），不打开项目
         if (event.target !== event.currentTarget) return;

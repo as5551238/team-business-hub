@@ -10,7 +10,7 @@ import { useVirtualScroll } from '@/hooks/useVirtualScroll';
 import { batchRowAriaLabel, showInlineSelectAll } from '@/components/batch/batchRow';
 import { BatchRowHitArea } from '@/components/batch/BatchRowHitArea';
 import { todayISO } from '@/lib/assistant/core';
-import { batchRowHandler, BATCH_ROW_SELECTABLE_CLASS, BATCH_ROW_SELECTED_CLASS } from '@/components/batch/batchRow';
+import { batchRowHandler, batchRowState, isRowSelecting, BATCH_ROW_SELECTABLE_CLASS, BATCH_ROW_SELECTED_CLASS } from '@/components/batch/batchRow';
 import { toLocalDateISO } from '@/lib/localDate';
 
 const ProjectCard = React.memo(function ProjectCard({ project, members, expanded, hasChildren, onToggle, onClick, tags, commentCount, batchMode, isSelected, onToggleSelect, rowSelectable }: {
@@ -33,14 +33,14 @@ const ProjectCard = React.memo(function ProjectCard({ project, members, expanded
 
   return (
     <div className="bg-card rounded-xl border shadow-sm overflow-hidden transition-all hover:shadow-md border-border">
-      <div className="p-5">
+      <div data-batch-row-id={project.id} className={`p-5 ${rowSelectable && isSelected ? "bg-primary/10 rounded-lg" : rowSelectable ? "hover:bg-primary/5" : ""}`} onClick={rowSelectable ? onClick : undefined}>
         <div className="flex items-start gap-3 mb-3">
-          {batchMode && <div onClick={e => e.stopPropagation()}><input type="checkbox" checked={isSelected} readOnly aria-label={batchRowAriaLabel(project.title)} className="mt-1 rounded cursor-pointer" onClick={() => onToggleSelect(project.id)} /></div>}
+          {batchMode && <div onClick={e => e.stopPropagation()}><BatchRowHitArea onHit={() => onToggleSelect(project.id)}><input type="checkbox" checked={isSelected} aria-label={batchRowAriaLabel(project.title)} onChange={() => onToggleSelect(project.id)} className="mt-1 rounded cursor-pointer" /></BatchRowHitArea></div>}
           <GripVertical size={16} className="text-muted-foreground hover:text-foreground flex-shrink-0 mt-0.5 cursor-grab active:cursor-grabbing" />
           {hasChildren && <button className="flex-shrink-0 mt-0.5 text-muted-foreground hover:text-foreground transition-transform" onClick={e => { e.stopPropagation(); onToggle(); }}><ChevronRight size={16} className={`transition-transform duration-200 ${expanded ? 'rotate-90' : ''}`} /></button>}
           {!hasChildren && <div className="w-4 flex-shrink-0" />}
-          <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 bg-orange-100 text-orange-700" onClick={onClick}><FolderKanban size={16} /></div>
-          <div className={`flex-1 min-w-0 cursor-pointer ${rowSelectable && isSelected ? "bg-primary/10 rounded-md" : ""}`} onClick={onClick}>
+          <div className="w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 bg-orange-100 text-orange-700 cursor-pointer" onClick={rowSelectable ? undefined : onClick}><FolderKanban size={16} /></div>
+          <div className="flex-1 min-w-0 cursor-pointer" onClick={rowSelectable ? undefined : onClick}>
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="font-semibold text-sm">{project.title}</h3>
               <span className={`text-xs px-1.5 py-0.5 rounded ${statusColors[project.status]}`}>{statusLabels[project.status]}</span>
@@ -148,7 +148,7 @@ export function ProjectListView({ projects, members, setDetailItem, commentCount
   const listItem = (project: Project) => {
     const leader = (members || []).find(m => m.id === project.leaderId);
     return (
-      <div key={project.id} className={`flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-3 ${batchProps.batchMode && batchProps.onRowSelect ? (batchProps.selectedIds.has(project.id) ? BATCH_ROW_SELECTED_CLASS : BATCH_ROW_SELECTABLE_CLASS) : "hover:bg-muted/30"}`} onClick={batchRowHandler(batchProps, project.id, () => setDetailItem({ type: 'project', id: project.id }), () => projects.map(item => item.id))}>
+      <div data-batch-row-id={project.id} key={project.id} className={`flex items-center gap-2 sm:gap-3 px-3 sm:px-4 py-3 ${batchProps.batchMode && batchProps.onRowSelect ? (batchProps.selectedIds.has(project.id) ? BATCH_ROW_SELECTED_CLASS : BATCH_ROW_SELECTABLE_CLASS) : "hover:bg-muted/30"}`} onClick={batchRowHandler(batchProps, project.id, () => setDetailItem({ type: 'project', id: project.id }), () => projects.map(item => item.id))}>
         {batchProps.batchMode && <span onClick={e => e.stopPropagation()}><BatchRowHitArea onHit={() => batchProps.onToggleSelect(project.id)}><input type="checkbox" checked={batchProps.selectedIds.has(project.id)} aria-label={batchRowAriaLabel(project.title)} className="rounded flex-shrink-0" onChange={() => batchProps.onToggleSelect(project.id)} /></BatchRowHitArea></span>}
         <div className="w-6 h-6 rounded flex items-center justify-center flex-shrink-0 bg-orange-100 text-orange-700"><FolderKanban size={12} /></div>
         <span className={`text-[11px] px-1.5 py-0.5 rounded flex-shrink-0 ${statusColors[project.status]}`}>{statusLabels[project.status]}</span>
@@ -241,8 +241,8 @@ export function ProjectTableView({ projects, members, setDetailItem, commentCoun
             const leader = (members || []).find(m => m.id === project.leaderId);
             const supporters = (project.supporterIds || []).map(id => (members || []).find(m => m.id === id)).filter(Boolean).map(s => s!.name);
             return (
-              <tr key={project.id} className={`transition-colors cursor-pointer ${batchProps.batchMode && batchProps.onRowSelect ? (batchProps.selectedIds.has(project.id) ? BATCH_ROW_SELECTED_CLASS : BATCH_ROW_SELECTABLE_CLASS) : "hover:bg-muted/30"}`} onClick={batchRowHandler(batchProps, project.id, () => setDetailItem({ type: 'project', id: project.id }), () => projects.map(item => item.id))}>
-                {batchProps.batchMode && <td className="px-2" onClick={e => e.stopPropagation()}><input type="checkbox" checked={batchProps.selectedIds.has(project.id)} aria-label={batchRowAriaLabel(project.title)} className="rounded" onChange={() => batchProps.onToggleSelect(project.id)} /></td>}
+              <tr data-batch-row-id={project.id} key={project.id} className={`transition-colors cursor-pointer ${batchProps.batchMode && batchProps.onRowSelect ? (batchProps.selectedIds.has(project.id) ? BATCH_ROW_SELECTED_CLASS : BATCH_ROW_SELECTABLE_CLASS) : "hover:bg-muted/30"}`} onClick={batchRowHandler(batchProps, project.id, () => setDetailItem({ type: 'project', id: project.id }), () => projects.map(item => item.id))}>
+                {batchProps.batchMode && <td className="px-2" onClick={e => e.stopPropagation()}><BatchRowHitArea onHit={() => batchProps.onToggleSelect(project.id)}><input type="checkbox" checked={batchProps.selectedIds.has(project.id)} aria-label={batchRowAriaLabel(project.title)} className="rounded" onChange={() => batchProps.onToggleSelect(project.id)} /></BatchRowHitArea></td>}
                 <td className="px-4 py-2.5 font-medium max-w-[200px]"><span className="truncate block">{project.title}</span></td>
                 <td className="px-4 py-2.5"><span className={`text-xs px-1.5 py-0.5 rounded ${statusColors[project.status]}`}>{statusLabels[project.status]}</span></td>
                 <td className="px-4 py-2.5"><span className={`text-xs px-1.5 py-0.5 rounded ${priorityColors[project.priority]}`}>{bpLabels[bpFromPriority(project.priority)]} · {priorityLabels[project.priority]}</span></td>
@@ -283,7 +283,7 @@ const KanbanMiniCard = React.memo(function KanbanMiniCard({ p, members, setDetai
   const leader = (members || []).find(m => m.id === p.leaderId);
   return (
     <div className="bg-card rounded-lg border border-border p-3 hover:shadow-sm transition-shadow cursor-pointer" draggable={enableDrag} onDragStart={(e: React.DragEvent) => { e.dataTransfer.setData('text/plain', p.id); e.dataTransfer.effectAllowed = 'move'; }} onClick={() => setDetailItem({ type: 'project', id: p.id })}>
-      {batchProps.batchMode && <div className="mb-2" onClick={e => e.stopPropagation()}><input type="checkbox" checked={batchProps.selectedIds.has(p.id)} aria-label={batchRowAriaLabel(p.title)} className="rounded" onChange={() => batchProps.onToggleSelect(p.id)} /></div>}
+      {batchProps.batchMode && <div className="mb-2" onClick={e => e.stopPropagation()}><BatchRowHitArea onHit={() => batchProps.onToggleSelect(p.id)}><input type="checkbox" checked={batchProps.selectedIds.has(p.id)} aria-label={batchRowAriaLabel(p.title)} className="rounded" onChange={() => batchProps.onToggleSelect(p.id)} /></BatchRowHitArea></div>}
       <div className="font-medium text-sm mb-1.5 truncate">{p.title}</div>
       <div className="flex items-center gap-2 mb-2">
         <span className={`text-[10px] px-1.5 py-0.5 rounded ${priorityColors[p.priority]}`}>{bpLabels[bpFromPriority(p.priority)]}</span>
@@ -486,11 +486,14 @@ export function ProjectKanbanView({ projects, members, setDetailItem, commentCou
   );
 }
 
-const MatrixQuadrantCard = React.memo(function MatrixQuadrantCard({ project, members, setDetailItem, commentCounts, batchProps, dispatch, dragRef, dragMovedRef }: { project: Project; members: { id: string; name: string; avatar: string }[]; setDetailItem: (item: { type: 'project'; id: string }) => void; commentCounts: Record<string, number>; batchProps: BatchProps; dispatch: React.Dispatch<any>; dragRef: React.MutableRefObject<{ id: string; el: HTMLElement } | null>; dragMovedRef: React.MutableRefObject<boolean> }) {
+const MatrixQuadrantCard = React.memo(function MatrixQuadrantCard({ project, members, setDetailItem, commentCounts, batchProps, dispatch, dragRef, dragMovedRef, rowOrder }: { project: Project; members: { id: string; name: string; avatar: string }[]; setDetailItem: (item: { type: 'project'; id: string }) => void; commentCounts: Record<string, number>; batchProps: BatchProps; dispatch: React.Dispatch<any>; dragRef: React.MutableRefObject<{ id: string; el: HTMLElement } | null>; dragMovedRef: React.MutableRefObject<boolean>; rowOrder?: () => readonly string[] }) {
   const { can } = usePermissions();
   const leader = (members || []).find(m => m.id === project.leaderId);
+  // 批量模式下可以点击整行选中：这时按下鼠标不再开始拖动，点击就是选中
+  const selecting = isRowSelecting(batchProps);
+  const row = batchRowState(batchProps, project.id);
   return (
-    <div className="bg-card rounded-lg border border-border p-3 hover:shadow-sm transition-shadow group cursor-pointer select-none" onMouseDown={e => { if (e.button !== 0) return; e.preventDefault(); dragMovedRef.current = false; dragRef.current = { id: project.id, el: e.currentTarget }; e.currentTarget.classList.add('opacity-30', 'scale-95'); }} onTouchStart={e => { const t = e.touches[0]; if (!t) return; dragMovedRef.current = false; dragRef.current = { id: project.id, el: e.currentTarget as HTMLElement }; (e.currentTarget as HTMLElement).classList.add('opacity-30', 'scale-95'); }} onClick={() => { if (!dragMovedRef.current) setDetailItem({ type: 'project', id: project.id }); }}>
+    <div data-batch-row-id={project.id} className={`bg-card rounded-lg border border-border p-3 hover:shadow-sm transition-shadow group cursor-pointer select-none ${row.className}`} onMouseDown={selecting ? undefined : e => { if (e.button !== 0) return; e.preventDefault(); dragMovedRef.current = false; dragRef.current = { id: project.id, el: e.currentTarget }; e.currentTarget.classList.add('opacity-30', 'scale-95'); }} onTouchStart={selecting ? undefined : e => { const t = e.touches[0]; if (!t) return; dragMovedRef.current = false; dragRef.current = { id: project.id, el: e.currentTarget as HTMLElement }; (e.currentTarget as HTMLElement).classList.add('opacity-30', 'scale-95'); }} onClick={batchRowHandler(batchProps, project.id, () => { if (!dragMovedRef.current) setDetailItem({ type: 'project', id: project.id }); }, rowOrder)}>
       <div className="flex items-center gap-1 mb-1">
         {batchProps.batchMode && <span onClick={e => e.stopPropagation()}><BatchRowHitArea onHit={() => batchProps.onToggleSelect(project.id)}><input type="checkbox" checked={batchProps.selectedIds.has(project.id)} aria-label={batchRowAriaLabel(project.title)} className="rounded" onChange={() => batchProps.onToggleSelect(project.id)} /></BatchRowHitArea></span>}
         <span className="text-xs font-medium truncate flex-1">{project.title}</span>
@@ -543,6 +546,8 @@ export function ProjectMatrixView({ projects, members, setDetailItem, commentCou
   const qKeys = ['Q1', 'Q2', 'Q3', 'Q4'];
 
   const grouped: Record<string, Project[]> = { Q1: [], Q2: [], Q3: [], Q4: [] };
+  // 四象限里的显示顺序：从左上到右下逐个象限，用于批量模式下按住 Shift 点击选中一段
+  const rowOrder = (): string[] => qKeys.flatMap(k => grouped[k].map(item => item.id));
   projects.forEach(p => {
     if (!p.priority || p.status === 'done' || p.status === 'cancelled' || p.status === 'blocked') { grouped.Q4.push(p); return; }
     switch (p.priority) {
@@ -629,7 +634,7 @@ export function ProjectMatrixView({ projects, members, setDetailItem, commentCou
           <div key={qKey} data-quadrant={qKey} ref={el => { boxRefs.current[qKey] = el; }} className={`rounded-xl border p-3 min-h-[200px] ${q.accent}`}>
             <div className="text-xs font-bold mb-3 text-foreground/70">{q.title} ({items.length})</div>
             <div className="space-y-2 max-h-[calc(100vh-420px)] overflow-y-auto">
-              {items.map(p => <MatrixQuadrantCard key={p.id} project={p} members={members} setDetailItem={setDetailItem} commentCounts={commentCounts} batchProps={batchProps} dispatch={dispatch} dragRef={dragRef} dragMovedRef={dragMovedRef} />)}
+              {items.map(p => <MatrixQuadrantCard key={p.id} project={p} members={members} setDetailItem={setDetailItem} commentCounts={commentCounts} batchProps={batchProps} dispatch={dispatch} dragRef={dragRef} dragMovedRef={dragMovedRef} rowOrder={rowOrder} />)}
               {items.length === 0 && <div className="text-xs text-muted-foreground/50 py-4 text-center">拖拽项目到此处</div>}
             </div>
           </div>
@@ -663,8 +668,8 @@ export function ProjectTimelineView({ projects, members, setDetailItem, commentC
             {items.map(p => {
               const leader = (members || []).find(m => m.id === p.leaderId);
               return (
-                <div key={p.id} className={`bg-card rounded-lg border border-border p-3 transition-shadow cursor-pointer ${batchProps?.batchMode && batchProps?.onRowSelect ? (batchProps.selectedIds.has(p.id) ? BATCH_ROW_SELECTED_CLASS : BATCH_ROW_SELECTABLE_CLASS) : "hover:shadow-sm"}`} onClick={batchProps ? batchRowHandler(batchProps, p.id, () => setDetailItem({ type: 'project', id: p.id })) : () => setDetailItem({ type: 'project', id: p.id })}>
-                  {batchProps.batchMode && <div className="mb-2" onClick={e => e.stopPropagation()}><input type="checkbox" checked={batchProps.selectedIds.has(p.id)} aria-label={batchRowAriaLabel(p.title)} className="rounded" onChange={() => batchProps.onToggleSelect(p.id)} /></div>}
+                <div key={p.id} data-batch-row-id={p.id} className={`bg-card rounded-lg border border-border p-3 transition-shadow cursor-pointer ${batchProps?.batchMode && batchProps?.onRowSelect ? (batchProps.selectedIds.has(p.id) ? BATCH_ROW_SELECTED_CLASS : BATCH_ROW_SELECTABLE_CLASS) : "hover:shadow-sm"}`} onClick={batchProps ? batchRowHandler(batchProps, p.id, () => setDetailItem({ type: 'project', id: p.id })) : () => setDetailItem({ type: 'project', id: p.id })}>
+                  {batchProps.batchMode && <div className="mb-2" onClick={e => e.stopPropagation()}><BatchRowHitArea onHit={() => batchProps.onToggleSelect(p.id)}><input type="checkbox" checked={batchProps.selectedIds.has(p.id)} aria-label={batchRowAriaLabel(p.title)} className="rounded" onChange={() => batchProps.onToggleSelect(p.id)} /></BatchRowHitArea></div>}
                   <div className="flex items-center gap-2 mb-1.5">
                     <span className={`text-[10px] px-1.5 py-0.5 rounded ${statusColors[p.status]}`}>{statusLabels[p.status]}</span>
                     <span className={`text-[10px] px-1.5 py-0.5 rounded ${priorityColors[p.priority]}`}>{bpLabels[bpFromPriority(p.priority)]}</span>
@@ -783,7 +788,7 @@ export function ProjectCanvasView({ projects, members, setDetailItem, batchProps
           const leader = members.find(m => m.id === project.leaderId);
           return (
             <div key={project.id} className={`absolute w-48 bg-card rounded-lg border-2 ${statusBorderColors[project.status] || 'border-gray-300'} shadow-md p-3 cursor-move hover:shadow-lg transition-shadow`} style={{ left: x, top: y }} onMouseDown={e => startItemDrag(e, project.id)} onTouchStart={e => startItemDrag(e, project.id)} onClick={e => { e.stopPropagation(); setDetailItem({ type: 'project', id: project.id }); }}>
-              {batchProps.batchMode && <div className="mb-1" onClick={e => e.stopPropagation()}><input type="checkbox" checked={batchProps.selectedIds.has(project.id)} aria-label={batchRowAriaLabel(project.title)} className="rounded" onChange={e => { e.stopPropagation(); batchProps.onToggleSelect(project.id); }} /></div>}
+              {batchProps.batchMode && <div className="mb-1" onClick={e => e.stopPropagation()}><BatchRowHitArea onHit={() => batchProps.onToggleSelect(project.id)}><input type="checkbox" checked={batchProps.selectedIds.has(project.id)} aria-label={batchRowAriaLabel(project.title)} className="rounded" onChange={e => { e.stopPropagation(); batchProps.onToggleSelect(project.id); }} /></BatchRowHitArea></div>}
               <div className="flex items-center justify-between mt-1">
                 <span className="text-[10px] text-muted-foreground">{project.progress}%</span>
                 {leader && <div className="w-4 h-4 rounded-full bg-primary/10 flex items-center justify-center text-[8px] font-bold text-primary">{leader.name.charAt(0)}</div>}

@@ -95,7 +95,7 @@ export function DemoTasksPage({ onOpenFull }: DemoListPageProps) {
         const due = dueLabel(task.dueDate, today);
         const project = task.projectId ? projects.get(task.projectId) : undefined;
         return (
-          <div key={task.id} className="it" style={{ cursor: 'default' }}>
+          <div key={task.id} data-batch-row-id={task.id} className={`it ${batch.batchMode && batch.rowSelect ? batch.rowClass(task.id) : ''}`} style={{ cursor: batch.batchMode && batch.rowSelect ? 'pointer' : 'default' }} onClick={batch.batchMode && batch.rowSelect ? batch.rowHandler(task.id, () => {}) : undefined}>
             {/* 批量模式下，行首的「任」标签换成勾选框（这一列的位置不变） */}
             {batch.batchMode ? (
               <DemoRowCheckbox title={task.title} selected={batch.isSelected(task.id)} onToggle={() => batch.toggleSelect(task.id)} />

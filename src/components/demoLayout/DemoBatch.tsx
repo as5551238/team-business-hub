@@ -12,7 +12,8 @@ import { useCallback, useMemo, useState } from 'react';
 import { useStore } from '@/store/useStore';
 import { useAssistantFeatures, isFeatureOn } from '@/lib/assistant/core';
 import { applyShowDoneFilter, type BatchKind, type BatchStateSlice } from '@/lib/batchOps';
-import { batchRowAriaLabel } from '@/components/batch/batchRow';
+import { batchRowAriaLabel, batchRowHandler, batchRowState, type RowSelectHandler } from '@/components/batch/batchRow';
+import { useRowSelection } from '@/components/batch/useRowSelection';
 import { BatchListControls } from '@/components/batch/BatchListControls';
 import { BatchToolbar } from '@/components/batch/BatchToolbar';
 import { useBatchOps, useShowDonePref, type UseBatchOpsResult } from '@/components/batch/useBatchOps';
@@ -37,6 +38,12 @@ export interface DemoBatch<T extends DemoBatchRow> {
   toggleBatchMode: () => void;
   isSelected: (id: string) => boolean;
   toggleSelect: (id: string) => void;
+  /** 批量模式下点击整行时调用（功能开关打开时才有）。没有时点击行仍然是原来的行为 */
+  rowSelect?: RowSelectHandler;
+  /** 批量模式下点击整行的处理：可以点选时切换选中（按住 Shift 选中一段），否则执行 open */
+  rowHandler: (id: string, open: () => void) => (event: React.MouseEvent) => void;
+  /** 这一行在批量模式下的样式（已选中有底色）；不能点选时为空字符串 */
+  rowClass: (id: string) => string;
   /** 可以选为负责人的成员 */
   members: { id: string; name: string }[];
   canEdit: boolean;
@@ -77,19 +84,17 @@ export function useDemoBatch<T extends DemoBatchRow>(kind: BatchKind, list: T[],
     setBatchMode(prev => !prev);
     setSelectedIds(new Set());
   }, [setSelectedIds]);
-  const toggleSelect = useCallback((id: string) => {
-    setSelectedIds(prev => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, [setSelectedIds]);
+  // 勾选：点行上的勾选框、批量模式下点击整行、按住 Shift 点击选中一段。功能开关关闭时与原来的勾选一致
+  const rowSelection = useRowSelection({ enabled: on, batchMode, selectedIds, setSelectedIds });
+  const toggleSelect = rowSelection.onToggleSelect;
+  const rowSelect = rowSelection.onRowSelect;
+  const rowHandler = useCallback((id: string, open: () => void) => batchRowHandler({ batchMode, onRowSelect: rowSelect }, id, open, () => shown.visible.map(row => row.id)), [batchMode, rowSelect, shown.visible]);
+  const rowClass = useCallback((id: string) => batchRowState({ batchMode, selectedIds, onRowSelect: rowSelect }, id).className, [batchMode, selectedIds, rowSelect]);
   const isSelected = useCallback((id: string) => selectedIds.has(id), [selectedIds]);
 
   return {
     on, kind, rows: shown.visible, hiddenDone: shown.hiddenDone, showDone, setShowDone,
-    batchMode, toggleBatchMode, isSelected, toggleSelect, members, canEdit, canDelete, slice: state, ops,
+    batchMode, toggleBatchMode, isSelected, toggleSelect, rowSelect, rowHandler, rowClass, members, canEdit, canDelete, slice: state, ops,
   };
 }
 

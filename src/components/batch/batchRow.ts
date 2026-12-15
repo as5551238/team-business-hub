@@ -53,10 +53,21 @@ const CONTROL_SELECTOR = [
   '[role="tab"]', '[role="switch"]', '[role="checkbox"]', '[role="radio"]',
 ].join(', ');
 
-/** 点击的位置是否落在行里的操作元素上 */
+/**
+ * 点击的位置是否落在行里的操作元素上。
+ * 行本身带着角色（例如四象限里的卡片是 role="button"）时，它就是这一行，不算行里的操作元素。
+ */
+export function isControlElement(target: Element): boolean {
+  const control = target.closest(CONTROL_SELECTOR);
+  if (!control) return false;
+  return !control.hasAttribute('data-batch-row-id');
+}
+
+/** 点击的位置是否落在行里的操作元素上（限定在本行之内） */
 function isControlClick(event: MouseEvent): boolean {
   const target = event.target as Element | null;
   if (!target || typeof target.closest !== 'function') return false;
+  if (!isControlElement(target)) return false;
   const control = target.closest(CONTROL_SELECTOR);
   // 行本身带着角色（例如四象限里的卡片是 role="button"）时，它就是这一行，不算行里的操作元素
   return control !== null && control !== event.currentTarget && event.currentTarget.contains(control);

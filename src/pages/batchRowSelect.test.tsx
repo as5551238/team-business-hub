@@ -92,3 +92,16 @@ describe('原地叠加：功能开关关闭时与改动前一致', () => {
     view.unmount();
   });
 });
+
+describe('勾选框可以直接点击', () => {
+  it('项目卡片视图里，直接点击行上的勾选框可以选中', async () => {
+    const view = render(<Projects />);
+    await screen.findByText('项目a', {}, { timeout: 6000 });
+    await enterBatch('选择项目a');
+    fireEvent.click(screen.getByLabelText('选择项目a'));
+    expect((screen.getByLabelText('选择项目a') as HTMLInputElement).checked).toBe(true);
+    view.unmount();
+  });
+
+
+});

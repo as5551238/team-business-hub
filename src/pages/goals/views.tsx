@@ -12,7 +12,8 @@ import {
   statusLabels, statusColors, typeLabels, typeColors,
   bizLabels, bizColors, progressColor
 } from './constants';
-import { batchRowAriaLabel, batchRowHandler, BATCH_ROW_SELECTABLE_CLASS, BATCH_ROW_SELECTED_CLASS, type RowSelectHandler } from '@/components/batch/batchRow';
+import { batchRowAriaLabel, batchRowHandler, batchRowState, isRowSelecting, BATCH_ROW_SELECTABLE_CLASS, BATCH_ROW_SELECTED_CLASS, type RowSelectHandler } from '@/components/batch/batchRow';
+import { BatchRowHitArea } from '@/components/batch/BatchRowHitArea';
 
 export const GoalCard = React.memo(function GoalCard({ goal, members, projects, expanded, hasChildren, onToggle, tags, onOpenDetail, commentCount, batchMode, selected, onToggleSelect, onRowSelect }: {
   goal: Goal;
@@ -59,7 +60,7 @@ export const GoalCard = React.memo(function GoalCard({ goal, members, projects, 
   }
 
   return (
-    <div data-item-id={goal.id} data-item-type="goal" className={`bg-card rounded-xl border shadow-sm overflow-hidden transition-all ${dragOver ? 'border-primary ring-2 ring-primary/30 shadow-md' : 'border-border'} ${batchMode && onRowSelect ? (selected ? BATCH_ROW_SELECTED_CLASS : BATCH_ROW_SELECTABLE_CLASS) : ''}`} draggable onDragStart={handleDragStart} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} onClick={batchRowHandler({ batchMode, onRowSelect }, goal.id, onOpenDetail)}>
+    <div data-batch-row-id={goal.id} data-item-id={goal.id} data-item-type="goal" className={`bg-card rounded-xl border shadow-sm overflow-hidden transition-all ${dragOver ? 'border-primary ring-2 ring-primary/30 shadow-md' : 'border-border'} ${batchMode && onRowSelect ? (selected ? BATCH_ROW_SELECTED_CLASS : BATCH_ROW_SELECTABLE_CLASS) : ''}`} draggable onDragStart={handleDragStart} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop} onClick={batchRowHandler({ batchMode, onRowSelect }, goal.id, onOpenDetail)}>
       <div className="p-3 md:p-4">
         <div className="flex items-start gap-2 md:gap-3 mb-3">
           {batchMode ? (
@@ -285,7 +286,7 @@ export function GoalListView({ goals, members, onOpenDetail, commentCounts, batc
     const hasKids = (childrenMap.get(goal.id)?.length || 0) > 0;
     const cc = commentCounts.get(goal.id) || 0;
     return (
-      <div key={goal.id} data-item-id={goal.id} data-item-type="goal" className={`flex items-center gap-2 px-3 md:px-4 py-2.5 md:py-3 transition-colors group cursor-pointer border-b border-border/50 ${batchMode && onRowSelect ? (selectedIds.has(goal.id) ? BATCH_ROW_SELECTED_CLASS : BATCH_ROW_SELECTABLE_CLASS) : "hover:bg-muted/30"}`} style={{ paddingLeft: (16 + depth * 24) + 'px' }} onClick={batchRowHandler({ batchMode, onRowSelect }, goal.id, () => onOpenDetail(goal.id), () => goals.map(g => g.id))}>
+      <div data-batch-row-id={goal.id} key={goal.id} data-item-id={goal.id} data-item-type="goal" className={`flex items-center gap-2 px-3 md:px-4 py-2.5 md:py-3 transition-colors group cursor-pointer border-b border-border/50 ${batchMode && onRowSelect ? (selectedIds.has(goal.id) ? BATCH_ROW_SELECTED_CLASS : BATCH_ROW_SELECTABLE_CLASS) : "hover:bg-muted/30"}`} style={{ paddingLeft: (16 + depth * 24) + 'px' }} onClick={batchRowHandler({ batchMode, onRowSelect }, goal.id, () => onOpenDetail(goal.id), () => goals.map(g => g.id))}>
         {batchMode && (
           <button className={`flex-shrink-0 ${batchMode && onRowSelect ? "p-2 -m-2" : ""}`} onClick={e => { e.stopPropagation(); onToggleSelect(goal.id); }}>
             <input type="checkbox" checked={selectedIds.has(goal.id)} readOnly aria-label={batchRowAriaLabel(goal.title)} className="w-3.5 h-3.5 rounded" />
@@ -351,8 +352,11 @@ export function GoalListView({ goals, members, onOpenDetail, commentCounts, batc
   );
 }
 
-const GoalMatrixQuadrantCard = React.memo(function GoalMatrixQuadrantCard({ goal, members, onOpenDetail, commentCounts, dragRef }: { goal: Goal; members: { id: string; name: string; avatar: string }[]; onOpenDetail: (id: string) => void; commentCounts: Map<string, number>; dragRef: React.MutableRefObject<{ id: string; el: HTMLElement } | null> }) {
+const GoalMatrixQuadrantCard = React.memo(function GoalMatrixQuadrantCard({ goal, members, onOpenDetail, commentCounts, dragRef, batch, rowOrder }: { goal: Goal; members: { id: string; name: string; avatar: string }[]; onOpenDetail: (id: string) => void; commentCounts: Map<string, number>; dragRef: React.MutableRefObject<{ id: string; el: HTMLElement } | null>; batch?: { batchMode: boolean; selectedIds: Set<string>; onRowSelect?: RowSelectHandler; onToggleSelect: (id: string) => void }; rowOrder?: () => readonly string[] }) {
   const leader = members.find(m => m.id === goal.leaderId);
+  // 批量模式下可以点击整行选中：这时按下鼠标不再开始拖动，点击就是选中
+  const selecting = isRowSelecting({ batchMode: !!batch?.batchMode, onRowSelect: batch?.onRowSelect });
+  const row = batchRowState({ batchMode: !!batch?.batchMode, selectedIds: batch?.selectedIds ?? new Set<string>(), onRowSelect: batch?.onRowSelect }, goal.id);
   const cc = commentCounts.get(goal.id) || 0;
   const handleDown = (e: React.MouseEvent | React.TouchEvent) => {
     if ('button' in e && e.button !== 0) return;
@@ -361,7 +365,8 @@ const GoalMatrixQuadrantCard = React.memo(function GoalMatrixQuadrantCard({ goal
     e.currentTarget.classList.add('opacity-30', 'scale-95');
   };
   return (
-    <div className="bg-card rounded-lg border p-2.5 md:p-3 hover:shadow-sm transition-shadow cursor-pointer select-none" onMouseDown={handleDown} onTouchStart={handleDown} onClick={() => onOpenDetail(goal.id)}>
+    <div data-batch-row-id={goal.id} className={`bg-card rounded-lg border p-2.5 md:p-3 hover:shadow-sm transition-shadow cursor-pointer select-none ${row.className}`} onMouseDown={selecting ? undefined : handleDown} onTouchStart={selecting ? undefined : handleDown} onClick={batchRowHandler({ batchMode: !!batch?.batchMode, onRowSelect: batch?.onRowSelect }, goal.id, () => onOpenDetail(goal.id), rowOrder)}>
+      {batch?.batchMode && batch.onRowSelect && batch.onToggleSelect && <div className="mb-1.5"><BatchRowHitArea onHit={() => batch.onToggleSelect!(goal.id)}><input type="checkbox" checked={batch.selectedIds?.has(goal.id) ?? false} aria-label={batchRowAriaLabel(goal.title)} onChange={() => batch.onToggleSelect!(goal.id)} className="w-3.5 h-3.5 rounded" /></BatchRowHitArea></div>}
       <div className="flex items-center justify-between gap-1 mb-1.5">
         <span className="text-xs font-medium truncate flex-1">{goal.title}</span>
         <span className={`text-[10px] px-1 py-0.5 rounded flex-shrink-0 ${bizColors[goal.priority]}`}>{bizLabels[goal.priority]}</span>
@@ -382,14 +387,14 @@ const GoalMatrixQuadrantCard = React.memo(function GoalMatrixQuadrantCard({ goal
   );
 });
 
-function GoalMatrixQuadrantBox({ qKey, quadrants, grouped, quadrantBoxRefs, members, onOpenDetail, commentCounts, dragRef }: { qKey: string; quadrants: Record<string, { title: string; accent: string; hoverAccent: string; priorityMap: TaskPriority }>; grouped: Record<string, Goal[]>; quadrantBoxRefs: React.MutableRefObject<Record<string, HTMLElement | null>>; members: { id: string; name: string; avatar: string }[]; onOpenDetail: (id: string) => void; commentCounts: Map<string, number>; dragRef: React.MutableRefObject<{ id: string; el: HTMLElement } | null> }) {
+function GoalMatrixQuadrantBox({ qKey, quadrants, grouped, quadrantBoxRefs, members, onOpenDetail, commentCounts, dragRef, batch, rowOrder }: { qKey: string; quadrants: Record<string, { title: string; accent: string; hoverAccent: string; priorityMap: TaskPriority }>; grouped: Record<string, Goal[]>; quadrantBoxRefs: React.MutableRefObject<Record<string, HTMLElement | null>>; members: { id: string; name: string; avatar: string }[]; onOpenDetail: (id: string) => void; commentCounts: Map<string, number>; dragRef: React.MutableRefObject<{ id: string; el: HTMLElement } | null> ; batch?: { batchMode: boolean; selectedIds: Set<string>; onRowSelect?: RowSelectHandler; onToggleSelect: (id: string) => void }; rowOrder?: () => readonly string[] }) {
   const q = quadrants[qKey];
   const items = grouped[qKey];
   return (
     <div data-quadrant={qKey} ref={el => { quadrantBoxRefs.current[qKey] = el; }} className={`rounded-xl border p-2.5 md:p-3 min-h-[160px] md:min-h-[200px] ${q.accent}`}>
       <div className="text-xs font-bold mb-3 text-foreground/70">{q.title} ({items.length})</div>
       <div className="space-y-2">
-        {items.map(g => <GoalMatrixQuadrantCard key={g.id} goal={g} members={members} onOpenDetail={onOpenDetail} commentCounts={commentCounts} dragRef={dragRef} />)}
+        {items.map(g => <GoalMatrixQuadrantCard key={g.id} goal={g} members={members} onOpenDetail={onOpenDetail} commentCounts={commentCounts} dragRef={dragRef} batch={batch} rowOrder={rowOrder} />)}
         {items.length === 0 && <div className="text-xs text-muted-foreground/50 py-4 text-center">拖拽目标到此区域</div>}
       </div>
     </div>
@@ -403,6 +408,8 @@ export function GoalMatrixView({ goals, members, onOpenDetail, commentCounts, ba
   const hoverQRef = useRef<string | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const quadrantBoxRefs = useRef<Record<string, HTMLElement | null>>({});
+  // 四象限里的显示顺序：从左上到右下逐个象限，用于批量模式下按住 Shift 点击选中一段
+  const rowOrder = (): string[] => Object.keys(quadrants).flatMap(k => (grouped[k] || []).map(g => g.id));
 
   function getQuadrant(g: Goal): string {
     if (g.priority === 'urgent') return 'Q1';
@@ -505,7 +512,7 @@ export function GoalMatrixView({ goals, members, onOpenDetail, commentCounts, ba
   return (
     <div ref={containerRef} className="grid grid-cols-1 md:grid-cols-2 gap-3 select-none">
       {(['Q1','Q2','Q3','Q4'] as const).map(qKey => (
-        <GoalMatrixQuadrantBox key={qKey} qKey={qKey} quadrants={quadrants} grouped={grouped} quadrantBoxRefs={quadrantBoxRefs} members={members} onOpenDetail={onOpenDetail} commentCounts={commentCounts} dragRef={dragRef} />
+        <GoalMatrixQuadrantBox key={qKey} qKey={qKey} quadrants={quadrants} grouped={grouped} quadrantBoxRefs={quadrantBoxRefs} members={members} onOpenDetail={onOpenDetail} commentCounts={commentCounts} dragRef={dragRef} batch={{ batchMode, selectedIds, onRowSelect, onToggleSelect }} rowOrder={rowOrder} />
       ))}
     </div>
   );
