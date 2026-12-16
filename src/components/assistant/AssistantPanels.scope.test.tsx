@@ -79,7 +79,8 @@ beforeEach(() => {
   window.location.hash = '';
   setMaster(true);
   setFeature('focus', true);
-  // 外部信息清单保存在本机（与组件读取的位置相同）
+  // 当前登录人是李聪；外部信息清单按成员保存，这里在旧位置（不分账号）预置一条，组件第一次读取时会复制给当前登录人
+  setPersonalDataOwner('li');
   localStorage.setItem('tbh-inbox', JSON.stringify([INBOX_ITEM]));
   setState({
     members: [ADMIN, MANAGER, MEMBER], currentUser: MEMBER, viewingMemberId: 'li',
@@ -190,8 +191,9 @@ describe('来自外部渠道的信息', () => {
     render(<InboxRow item={INBOX_ITEM} onChanged={() => {}} />);
     fireEvent.click(screen.getByTestId('inbox-to-note'));
     expect(mockDispatch).toHaveBeenCalledWith({ type: 'ADD_NOTE', payload: expect.objectContaining({ title: '供应商审核改到周五', folder: '个人', createdBy: 'li' }) });
-    // 这条信息同时被标记为已处理
-    expect(JSON.parse(localStorage.getItem('tbh-inbox') || '[]')[0]).toMatchObject({ id: 'in1', done: true });
+    // 这条信息同时被标记为已处理（改的是本人那份清单；旧位置的数据保持原样）
+    expect(JSON.parse(localStorage.getItem('tbh-inbox:li') || '[]')[0]).toMatchObject({ id: 'in1', done: true });
+    expect(JSON.parse(localStorage.getItem('tbh-inbox') || '[]')[0].done).toBe(false);
   });
 
   it('转为任务：新任务的负责人是本人；忽略：不产生任务或笔记', () => {
@@ -199,12 +201,13 @@ describe('来自外部渠道的信息', () => {
     fireEvent.click(screen.getByTestId('inbox-to-task'));
     expect(mockDispatch).toHaveBeenCalledWith({ type: 'ADD_TASK', payload: expect.objectContaining({ title: '供应商审核改到周五', leaderId: 'li' }) });
     mockDispatch.mockClear();
-    localStorage.setItem('tbh-inbox', JSON.stringify([INBOX_ITEM]));
+    localStorage.setItem('tbh-inbox:li', JSON.stringify([INBOX_ITEM]));
+    localStorage.setItem('tbh-inbox-legacy-copied', 'true');
     cleanup();
     render(<InboxRow item={INBOX_ITEM} onChanged={() => {}} />);
     fireEvent.click(screen.getByTestId('inbox-ignore'));
     expect(mockDispatch).not.toHaveBeenCalled();
-    expect(JSON.parse(localStorage.getItem('tbh-inbox') || '[]')[0].done).toBe(true);
+    expect(JSON.parse(localStorage.getItem('tbh-inbox:li') || '[]')[0].done).toBe(true);
   });
 
   it('开关关闭时保持原样：「确认处理」按建议处理，存为笔记时放在「工作」文件夹', () => {

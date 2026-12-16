@@ -15,10 +15,11 @@ import { setDevicePassword, readLastLogout, setKeepChoice, clearLoginState } fro
 import { setLoginNotice } from '@/components/account/PasswordStep';
 import { hasPasswordChecked } from '@/lib/accountPassword';
 import { loadTicket, saveTicket, TICKET_UNAVAILABLE_TEXT, type AppTicket } from '@/lib/appTicket';
+import { setPersonalDataOwner, hasPersonalDataOwner, personalDataKey } from '@/lib/assistant/personal';
 import { AccountSettings } from '@/components/assistant/AccountSettings';
 import App, { landingHash, takeNotifyTarget } from './App';
 
-const mocks = vi.hoisted(() => ({ rpc: vi.fn(), dispatch: vi.fn(), state: {} as AppState, useShareTarget: vi.fn(), refreshHeaders: vi.fn() }));
+const mocks = vi.hoisted(() => ({ rpc: vi.fn(), dispatch: vi.fn(), state: {} as AppState, useShareTarget: vi.fn(), refreshHeaders: vi.fn(), ownerSeen: [] as string[] }));
 // 状态仓库换成固定的测试数据；StoreProvider 直接显示内容
 vi.mock('@/store/useStore', () => ({
   useStore: () => ({ state: mocks.state, dispatch: mocks.dispatch }),
@@ -30,10 +31,11 @@ vi.mock('@/supabase/client', () => ({
   setRLSContext: vi.fn(),
   refreshSupabaseHeaders: mocks.refreshHeaders,
 }));
-// 应用外壳只显示当前页面名
+// 应用外壳只显示当前页面名；渲染时顺带记下「个人数据此时归属哪位成员」（没有登录人时为 :null）
 vi.mock('@/components/layout/Layout', async () => {
   const { createElement } = await import('react');
-  return { default: ({ currentPage }: { currentPage: string }) => createElement('div', { 'data-testid': 'app-layout' }, `页面:${currentPage}`) };
+  const { personalDataKey } = await import('@/lib/assistant/personal');
+  return { default: ({ currentPage }: { currentPage: string }) => { mocks.ownerSeen.push(personalDataKey('')); return createElement('div', { 'data-testid': 'app-layout' }, `页面:${currentPage}`); } };
 });
 // 登录后才会用到的模块都换成空实现，测试不依赖它们
 vi.mock('@/components/assistant/AssistantBridge', () => ({ AssistantBridge: () => null }));
@@ -126,6 +128,7 @@ function watchShownElements(host: HTMLElement) {
 
 beforeEach(() => {
   localStorage.clear(); sessionStorage.clear();
+  setPersonalDataOwner(null); mocks.ownerSeen.length = 0;
   setMaster(true); setFeature('acpwd', true); setFeature('login', true);
   setLoginNotice(null); takeNotifyTarget();
   window.location.hash = '';
@@ -1244,5 +1247,39 @@ describe('打开应用时内存里还没有登录人（2026-12-14 反馈：登�
     await wait(100);
     expect(appShell()).toBeNull();
     setKeepChoice('7');
+  });
+});
+
+describe('个人数据的归属与登录状态同步', () => {
+  // 个人数据（待处理清单、成长值、做成的事）按成员分开保存；界面在渲染时读取它们。
+  // 如果「归属」要等副作用执行完才设置，登录后的第一次渲染会读到空清单，要等下一次刷新才出来。
+  it('输入密码登录后，应用外壳的第一次渲染时个人数据已经归属登录人', async () => {
+    cloudAnswers({ member_password_status: true, member_password_verify: { result: 'ok' } });
+    render(<App />);
+    loginAs('孙静');
+    await screen.findByText('请输入登录密码');
+    expect(mocks.ownerSeen).toEqual([]);
+    typeIn('acct-password', 'abc123'); click('acct-submit');
+    expect(await enteredPage()).toBe('页面:dashboard');
+    expect(mocks.ownerSeen.length).toBeGreaterThan(0);
+    expect([...new Set(mocks.ownerSeen)]).toEqual([':sun']);
+  });
+
+  // 说明：「刷新后第一屏就归属正确」这一点主要靠上一个用例守住——刷新时应用外壳要等云端回答后才渲染，
+  // 那时副作用早已执行，所以即使把归属改回只在副作用里设置，这个用例也会通过。请不要删掉上一个用例。
+  it('刷新页面恢复登录状态时，应用外壳的第一次渲染时个人数据已经归属登录人', async () => {
+    cloudAnswers({ member_password_status: true });
+    restoreSession('sun');
+    render(<App />);
+    await enteredPage();
+    expect(mocks.ownerSeen.length).toBeGreaterThan(0);
+    expect([...new Set(mocks.ownerSeen)]).toEqual([':sun']);
+  });
+
+  it('没有登录人时（停在登录页），个人数据不归属任何人', () => {
+    render(<App />);
+    expect(screen.queryByTestId('app-layout')).toBeNull();
+    expect(mocks.ownerSeen).toEqual([]);
+    expect(hasPersonalDataOwner()).toBe(false);
   });
 });

@@ -28,6 +28,9 @@ import type { Note, Template } from '@/types';
 import { cn } from '@/lib/utils';
 import type { WorkItem } from '@/lib/templateSearch';
 import { TemplateEngine } from './TemplateEngines';
+import { CreateFromBundleModal } from '@/components/bundle/BundleEntry';
+import { bundleData } from '@/lib/bundleTemplateStore';
+import { describeBundle } from '@/lib/bundleTemplate';
 import { newSession, loadSession, storeSession, type ModelSession } from './templateSession';
 import {
   TPL_BUTTON_DANGER, TPL_BUTTON_PRIMARY, TPL_BUTTON_SECONDARY, TPL_CARD, TPL_INPUT, TPL_LABEL, TPL_NOTE_INFO, TPL_NOTE_OK,
@@ -462,6 +465,22 @@ function WorkContents({ item }: { item: WorkItem }) {
     );
   }
 
+  // 整组模板：这里列出模板里的事项，不显示原始内容
+  if (item.kind === 'team' && item.bundle) {
+    const bundle = bundleData(item.template);
+    const counts = bundle ? describeBundle(bundle) : '';
+    return (
+      <div className="space-y-3">
+        <div className="text-sm font-semibold">包含的内容</div>
+        <div className="text-sm" data-testid="bundle-content-summary">{counts}</div>
+        <ul className="space-y-1 text-sm">
+          {(bundle?.items ?? []).map(i => <li key={i.key} className="break-all"><span className="text-xs text-muted-foreground mr-1">{{ goal: '目标', project: '项目', task: '任务' }[i.kind]}</span>{i.title}</li>)}
+        </ul>
+        <div className="text-sm break-words">{item.template.description || '这个模板没有填写说明。'}</div>
+        <div className={TPL_NOTE_INFO}>整组模板创建时会一次生成上面的全部事项，并恢复它们之间的归属和前置关系。</div>
+      </div>
+    );
+  }
   const tpl: Template = item.template;
   const data = readTemplateContent(tpl.content);
   const detail = data
@@ -512,7 +531,7 @@ export function WorkDetail({ item, onBack, onOpenNotes }: { item: WorkItem; onBa
     steps: <StepsList steps={item.steps} />,
     case: <CaseBox>{item.example}</CaseBox>,
     tpl: <WorkContents item={item} />,
-    use: <WorkUse item={item} onOpenNotes={onOpenNotes} />,
+    use: item.kind === 'team' && item.bundle ? <BundleWorkUse item={item} /> : <WorkUse item={item} onOpenNotes={onOpenNotes} />,
   };
 
   return (
@@ -538,6 +557,20 @@ export function WorkDetail({ item, onBack, onOpenNotes }: { item: WorkItem; onBa
 }
 
 const NOTE_FOLDERS = FOLDERS.filter(f => f !== '全部');
+
+/** 整组模板的使用：打开确认窗口，一次性创建模板里的全部事项 */
+function BundleWorkUse({ item }: { item: WorkItem }) {
+  const [open, setOpen] = useState(false);
+  if (item.kind !== 'team') return null;
+  const data = bundleData(item.template);
+  return (
+    <div className="space-y-3">
+      <p className="text-sm text-muted-foreground" data-testid="bundle-work-summary">这是一个整组模板：{data ? describeBundle(data) : ''}。创建时可以指定名称后缀、开始日期和负责人，新事项都还没有开始，进度为 0。</p>
+      <button type="button" className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors cursor-pointer min-h-[40px]" onClick={() => setOpen(true)} data-testid="bundle-work-use">从整组模板创建</button>
+      {open && <CreateFromBundleModal templates={[item.template]} tpl={item.template} onClose={() => setOpen(false)} />}
+    </div>
+  );
+}
 
 /** 工作模版的使用：一键部署，或从模板创建 */
 function WorkUse({ item, onOpenNotes }: { item: WorkItem; onOpenNotes?: () => void }) {

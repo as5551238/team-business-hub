@@ -11,6 +11,7 @@ import { hasPermission } from './reducer';
 import { isNoteDeleted } from './noteMeta';
 import { isNoteVisibleTo, resolveViewingMemberId } from '@/lib/assistant/scope';
 import { todayISO } from '@/lib/assistant/core';
+import { readBundle } from '@/lib/bundleTemplate';
 
 // --- Dashboard statistics hook ---
 
@@ -168,7 +169,8 @@ export function useTemplates() {
     addTemplate: (tpl: Omit<Template, 'id' | 'createdAt' | 'updatedAt'>) => dispatch({ type: 'ADD_TEMPLATE', payload: tpl }),
     updateTemplate: (id: string, updates: Partial<Template>) => dispatch({ type: 'UPDATE_TEMPLATE', payload: { id, updates } }),
     deleteTemplate: (id: string) => dispatch({ type: 'DELETE_TEMPLATE', payload: id }),
-    getTemplatesByType: (type: 'goal' | 'project' | 'task' | 'document') => templates.filter(t => t.type === type),
+    // 整组模板不算单条模板（否则会被当成普通模板编辑，破坏内容）
+    getTemplatesByType: (type: 'goal' | 'project' | 'task' | 'document') => templates.filter(t => t.type === type && readBundle(t.content) === null),
   };
 }
 

@@ -19,7 +19,8 @@ export function projectReducer(state: AppState, action: Action): AppState | null
         ...payload,
         title: pTitle,
         description: pDesc,
-        id: genId('p'),
+        // 整组模板创建时由调用方预先指定编号，这样关联可以在同一次创建里对应上
+        id: payload.id ?? genId('p'),
         appType: payload.appType ?? 'personal',
         progress: 0,
         priority: ((inheritedPriority || payload.priority) ?? 'medium') as TaskPriority,

@@ -91,6 +91,17 @@ export function contentReducer(state: AppState, action: Action): AppState | null
       supabaseDelete('templates', action.payload);
       return s;
     }
+    case 'DELETE_BUNDLE_TEMPLATE': {
+      // 整组模板人人都能保存，所以删除单独处理：只有创建人本人和管理员可以删除，其他成员的删除不生效
+      const tpl = state.templates.find(t => t.id === action.payload);
+      const me = state.currentUser;
+      if (!tpl || !me || (me.role !== 'admin' && tpl.createdBy !== me.id)) return state;
+      const s = needMutate(state, ['templates']);
+      markPendingDelete(action.payload);
+      s.templates = s.templates.filter(t => t.id !== action.payload);
+      supabaseDelete('templates', action.payload);
+      return s;
+    }
     case 'ADD_SCHEDULE_EVENT': {
       const s = needMutate(state, ['scheduleEvents']);
       const now = tsNow();

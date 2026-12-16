@@ -3,6 +3,7 @@
  * 前端直调模式（两者均支持 CORS）
  */
 import type { AIConfig, AIInsight, AnalysisPeriod, TaskComplexity } from './types';
+import { aiQuotaAllows, recordAiUse, AI_QUOTA_MESSAGE } from './aiQuota';
 import type { TeamAnalysis } from './types';
 import type { PeriodSnapshot } from './dataCollector';
 import { PROVIDER_PRESETS, loadAIConfig, COST_ROUTING_MAP, detectTaskComplexity, BUILTIN_BASE_URL, BUILTIN_MODEL } from './types';
@@ -151,6 +152,9 @@ interface LLMResponse {
 }
 
 export async function callLLM(prompt: string, config: AIConfig, complexity?: TaskComplexity): Promise<string | null> {
+  // 每日次数上限（开关关闭时不起作用）：达到上限时不发出请求
+  if (!aiQuotaAllows()) throw new Error(AI_QUOTA_MESSAGE);
+  recordAiUse();
   // 确保基地址与模型名（密钥不兜底）
   config = ensureCredentials(config);
 

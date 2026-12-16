@@ -8,6 +8,7 @@
  * 真实渠道的自动接通需要企业账号的管理员授权；这里同时提供本人主动导入的方式。
  */
 import { loadJSON, saveJSON, uid } from './core';
+import { hasPersonalDataOwner, loadPersonalJSON, savePersonalJSON } from './personal';
 
 export type InboxSource = 'im' | 'photo' | 'minutes' | 'email' | 'share' | 'file';
 export const SOURCE_LABEL: Record<InboxSource, string> = { im: '企业微信 / 钉钉 / 飞书', photo: '手机相册', minutes: '会议纪要', email: '邮件', share: '分享', file: '文件导入' };
@@ -53,17 +54,42 @@ export function makeInboxItem(source: InboxSource, title: string, text: string, 
   return { id: uid('inbox'), source, title: title.slice(0, 80) || SOURCE_LABEL[source], text: text.slice(0, 4000), receivedAt: now.toISOString(), done: false, suggestion: suggestAction(text, goals), ...extra };
 }
 
+/**
+ * 待处理清单按成员分开保存（tbh-inbox:成员编号），换账号后读到的是另一份，互相看不到。
+ * 以前这份清单固定保存在 tbh-inbox，同一台电脑上的所有账号共用：下一位登录的人能看到上一位导入的邮件、会议纪要等。
+ * 旧位置的数据原样保留，不删除也不改动：更新后第一位读取这份清单的成员，会把旧数据复制一份到自己的清单（按编号去重，只复制这一次），
+ * 之后登录的其他成员不会再拿到这批旧数据。
+ * 没有登录人时只放在内存里，不写入本机。
+ */
 const INBOX_KEY = 'tbh-inbox';
-export function loadInbox(): InboxItem[] {
-  const v = loadJSON<InboxItem[]>(INBOX_KEY, []);
+/** 记录「旧位置的数据已经复制给某位成员」；这份记录不分账号，保证只复制一次 */
+const INBOX_LEGACY_COPIED_KEY = 'tbh-inbox-legacy-copied';
+
+/** 逐条校验：缺少关键字段的条目忽略；没有处理建议的按内容重新生成 */
+function normalizeInbox(v: unknown): InboxItem[] {
   if (!Array.isArray(v)) return [];
-  // 逐条校验：缺少关键字段的条目忽略；没有处理建议的按内容重新生成
   return v.filter(x => !!x && typeof x.id === 'string' && typeof x.title === 'string' && typeof x.text === 'string').map(x => {
     const source: InboxSource = SOURCE_LABEL[x.source as InboxSource] ? x.source : 'file';
     return { ...x, source, receivedAt: typeof x.receivedAt === 'string' ? x.receivedAt : '', done: x.done === true, suggestion: x.suggestion && typeof x.suggestion === 'object' && typeof x.suggestion.action === 'string' ? x.suggestion : suggestAction(x.text) };
   });
 }
-export function saveInbox(list: InboxItem[]): void { saveJSON(INBOX_KEY, list.slice(0, 200)); }
+
+/** 把旧位置（不分账号）的数据复制一份给当前登录人，只做一次；旧位置的数据保持原样 */
+function migrateLegacyInbox(): void {
+  if (!hasPersonalDataOwner() || loadJSON<boolean>(INBOX_LEGACY_COPIED_KEY, false) === true) return;
+  const mine = normalizeInbox(loadPersonalJSON<unknown>(INBOX_KEY, []));
+  const seen = new Set(mine.map(x => x.id));
+  const merged = [...mine, ...normalizeInbox(loadJSON<unknown>(INBOX_KEY, [])).filter(x => !seen.has(x.id))].slice(0, 200);
+  savePersonalJSON(INBOX_KEY, merged);
+  // 确认确实写进去了才做标记；没有写进去（例如本机存储空间已满）时，下次读取再试
+  if (normalizeInbox(loadPersonalJSON<unknown>(INBOX_KEY, [])).length === merged.length) saveJSON(INBOX_LEGACY_COPIED_KEY, true);
+}
+
+export function loadInbox(): InboxItem[] {
+  migrateLegacyInbox();
+  return normalizeInbox(loadPersonalJSON<unknown>(INBOX_KEY, []));
+}
+export function saveInbox(list: InboxItem[]): void { savePersonalJSON(INBOX_KEY, list.slice(0, 200)); }
 export function addInboxItem(item: InboxItem): InboxItem[] { const list = [item, ...loadInbox()]; saveInbox(list); return list; }
 export function markInboxDone(id: string): InboxItem[] { const list = loadInbox().map(x => x.id === id ? { ...x, done: true } : x); saveInbox(list); return list; }
 export function removeInboxItem(id: string): InboxItem[] { const list = loadInbox().filter(x => x.id !== id); saveInbox(list); return list; }

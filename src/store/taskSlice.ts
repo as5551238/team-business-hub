@@ -27,7 +27,8 @@ export function taskReducer(state: AppState, action: Action): AppState | null {
         ...payload,
         title: tTitle,
         description: tDesc,
-        id: genId('t'),
+        // 整组模板创建时由调用方预先指定编号，这样关联可以在同一次创建里对应上
+        id: payload.id ?? genId('t'),
         appType: payload.appType ?? 'personal',
         startDate: payload.startDate || null,
         dueDate: payload.dueDate || null,

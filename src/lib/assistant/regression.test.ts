@@ -2,7 +2,7 @@
  * 回归测试：独立审查发现的问题，每一条都有对应的用例。
  * 同时覆盖存储读写等基础函数（数据损坏时不能让页面报错）。
  */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   startLoop, setMetric, addReading, advanceLoop, nextInfo, setImprovements, setFlags, stopLoop, getLoop, isTracked, meets, latestReading,
   closureGates, loopPriorities, roundReadings, sustainedRound, sanitizeLoopState, loadLoopStore, saveLoopStore, type LoopState, type LoopStore,
@@ -287,17 +287,95 @@ describe('只统计本人的成绩', () => {
     expect(removeInboxItem('不存在')).toEqual([]);
     saveInbox(Array.from({ length: 230 }, (_, i) => makeInboxItem('file', `第${i}条`, '内容', [], T0)));
     expect(loadInbox()).toHaveLength(200);
-    localStorage.setItem('tbh-inbox', JSON.stringify([{ id: 'ok', title: '有建议', text: '周五前提交报告', source: 'minutes', receivedAt: T0.toISOString(), suggestion: { action: 'note' } }, { id: 'no-suggest', title: '没有建议', text: '周五前提交报告', source: 'im' }, { id: 'bad' }, '坏']));
+    localStorage.setItem(personalDataKey('tbh-inbox'), JSON.stringify([{ id: 'ok', title: '有建议', text: '周五前提交报告', source: 'minutes', receivedAt: T0.toISOString(), suggestion: { action: 'note' } }, { id: 'no-suggest', title: '没有建议', text: '周五前提交报告', source: 'im' }, { id: 'bad' }, '坏']));
     const items = loadInbox();
     expect(items.map(x => x.id)).toEqual(['ok', 'no-suggest']);
     expect(items[1].suggestion.action).toBe('note'); // 「周五前提交报告」属于参考信息，按规则建议存为笔记
     expect(items[0].suggestion.action).toBe('note');
-    localStorage.setItem('tbh-inbox', '"坏"'); expect(loadInbox()).toEqual([]);
+    localStorage.setItem(personalDataKey('tbh-inbox'), '"坏"'); expect(loadInbox()).toEqual([]);
     // 业务名称按空格或分隔符拆成关键词，内容里出现完整关键词才算匹配
     expect(matchGoal('供应商质量提升方案已发出', goals)?.id).toBe('g1');
     expect(matchGoal('完全无关的内容', goals)).toBeNull();
     expect(matchGoal('供应商审核安排', [{ id: 'g2', name: '供应商 审核' }])?.id).toBe('g2');
     expect(matchGoal('供应商审核安排', [{ id: 'g3', name: '质量' }])).toBeNull();
+  });
+});
+
+describe('待处理清单按成员分开保存', () => {
+  const legacyItem = (id: string, title: string) => ({ id, title, text: `${title}的内容`, source: 'file', receivedAt: T0.toISOString(), suggestion: { action: 'note' } });
+
+  it('一位成员导入的信息，同一台电脑上的另一位成员看不到', () => {
+    setPersonalDataOwner('a');
+    addInboxItem(makeInboxItem('email', 'a 收到的邮件', '内容', [], T0));
+    expect(loadInbox().map(x => x.title)).toEqual(['a 收到的邮件']);
+    setPersonalDataOwner('b');
+    expect(loadInbox()).toEqual([]);
+    addInboxItem(makeInboxItem('minutes', 'b 的会议纪要', '内容', [], T0));
+    expect(loadInbox().map(x => x.title)).toEqual(['b 的会议纪要']);
+    setPersonalDataOwner('a');
+    expect(loadInbox().map(x => x.title)).toEqual(['a 收到的邮件']);
+    expect(localStorage.getItem('tbh-inbox:a')).not.toBeNull();
+    expect(localStorage.getItem('tbh-inbox:b')).not.toBeNull();
+    // 不再往不分账号的旧位置写入
+    expect(localStorage.getItem('tbh-inbox')).toBeNull();
+  });
+
+  it('旧位置的数据在第一次读取时复制给当前登录人：原样保留、只复制一次、按编号去重', () => {
+    localStorage.setItem('tbh-inbox', JSON.stringify([legacyItem('old1', '以前导入的'), legacyItem('old2', '更早导入的')]));
+    setPersonalDataOwner('first');
+    expect(loadInbox().map(x => x.id)).toEqual(['old1', 'old2']);
+    // 标记为已处理只改自己的那一份；旧位置的数据没有被删除，也没有被改动
+    markInboxDone('old1');
+    expect(loadInbox()[0].done).toBe(true);
+    expect(JSON.parse(localStorage.getItem('tbh-inbox') || '[]').map((x: { id: string; done?: boolean }) => [x.id, x.done])).toEqual([['old1', undefined], ['old2', undefined]]);
+    // 只复制一次：之后另一位成员登录，不会再拿到这批旧数据
+    setPersonalDataOwner('second');
+    expect(loadInbox()).toEqual([]);
+    // 自己的清单里已经有同一条时，不重复导入（模拟另一台尚未复制过旧数据的电脑）
+    localStorage.removeItem('tbh-inbox-legacy-copied');
+    setPersonalDataOwner('third');
+    savePersonalJSON('tbh-inbox', [legacyItem('old1', '已经有过')]);
+    expect(loadInbox().filter(x => x.id === 'old1')).toHaveLength(1);
+    expect(loadInbox().map(x => x.id)).toEqual(['old1', 'old2']);
+  });
+
+  it('没有登录人时：不读取旧位置的数据，也不写入本机', () => {
+    localStorage.setItem('tbh-inbox', JSON.stringify([legacyItem('old1', '以前导入的')]));
+    setPersonalDataOwner(null);
+    expect(loadInbox()).toEqual([]);
+    addInboxItem(makeInboxItem('file', '没有登录人时加入的', '内容', [], T0));
+    // 只在内存里，本机没有任何待处理清单数据
+    expect(loadInbox().map(x => x.title)).toEqual(['没有登录人时加入的']);
+    expect(Object.keys(localStorage).filter(k => k.startsWith('tbh-inbox'))).toEqual(['tbh-inbox']);
+  });
+
+  it('旧位置的数据损坏或条目不全时：能用的照常复制，其余忽略', () => {
+    localStorage.setItem('tbh-inbox', JSON.stringify([legacyItem('ok', '完整的'), { id: 'bad' }, '坏']));
+    setPersonalDataOwner('me');
+    expect(loadInbox().map(x => x.id)).toEqual(['ok']);
+    localStorage.setItem('tbh-inbox', '不是一份清单');
+    localStorage.removeItem('tbh-inbox-legacy-copied');
+    setPersonalDataOwner('another');
+    expect(loadInbox()).toEqual([]);
+  });
+
+  it('本机存储写不进去时不做「已复制」标记，旧位置保持原样，下次读取再试', () => {
+    localStorage.setItem('tbh-inbox', JSON.stringify([legacyItem('old1', '以前导入的')]));
+    const realSetItem = Storage.prototype.setItem;
+    const failing = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key.startsWith('tbh-inbox:')) throw new Error('QuotaExceededError');
+      realSetItem.call(this, key, value);
+    });
+    try {
+      expect(loadInbox()).toEqual([]);
+      expect(localStorage.getItem('tbh-inbox-legacy-copied')).toBeNull();
+      expect(JSON.parse(localStorage.getItem('tbh-inbox') || '[]').map((x: { id: string }) => x.id)).toEqual(['old1']);
+    } finally {
+      failing.mockRestore();
+    }
+    // 存储恢复后再次读取：复制成功并做标记
+    expect(loadInbox().map(x => x.id)).toEqual(['old1']);
+    expect(localStorage.getItem('tbh-inbox-legacy-copied')).toBe('true');
   });
 });
 

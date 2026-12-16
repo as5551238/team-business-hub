@@ -1022,7 +1022,11 @@ function AppShell() {
   // 以前「管理员查看成员界面」留在本机的记录已经不再需要，打开应用时清除
   useEffect(() => { clearLegacyMemberViews(); }, []);
   const [loggedIn, setLoggedIn] = useState<string | null>(() => { try { return isFeatureOn('login') ? (readLoginState()?.userId ?? null) : localStorage.getItem(LOGIN_KEY); } catch { return null; } });
-  // 成长值等个人数据按账号保存：登录、切换用户、退出登录时更新归属
+  // 成长值、待处理清单等个人数据按账号保存：登录、切换用户、退出登录时更新归属。
+  // 在渲染时直接设置，不放进副作用：这样同一次渲染里读取个人数据的面板就能读到本人名下的数据，
+  // 不会出现「刚登录时清单是空的，要等下一次刷新才出来」的情况
+  setPersonalDataOwner(loggedIn);
+  // 每次界面提交完成后再设置一次作为保险：即使某次渲染被放弃，归属也会与已显示的界面保持一致
   useEffect(() => { setPersonalDataOwner(loggedIn); }, [loggedIn]);
 
   // Sync loggedIn with store: when currentUser changes (e.g. logout, or switching users), update localStorage + loggedIn

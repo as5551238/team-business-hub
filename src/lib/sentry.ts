@@ -3,13 +3,15 @@
  * DSN 从环境变量或 localStorage 读取，未配置则静默跳过
  */
 import * as Sentry from '@sentry/react';
+import { isFeatureOnNoMaster } from '@/lib/assistant/core';
 
 const SENTRY_DSN_KEY = 'tbh-sentry-dsn';
-const SENTRY_DEFAULT_DSN = ''; // 用户在Settings中配置
+// 构建时通过环境变量 VITE_SENTRY_DSN 提供的上报地址；只有「线上错误上报」开关打开时才使用。
+const SENTRY_DEFAULT_DSN = (import.meta.env.VITE_SENTRY_DSN as string | undefined) ?? '';
 
 export function initSentry() {
   const dsn = (() => {
-    try { return localStorage.getItem(SENTRY_DSN_KEY) || SENTRY_DEFAULT_DSN; } catch { return ''; }
+    try { return localStorage.getItem(SENTRY_DSN_KEY) || (isFeatureOnNoMaster('errReport') ? SENTRY_DEFAULT_DSN : ''); } catch { return ''; }
   })();
   if (!dsn) {
     console.info('[Sentry] No DSN configured, skipping init');

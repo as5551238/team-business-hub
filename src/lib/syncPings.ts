@@ -169,13 +169,72 @@ interface ActiveChannel {
   ready: boolean;
 }
 
+/** 发送失败后的自行重试间隔（毫秒）：重试这几次仍然失败，才留在待发列表里等下一次机会 */
+export const SEND_RETRY_DELAYS_MS = [1000, 1000, 2000];
+
+/* ================= 通道健康状态（供界面显示和兜底刷新的间隔判断使用） ================= */
+
+/** 通道的状态：没有加入、正在加入、已加入、已断开 */
+export type SyncChannelState = 'none' | 'connecting' | 'subscribed' | 'down';
+export interface SyncHealth {
+  channel: SyncChannelState;
+  /** 最近一次发送通知是否失败（已经重试过仍然失败） */
+  sendFailed: boolean;
+  /** 最近一次整体刷新是否成功；还没有刷新过时为 null */
+  lastPollOk: boolean | null;
+  /** 状态最近一次变化的时间 */
+  updatedAt: number;
+}
+let health: SyncHealth = { channel: 'none', sendFailed: false, lastPollOk: null, updatedAt: 0 };
+const healthListeners = new Set<() => void>();
+function setHealth(patch: Partial<SyncHealth>): void {
+  health = { ...health, ...patch, updatedAt: Date.now() };
+  healthListeners.forEach(l => { try { l(); } catch { /* 单个监听出错不影响其他 */ } });
+}
+/** 当前的通道健康状态 */
+export function getSyncHealth(): SyncHealth { return health; }
+/** 订阅通道健康状态的变化；返回取消订阅的函数 */
+export function subscribeSyncHealth(fn: () => void): () => void { healthListeners.add(fn); return () => { healthListeners.delete(fn); }; }
+/** 记录最近一次整体刷新是否成功（由状态仓库在刷新之后调用） */
+export function recordSyncPoll(ok: boolean): void { if (health.lastPollOk !== ok) setHealth({ lastPollOk: ok }); }
+/** 通道畅通时，整体刷新的间隔 */
+export const FULL_POLL_MS = 120000;
+/** 通道不畅通时，先刷新最常用几张表的间隔 */
+export const QUICK_POLL_MS = 30000;
+/** 通道不畅通时优先刷新的表：同事的修改最常落在这些表里 */
+export const QUICK_POLL_TABLES: readonly string[] = ['tasks', 'goals', 'projects', 'comments', 'notifications'];
+/**
+ * 兜底刷新的下一步：到整体刷新的时间就整体刷新；通道不畅通时，到了时间先刷新最常用的几张表。
+ * 通道畅通时不做快速刷新，避免增加云端请求。
+ */
+export function nextPollAction(now: number, lastFullAt: number, lastQuickAt: number, live: boolean): 'full' | 'quick' | 'none' {
+  if (now - lastFullAt >= FULL_POLL_MS) return 'full';
+  if (!live && now - lastQuickAt >= QUICK_POLL_MS) return 'quick';
+  return 'none';
+}
+/** 通道现在是否畅通：已加入通道、最近一次发送成功、最近一次刷新没有失败、网络在线 */
+/** 按一份健康状态判断通道是否畅通（界面显示和兜底刷新共用这一条规则） */
+export function isSyncHealthLive(h: SyncHealth): boolean {
+  return h.channel === 'subscribed' && !h.sendFailed && h.lastPollOk !== false;
+}
+export function isSyncLive(): boolean {
+  return (typeof navigator === 'undefined' || navigator.onLine !== false) && isSyncHealthLive(health);
+}
+
 /** 当前的通知通道；同一时间只加入一个团队的通知通道 */
 let active: ActiveChannel | null = null;
+/** 等待执行的重试（发送失败后的自行重试）；停止监听时全部取消 */
+const retryTimers = new Set<ReturnType<typeof setTimeout>>();
 /** 等待发出的通知 */
 let pending: PendingPing[] = [];
 let flushTimer: ReturnType<typeof setTimeout> | null = null;
 /** 有通知发送没有成功：留在待发列表里，但不自行反复重试，等下一条通知到来或者通道重新连上时再一起发出 */
 let retryLater = false;
+
+function cancelRetryTimers(): void {
+  retryTimers.forEach(t => clearTimeout(t));
+  retryTimers.clear();
+}
 
 function cancelFlushTimer(): void {
   if (flushTimer !== null) {
@@ -212,19 +271,34 @@ function afterSend(entry: ActiveChannel, ping: SyncPing, result: unknown): void 
   retryLater = true;
 }
 
-function sendPing(entry: ActiveChannel, ping: SyncPing): void {
+function sendPing(entry: ActiveChannel, ping: SyncPing, attempt = 0): void {
+  // 重试的间隔里可能已经停止监听或换了通道：不再发送
+  if (active !== entry) return;
+  const succeed = (): void => { if (health.sendFailed) setHealth({ sendFailed: false }); };
+  const fail = (result: unknown): void => {
+    // 先自行重试几次；仍然失败时放回待发列表（等下一条通知到来或通道重新连上时再发），并记下最近一次发送失败
+    if (active !== entry) return;
+    if (attempt < SEND_RETRY_DELAYS_MS.length) {
+      const timer = setTimeout(() => { retryTimers.delete(timer); sendPing(entry, ping, attempt + 1); }, SEND_RETRY_DELAYS_MS[attempt]);
+      retryTimers.add(timer);
+      return;
+    }
+    setHealth({ sendFailed: true });
+    afterSend(entry, ping, result);
+  };
   let outcome: unknown;
   try {
     outcome = entry.channel.send({ type: 'broadcast', event: SYNC_PING_EVENT, payload: ping });
   } catch {
-    return; // 发不出去就算了，收不到的设备由兜底刷新补齐
+    fail('error'); // 发送时出错：与其他失败一样先重试，不再直接丢弃
+    return;
   }
   if (outcome !== null && typeof outcome === 'object' && typeof (outcome as PromiseLike<unknown>).then === 'function') {
     Promise.resolve(outcome)
-      .then(result => afterSend(entry, ping, result), () => afterSend(entry, ping, 'error'))
+      .then((result: unknown) => { if (result === 'ok') succeed(); else fail(result); }, () => fail('error'))
       .catch(() => { /* 忽略 */ });
   } else if (typeof outcome === 'string') {
-    afterSend(entry, ping, outcome);
+    if (outcome === 'ok') succeed(); else fail(outcome);
   }
 }
 
@@ -233,7 +307,7 @@ function sendPing(entry: ActiveChannel, ping: SyncPing): void {
  * onPing 抛出异常不影响后面的通知。返回一个停止函数：调用后离开通道，不再接收通知。
  * 密钥不能用来组成通道名称、或者没有客户端时什么都不做，返回的停止函数同样是空操作。
  */
-export function startSyncPings(client: SyncPingClient | null | undefined, syncKey: unknown, onPing: (ping: SyncPing) => void): () => void {
+export function startSyncPings(client: SyncPingClient | null | undefined, syncKey: unknown, onPing: (ping: SyncPing) => void, opts: { onReconnected?: () => void } = {}): () => void {
   const name = syncChannelName(syncKey);
   if (!name || !client) return () => {};
   let channel: SyncPingChannel;
@@ -245,6 +319,8 @@ export function startSyncPings(client: SyncPingClient | null | undefined, syncKe
   if (!channel) return () => {};
   const entry: ActiveChannel = { channel, ready: false };
   active = entry;
+  let wasReady = false;
+  setHealth({ channel: 'connecting', sendFailed: false });
   try {
     channel
       .on('broadcast', { event: SYNC_PING_EVENT }, (message: unknown) => {
@@ -257,11 +333,16 @@ export function startSyncPings(client: SyncPingClient | null | undefined, syncKe
       .subscribe((status: unknown) => {
         if (active !== entry) return;
         entry.ready = status === 'SUBSCRIBED';
+        setHealth({ channel: entry.ready ? 'subscribed' : status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' ? 'down' : 'connecting' });
         if (entry.ready) {
           // 通道准备好了（包括断开后重新连上）：之前暂存的通知不再等待，一起发出
           retryLater = false;
           pending = pending.map(item => ({ ...item, firstAt: 0 }));
           flushDuePings();
+          // 断开期间错过的通知不会补发：重新连上后立刻整体刷新一次，把这段时间的变化补齐
+          // 重新连上：清除「最近一次发送失败」的标记（之后如果仍然发送失败，会再次记下）
+          if (wasReady) { if (health.sendFailed) setHealth({ sendFailed: false }); try { opts.onReconnected?.(); } catch { /* 刷新失败由兜底刷新补齐 */ } }
+          wasReady = true;
         }
       });
   } catch {
@@ -270,6 +351,8 @@ export function startSyncPings(client: SyncPingClient | null | undefined, syncKe
       active = null;
       pending = [];
       retryLater = false;
+      cancelRetryTimers();
+      setHealth({ channel: 'none' });
     }
     try { void channel.unsubscribe(); } catch { /* 忽略 */ }
     return () => {};
@@ -284,6 +367,8 @@ export function startSyncPings(client: SyncPingClient | null | undefined, syncKe
       pending = [];
       retryLater = false;
       cancelFlushTimer();
+      cancelRetryTimers();
+      setHealth({ channel: 'none' });
     }
     try { void channel.unsubscribe(); } catch { /* 忽略 */ }
   };

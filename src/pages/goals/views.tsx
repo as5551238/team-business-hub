@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { SaveAsTemplateButton } from '@/components/bundle/BundleEntry';
 import { useStore } from '@/store/useStore';
 import { usePermissions } from '@/store/hooks';
 import type { Goal, TaskPriority } from '@/types';
@@ -112,6 +113,7 @@ export const GoalCard = React.memo(function GoalCard({ goal, members, projects, 
                   {can('goals_edit') && goal.status !== 'done' && (
                     <button className="w-full flex items-center gap-2 px-3 py-1.5 text-sm hover:bg-muted text-left" onClick={e => { e.stopPropagation(); dispatch({ type: 'UPDATE_GOAL', payload: { id: goal.id, updates: { status: 'done' } } }); setShowMenu(false); }}><CheckCircle2 size={14} /> 标记完成</button>
                   )}
+                  <div onClick={e => e.stopPropagation()}><SaveAsTemplateButton roots={[{ kind: 'goal', id: goal.id }]} className="w-full flex items-center gap-2 px-3 py-1.5 text-sm hover:bg-muted text-left" /></div>
                   {can('goals_delete') && <button className="w-full flex items-center gap-2 px-3 py-1.5 text-sm hover:bg-muted text-left text-destructive" onClick={e => { e.stopPropagation(); if (!confirm('确认删除此目标？')) return; dispatch({ type: 'DELETE_GOAL', payload: goal.id }); setShowMenu(false); }}><Trash2 size={14} /> 删除目标</button>}
                 </div>
               </div>
@@ -322,7 +324,8 @@ export function GoalListView({ goals, members, onOpenDetail, commentCounts, batc
               <div className="fixed inset-0 z-40" onClick={e => { e.stopPropagation(); setShowMenuId(null); }} />
               <div className="absolute right-0 top-full mt-1 w-32 bg-card rounded-lg shadow-lg border z-50 py-1">
                 <button className="w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-muted text-left" onClick={e => { e.stopPropagation(); }}><Edit2 size={12} /> 编辑</button>
-                {can('goals_delete') && <button className="w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-muted text-left text-destructive" onClick={e => { e.stopPropagation(); if (!confirm('确认删除此目标？')) return; dispatch({ type: 'DELETE_GOAL', payload: goal.id }); setShowMenuId(null); }}><Trash2 size={12} /> 删除</button>}
+                <div onClick={e => e.stopPropagation()}><SaveAsTemplateButton roots={[{ kind: 'goal', id: goal.id }]} className="w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-muted text-left" /></div>
+                  {can('goals_delete') && <button className="w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-muted text-left text-destructive" onClick={e => { e.stopPropagation(); if (!confirm('确认删除此目标？')) return; dispatch({ type: 'DELETE_GOAL', payload: goal.id }); setShowMenuId(null); }}><Trash2 size={12} /> 删除</button>}
               </div>
             </div>
           )}

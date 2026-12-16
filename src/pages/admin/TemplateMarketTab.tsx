@@ -23,6 +23,10 @@ import {
   Share2,
   Check,
 } from 'lucide-react';
+import { useAssistantFeatures, isFeatureOn } from '@/lib/assistant/core';
+import { bundleTemplates } from '@/lib/bundleTemplateStore';
+import { LazyBundleManager, CreateFromBundleModal } from '@/components/bundle/BundleEntry';
+import type { Template } from '@/types';
 import { TEMPLATE_CATALOG, deployProjectTemplate, type BuiltinProjectTemplate } from '@/lib/templateDeploy';
 
 // ===== 类型定义 =====
@@ -170,6 +174,11 @@ function TemplateCard({
 
 export function TemplateMarketTab() {
   const { state, dispatch } = useStore();
+  // 「事项模板」开关打开时，这里显示团队模板；关闭时恢复为原来的「导出 / 导入模板文件」
+  useAssistantFeatures();
+  const bundleOn = isFeatureOn('itemTpl');
+  const bundles = bundleTemplates(state.templates);
+  const [useBundle, setUseBundle] = useState<Template | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<TemplateCategory>('all');
@@ -269,7 +278,7 @@ export function TemplateMarketTab() {
       </div>
 
       {/* 自定义模板提示 */}
-      <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 space-y-2">
+      {!bundleOn && (<div className="bg-blue-50 border border-blue-200 rounded-lg p-4 space-y-2">
         <h4 className="font-semibold text-sm flex items-center gap-2"><Plus size={14} />创建自定义模板</h4>
         <p className="text-xs text-blue-700">
           选择现有的目标和项目，将其打包为可复用的模板。自定义模板可导出分享给团队。
@@ -321,7 +330,15 @@ export function TemplateMarketTab() {
             <Share2 size={12} />导入模板文件
           </button>
         </div>
-      </div>
+      </div>)}
+      {bundleOn && (
+        <div className="border border-border rounded-lg p-4 space-y-2" data-testid="team-bundles">
+          <h4 className="font-semibold text-sm flex items-center gap-2"><Plus size={14} />团队模板</h4>
+          <p className="text-xs text-muted-foreground">成员把一组目标、项目、任务保存为模板后，会出现在这里。可以查看、改名、删除，或从模板整组创建。</p>
+          <LazyBundleManager templates={bundles} onUse={setUseBundle} />
+        </div>
+      )}
+      {useBundle && <CreateFromBundleModal templates={bundles} tpl={useBundle} onClose={() => setUseBundle(null)} />}
     </div>
   );
 }

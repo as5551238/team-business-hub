@@ -9,6 +9,8 @@
  * - 关键词: 名称或内容里包含每一个词的才留下。
  */
 import type { Template } from '@/types';
+import { isFeatureOn } from '@/lib/assistant/core';
+import { readBundle } from '@/lib/bundleTemplate';
 import {
   BUILTIN_WORK_META, MODELS, QUESTIONS, TEAM_TEMPLATE_DEFAULTS,
   type AnalysisModel, type BuiltinWorkMeta, type CategoryKey, type QuestionId, type StageKey,
@@ -42,7 +44,7 @@ interface WorkBase {
 
 export type WorkItem = WorkBase & (
   | { kind: 'builtin'; category: Exclude<CategoryKey, 'all' | 'team'>; template: BuiltinProjectTemplate }
-  | { kind: 'team'; category: 'team'; template: Template }
+  | { kind: 'team'; category: 'team'; template: Template; bundle?: boolean }
 );
 
 const BUILTIN_FALLBACK_META: BuiltinWorkMeta = {
@@ -63,10 +65,13 @@ export function buildWorkItems(builtin: ReadonlyArray<BuiltinProjectTemplate>, t
   });
   for (const tpl of teamTemplates ?? []) {
     if (!tpl || typeof tpl.id !== 'string' || typeof tpl.title !== 'string') continue;
+    // 整组模板：开关关闭时在知识库的模版页里不显示（与现在完全一致）
+    const bundle = readBundle(tpl.content) !== null;
+    if (bundle && !isFeatureOn('itemTpl')) continue;
     const defaults = TEAM_TEMPLATE_DEFAULTS[tpl.type];
     if (!defaults) continue; // 只收录目标、项目、任务、文档四类模板
     items.push({
-      id: `team:${tpl.id}`, name: tpl.title.trim() || '未命名模板', kind: 'team', category: 'team', template: tpl,
+      id: `team:${tpl.id}`, name: tpl.title.trim() || '未命名模板', kind: 'team', category: 'team', template: tpl, bundle,
       stage: defaults.stage, intro: (tpl.description || '').trim() || defaults.intro, steps: defaults.steps, example: defaults.example,
     });
   }
@@ -120,7 +125,9 @@ function workMatch(item: WorkItem, tokens: string[]): MatchField | null {
       ['目标与项目', [...t.goals.map(g => `${g.title} ${g.keyResults.join(' ')}`), ...t.projects.map(p => p.title), t.description, t.preview].join(' ')],
     );
   } else {
-    fields.push(['目标与项目', item.template.content]);
+    // 整组模板按它包含的事项名称搜索；内容可能是对象（有些环境读回来已经是对象），要先转成文字
+    const bundle = item.kind === 'team' ? readBundle(item.template.content) : null;
+    fields.push(['目标与项目', bundle ? bundle.items.map(i => i.title).join(' ') : typeof item.template.content === 'string' ? item.template.content : JSON.stringify(item.template.content)]);
   }
   return firstMatch(tokens, fields);
 }

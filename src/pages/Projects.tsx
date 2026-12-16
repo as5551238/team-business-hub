@@ -4,6 +4,9 @@ import { openPendingDetail } from '@/lib/openDetail';
 import { useTags, useViewingMember, usePermissions } from '@/store/hooks';
 import { ItemDetailPanel } from '@/components/ItemDetailPanel';
 import type { Project, ProjectStatus, TaskPriority, Comment } from '@/types';
+import { singleTemplates, bundleSummary } from '@/lib/bundleTemplateStore';
+import { useBundleCreate, BundleManagerModal, SaveAsTemplateModal } from '@/components/bundle/BundleEntry';
+import type { BundleRef } from '@/lib/bundleTemplate';
 import { Plus, FolderKanban, Search, Check, Users, Trash2, X, Filter, ChevronDown, MonitorSmartphone } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { AiActionButton } from '@/components/AiActionButton';
@@ -162,7 +165,12 @@ export default function Projects() {
   const activeFilterCount = (selectedStatuses.size > 0 ? 1 : 0) + (selectedPriorities.size > 0 ? 1 : 0) + (selectedLevels.size > 0 ? 1 : 0) + (selectedCategories.size > 0 ? 1 : 0) + (selectedTags.size > 0 ? 1 : 0) + (personFilter.length > 0 ? 1 : 0) + (timeFilter !== 'all' ? 1 : 0) + (searchQuery.trim().length > 0 ? 1 : 0);
   const clearFilters = () => { setSelectedStatuses(new Set()); setSelectedPriorities(new Set()); setSelectedLevels(new Set()); setSelectedCategories(new Set()); setSelectedTags(new Set()); setPersonFilter([]); setTimeFilter('all'); setSearchQuery(''); };
 
-  const projectTemplates = useMemo(() => state.templates.filter(t => t.type === 'project'), [state.templates]);
+  // 单条模板里不含整组模板；整组模板在同一个区域里单独列出
+  const projectTemplates = useMemo(() => singleTemplates(state.templates, 'project'), [state.templates]);
+  const bundle = useBundleCreate('project', state.templates, () => setShowCreateDialog(false));
+  const [showBundleManager, setShowBundleManager] = useState(false);
+  // 批量工具栏里点「存为模板」时记下选中的事项
+  const [saveTemplateRoots, setSaveTemplateRoots] = useState<BundleRef[] | null>(null);
   const [useTemplate, setUseTemplate] = useState(false);
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [formData, setFormData] = useState({
@@ -266,9 +274,10 @@ export default function Projects() {
         </div>
       </div>
 
+      {saveTemplateRoots && <SaveAsTemplateModal roots={saveTemplateRoots} onClose={() => setSaveTemplateRoots(null)} />}
       {batchOn && batchMode && (batchOps.selected.length > 0 || batchOps.undo || batchOps.notice) && (
         <BatchToolbar
-          kind="project" selected={batchOps.selected} slice={state} members={activeMembers}
+          kind="project" selected={batchOps.selected} onSaveAsTemplate={isFeatureOn('itemTpl') ? () => setSaveTemplateRoots(batchOps.selected.map(x => ({ kind: 'project', id: x.id }))) : undefined} slice={state} members={activeMembers}
           canEdit={can('projects_edit')} canDelete={can('projects_delete')}
           undo={batchOps.undo} notice={batchOps.notice}
           onRun={batchOps.run} onUndo={batchOps.undoLast} onClear={batchOps.clearSelection} onNotice={batchOps.showNotice}
@@ -349,7 +358,7 @@ export default function Projects() {
             </div>
             <div className="px-6 py-4 space-y-4 max-h-[70vh] overflow-y-auto">
               <div><label className="block text-sm font-medium mb-1">项目名称 *</label><input className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary" placeholder="例：Q2产品迭代" value={formData.title} onChange={e => setFormData(f => ({ ...f, title: e.target.value }))} /></div>
-              {projectTemplates.length > 0 && <div className="flex items-center gap-2"><button className={`text-sm px-3 py-1.5 rounded-lg border transition-colors ${useTemplate ? 'bg-primary/10 border-primary/40 text-primary' : 'border-border hover:bg-muted'}`} onClick={() => setUseTemplate(!useTemplate)}>从模板创建</button></div>}
+              {(projectTemplates.length > 0 || bundle.bundles.length > 0) && <div className="flex items-center gap-2"><button className={`text-sm px-3 py-1.5 rounded-lg border transition-colors ${useTemplate ? 'bg-primary/10 border-primary/40 text-primary' : 'border-border hover:bg-muted'}`} onClick={() => setUseTemplate(!useTemplate)}>从模板创建</button></div>}
               {useTemplate && projectTemplates.length > 0 && (
                 <div>
                   <label className="block text-sm font-medium mb-1">选择模板</label>
@@ -358,6 +367,17 @@ export default function Projects() {
                   </div>
                 </div>
               )}
+              {useTemplate && bundle.bundles.length > 0 && (
+                <div data-testid="bundle-list">
+                  <label className="block text-sm font-medium mb-1">整组模板（一次创建目标、项目和任务）</label>
+                  <div className="space-y-2 max-h-40 overflow-y-auto">
+                    {bundle.bundles.map(tpl => <button key={`bundle-${tpl.id}`} type="button" className="w-full text-left px-3 py-2 rounded-lg border border-border text-sm hover:bg-muted transition-colors cursor-pointer" onClick={() => bundle.pick(tpl)} data-testid="bundle-template-item"><div className="font-medium">{tpl.title}</div><div className="text-xs text-muted-foreground">{bundleSummary(tpl)}</div></button>)}
+                    <button type="button" className="text-xs text-primary px-1 py-2 min-h-[36px] cursor-pointer" onClick={() => setShowBundleManager(true)} data-testid="bundle-manage">管理模板</button>
+                  </div>
+                </div>
+              )}
+              {bundle.modal}
+              {showBundleManager && <BundleManagerModal templates={bundle.all} onClose={() => setShowBundleManager(false)} onCreated={() => setShowCreateDialog(false)} />}
               <div><label className="block text-sm font-medium mb-1">描述</label><textarea className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary resize-none" rows={2} placeholder="项目描述..." value={formData.description} onChange={e => setFormData(f => ({ ...f, description: e.target.value }))} /></div>
               {/* 优化布局专属：新建项目时可以选一种做事方法。现有布局下不显示 */}
               {layout === 'optimized' && (

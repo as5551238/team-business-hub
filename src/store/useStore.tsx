@@ -21,7 +21,7 @@ import { isSupplierShareAddress } from '@/lib/qualityShare';
 import { defaultCloudConfig } from '@/lib/cloudConfig';
 import { CURRENT_USER_KEY } from './types';
 import { generateAllData } from '@/data/dataGenerator';
-import { startSyncPings, keepRecentTimes, isPingBurst, pingKey, PING_FETCH_COALESCE_MS, PING_BURST_COOLDOWN_MS, type SyncPing, type SyncPingEventType } from '@/lib/syncPings';
+import { startSyncPings, keepRecentTimes, isPingBurst, pingKey, PING_FETCH_COALESCE_MS, PING_BURST_COOLDOWN_MS, isSyncLive, recordSyncPoll, nextPollAction, QUICK_POLL_TABLES, type SyncPing, type SyncPingEventType } from '@/lib/syncPings';
 import { loadTicket, refreshSyncKey } from '@/lib/appTicket';
 
 // --- Split Context Pattern ---
@@ -387,13 +387,14 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     const allTables = ['goals', 'projects', 'tasks', 'members', 'notifications', 'activities', 'item_links', 'reviews', 'categories', 'templates', 'schedule_events', 'notes', 'comments', 'tags', 'bookmarks', 'saved_views', 'status_flow_rules', 'automation_rules', 'sprints', 'knowledge'];
     const teamScopedTables = new Set(['goals', 'projects', 'tasks', 'notifications', 'activities', 'item_links', 'comments', 'categories', 'templates', 'schedule_events', 'notes', 'reviews', 'tags', 'bookmarks', 'saved_views', 'status_flow_rules', 'automation_rules', 'sprints', 'knowledge']);
     let polling = false;
-    const fallbackPoll = async (): Promise<boolean> => {
+    /** 整体刷新；传入 only 时只刷新指定的表（通道不畅通时的快速刷新） */
+    const fallbackPoll = async (only?: readonly string[]): Promise<boolean> => {
       if (polling || document.visibilityState === 'hidden') return true;
       polling = true;
       try {
         const teamId = stateRef.current?.currentTeamId;
         // Also fetch team_members to filter members by team (P2#20 fix)
-        const queries = allTables.map(table => {
+        const queries = (only ?? allTables).map(table => {
           let query: any;
           if (table === 'members') {
             query = sb.from(table).select('*').eq('status', 'active');
@@ -410,8 +411,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
             return { key, data: Array.isArray(data) ? data.map(toCamel) : [] };
           });
         });
-        // Add team_members query for member filtering
-        queries.push(
+        // 成员表的筛选要用团队成员关系：整体刷新，或指定刷新成员表时才附带查询
+        if (!only || only.includes('members')) queries.push(
           sb.from('team_members').select('*').then(({ data, error }: { data: any; error: any }) => {
             if (error) throw error;
             return { key: '__team_members', data: Array.isArray(data) ? data.map(toCamel) : [] };
@@ -434,6 +435,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         // Bug#7: skip dispatch if all requests failed — preserve local data
         if (successCount === 0) {
           console.warn('[fallbackPoll] all table fetches failed, skipping merge to preserve local data');
+          if (!only) recordSyncPoll(false);
           return false;
         }
         // P2#20 fix: filter members by team using team_members links
@@ -444,9 +446,12 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'MERGE_STATE', payload });
         notifySelectorListeners();
         try { if (bc) bc.postMessage({ type: 'MERGE_STATE', payload }); } catch {}
+        // 只有整体刷新的结果才用来判断通道是否畅通
+        if (!only) recordSyncPoll(true);
         return true;
       } catch (e) {
         console.error('[fallbackPoll] data sync failed:', e);
+        if (!only) recordSyncPoll(false);
         return false;
       } finally {
         polling = false;
@@ -574,7 +579,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       haltSyncPings();
       try {
         // 重新登录之后云端客户端会被重新创建，所以取当前的客户端
-        stopPings = startSyncPings(getSupabaseClient() || sb, syncKey, handleSyncPing);
+        // 通道重新连上时立刻整体刷新一次：断开期间错过的通知不会补发，靠这一次刷新补齐
+        stopPings = startSyncPings(getSupabaseClient() || sb, syncKey, handleSyncPing, { onReconnected: () => { void fallbackPoll(); } });
         listeningKey = syncKey;
       } catch { stopPings = null; listeningKey = null; }
     };
@@ -612,8 +618,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     // Initial full fetch
     fallbackPoll();
 
-    // Fallback timer: 120s full poll
-    const fallbackTimer = window.setInterval(fallbackPoll, 120000);
+    // 兜底刷新：通道畅通时每 120 秒整体刷新一次（与原来相同）；
+    // 通道不畅通时（没有加入通道、通道断开、最近一次发送失败或刷新失败），每 30 秒先刷新最常用的几张表，
+    // 让同事的修改最多 30 秒就能看到。通道是否畅通按「通道订阅状态 + 最近一次轮询是否成功」判断。
+    // 上面已经做过一次初始刷新：从现在开始计时，避免打开页面后 5 秒又整体刷新一次
+    let lastFullAt = Date.now();
+    let lastQuickAt = Date.now();
+    const pollTick = () => {
+      const now = Date.now();
+      const action = nextPollAction(now, lastFullAt, lastQuickAt, isSyncLive());
+      if (action === 'full') { lastFullAt = now; void fallbackPoll(); }
+      else if (action === 'quick') { lastQuickAt = now; void fallbackPoll(QUICK_POLL_TABLES); }
+    };
+    const fallbackTimer = window.setInterval(pollTick, 5000);
 
     // Visibility change: immediate poll when tab becomes visible
     const onVisibilityChange = () => {

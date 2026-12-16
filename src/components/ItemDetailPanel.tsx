@@ -21,6 +21,7 @@ import { DetailProjectSections } from './DetailProjectSections';
 import { DetailChildItems } from './DetailChildItems';
 import { DetailPeople } from './DetailPeople';
 import { ApprovalPanel } from './ApprovalPanel';
+import { SaveAsTemplateButton } from './bundle/BundleEntry';
 import { AiChatPanel } from './AiChatPanel';
 
 class DetailPanelErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean }> {
@@ -391,6 +392,7 @@ export function ItemDetailPanel({ isOpen, onClose, itemType, itemId, inline }: I
             </div>
           </div>
           <div className="px-4 sm:px-5 py-1.5 border-b border-border/50 flex items-center gap-2">
+            {<SaveAsTemplateButton roots={[{ kind: itemType, id: itemId }]} />}
             {canDelete && <button className="flex items-center gap-1.5 px-2.5 py-1 rounded text-xs text-destructive hover:bg-destructive/10 transition-colors cursor-pointer" onClick={() => { if (confirm(itemType === 'goal' ? '确认删除该目标？' : itemType === 'project' ? '确认删除该项目？关联任务将解除项目关联。' : '确认删除该任务？')) { const deleteType = { goal: 'DELETE_GOAL', project: 'DELETE_PROJECT', task: 'DELETE_TASK' } as const; dispatch({ type: deleteType[itemType], payload: itemId }); onClose(); } }}><Trash2 size={13} /> 删除{itemType === 'goal' ? '目标' : itemType === 'project' ? '项目' : '任务'}</button>}
           </div>
 

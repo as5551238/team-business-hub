@@ -8,9 +8,9 @@
 import { useSyncExternalStore } from 'react';
 import { toLocalDateISO } from '@/lib/localDate';
 
-export type FeatureKey = 'greet' | 'prio' | 'align' | 'prog' | 'succ' | 'grow' | 'ext' | 'biz' | 'agents' | 'login' | 'greetPlus' | 'layers' | 'rhythm' | 'focus' | 'qcase' | 'tpl' | 'help' | 'batch' | 'wbmerge' | 'acpwd' | 'qshare' | 'appearance' | 'sideCounts' | 'reminders';
+export type FeatureKey = 'greet' | 'prio' | 'align' | 'prog' | 'succ' | 'grow' | 'ext' | 'biz' | 'agents' | 'login' | 'greetPlus' | 'layers' | 'rhythm' | 'focus' | 'qcase' | 'tpl' | 'help' | 'batch' | 'wbmerge' | 'acpwd' | 'qshare' | 'appearance' | 'sideCounts' | 'reminders' | 'itemTpl' | 'syncStatus' | 'aiQuota' | 'errReport';
 
-export const FEATURE_KEYS: readonly FeatureKey[] = ['greet', 'prio', 'align', 'prog', 'succ', 'grow', 'ext', 'biz', 'agents', 'login', 'greetPlus', 'layers', 'rhythm', 'focus', 'qcase', 'tpl', 'help', 'batch', 'wbmerge', 'acpwd', 'qshare', 'appearance', 'sideCounts', 'reminders'];
+export const FEATURE_KEYS: readonly FeatureKey[] = ['greet', 'prio', 'align', 'prog', 'succ', 'grow', 'ext', 'biz', 'agents', 'login', 'greetPlus', 'layers', 'rhythm', 'focus', 'qcase', 'tpl', 'help', 'batch', 'wbmerge', 'acpwd', 'qshare', 'appearance', 'sideCounts', 'reminders', 'itemTpl', 'syncStatus', 'aiQuota', 'errReport'];
 
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
   greet: '开场问候',
@@ -37,6 +37,10 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   appearance: '「外观」入口（新布局）',
   sideCounts: '侧栏显示进行中的目标、项目数量',
   reminders: '逾期提醒（任务中心角标与通知里的「提醒」）',
+  itemTpl: '事项模板（把目标、项目、任务存为模板，整组创建）',
+  syncStatus: '连接状态细分显示（实时 / 仅轮询 / 离线）',
+  aiQuota: 'AI 每日次数上限（每台设备每天 100 次）',
+  errReport: '线上错误上报（上报地址由构建配置提供）',
 };
 
 const FLAGS_KEY = 'tbh-assistant-features';
@@ -46,8 +50,9 @@ export interface FeatureState { master: boolean; on: Record<FeatureKey, boolean>
 
 function load(): FeatureState {
   const on = {} as Record<FeatureKey, boolean>;
-  // 默认全部开启；「侧栏显示进行中的目标、项目数量」例外，默认关闭（它们不是提醒，容易被误认为未处理的提醒）
-  for (const k of FEATURE_KEYS) on[k] = k !== 'sideCounts';
+  // 默认全部开启；下面几项例外，默认关闭：「侧栏显示进行中的目标、项目数量」（它们不是提醒，容易被误认为未处理的提醒）、
+  // 「AI 每日次数上限」和「线上错误上报」（会改变原有行为，需要本人打开）
+  for (const k of FEATURE_KEYS) on[k] = k !== 'sideCounts' && k !== 'aiQuota' && k !== 'errReport';
   try {
     const raw = localStorage.getItem(FLAGS_KEY);
     if (raw) { const parsed = JSON.parse(raw); if (parsed && typeof parsed === 'object') for (const k of FEATURE_KEYS) if (typeof parsed[k] === 'boolean') on[k] = parsed[k]; }

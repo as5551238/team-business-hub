@@ -1,4 +1,8 @@
 import { useState, useRef, useMemo } from 'react';
+import { useAssistantFeatures } from '@/lib/assistant/core';
+import { isBundleTemplate } from '@/lib/bundleTemplate';
+import { bundleTemplates } from '@/lib/bundleTemplateStore';
+import { LazyBundleManager } from '@/components/bundle/BundleEntry';
 import { useStore } from '@/store/useStore';
 import { useTemplates } from '@/store/hooks';
 import { uploadFile, BUCKET_NAMES } from '@/supabase/storage';
@@ -9,6 +13,9 @@ import type { TForm } from './constants';
 
 export function ToolboxTab() {
   const { state } = useStore();
+  // 整组模板在这里只显示，不提供编辑和使用（整组模板在「模板市场」管理）
+  useAssistantFeatures();
+  const bundles = bundleTemplates(state.templates);
   const members = state.members || [];
   const currentUser = state.currentUser;
   const { templates, addTemplate, updateTemplate, deleteTemplate } = useTemplates();
@@ -25,6 +32,7 @@ export function ToolboxTab() {
 
   const categories = useMemo(() => Array.from(new Set(templates.map(t => t.category).filter(Boolean))), [templates]);
   const filtered = useMemo(() => templates.filter(t => {
+    if (isBundleTemplate(t)) return false;
     if (filterType !== 'all' && t.type !== filterType) return false;
     if (filterCategory !== 'all' && t.category !== filterCategory) return false;
     if (search) { const q = search.toLowerCase(); return t.title.toLowerCase().includes(q) || t.description.toLowerCase().includes(q) || t.content.toLowerCase().includes(q); }
@@ -89,6 +97,13 @@ export function ToolboxTab() {
           </div>
         ))}
         {filtered.length === 0 && <div className="col-span-full py-16 text-center"><FileText size={40} className="mx-auto text-muted-foreground/40" /><EmptyState title="暂无模板" compact /><button onClick={openCreate} className={primaryBtnCls + ' mt-3'}><Plus size={16} /> 创建第一个模板</button></div>}
+      {bundles.length > 0 && (
+        <div className="mt-6 border-t border-border pt-4" data-testid="toolbox-bundles">
+          <h3 className="text-sm font-semibold mb-2">整组模板</h3>
+          <LazyBundleManager templates={bundles} readOnly emptyText="团队里还没有整组模板。" />
+          <p className="text-xs text-muted-foreground mt-2">整组模板在管理中心「模板市场」里管理。</p>
+        </div>
+      )}
       </div>
       {showDialog && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">

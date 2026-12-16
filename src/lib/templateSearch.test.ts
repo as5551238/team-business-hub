@@ -170,4 +170,12 @@ describe('模版库查找：关键词', () => {
       expect(modelIds(m.name), m.id).toContain(m.id as ModelId);
     }
   });
+
+describe('整组模板在知识库模版页里的搜索', () => {
+  it('内容是对象时不会报错，并且可以按事项名称搜到', () => {
+    const tpl = { id: 'b1', teamId: 't', title: '客户回访模板', description: '', type: 'project', content: { v: 1, bundle: true, rootKeys: ['p1'], items: [{ key: 'p1', kind: 'project', root: true, title: '整理供应商名录', description: '', priority: 'medium', category: '', tags: [], startOffset: null, endOffset: null, reminderOffset: null, parentGoalKey: null, goalKey: null, projectKey: null, parentTaskKey: null, goalType: null, keyResults: [], repeatCycle: 'none', checklist: [] }], blockedBy: [] }, createdBy: 'boss', updatedBy: 'boss', isPublic: true, category: '', createdAt: '', updatedAt: '' } as never;
+    const items = buildWorkItems([], [tpl]);
+    expect(filterLibrary({ ...DEFAULT_FILTERS, keyword: '供应商' }, items).works.map(i => i.id)).toEqual(['team:b1']);
+  });
+});
 });

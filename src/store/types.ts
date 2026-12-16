@@ -23,17 +23,17 @@ export type Action =
   | { type: 'SET_CURRENT_USER'; payload: string | null }
   | { type: 'SET_VIEWING_MEMBER'; payload: string | null }
   | { type: 'SET_CURRENT_TEAM'; payload: string | null }
-  | { type: 'ADD_GOAL'; payload: Omit<Goal, 'id' | 'createdAt' | 'updatedAt' | 'progress'> }
+  | { type: 'ADD_GOAL'; payload: Omit<Goal, 'id' | 'createdAt' | 'updatedAt' | 'progress'> & { id?: string } }
   | { type: 'UPDATE_GOAL'; payload: { id: string; updates: Partial<Goal> } }
   | { type: 'DELETE_GOAL'; payload: string }
   | { type: 'RESTORE_GOAL'; payload: string }
   | { type: 'MOVE_GOAL_PARENT'; payload: { goalId: string; newParentId: string | null } }
   | { type: 'UPDATE_KEY_RESULT'; payload: { goalId: string; krId: string; value: number } }
-  | { type: 'ADD_PROJECT'; payload: Omit<Project, 'id' | 'createdAt' | 'updatedAt' | 'progress'> }
+  | { type: 'ADD_PROJECT'; payload: Omit<Project, 'id' | 'createdAt' | 'updatedAt' | 'progress'> & { id?: string } }
   | { type: 'UPDATE_PROJECT'; payload: { id: string; updates: Partial<Project> } }
   | { type: 'DELETE_PROJECT'; payload: string }
   | { type: 'RESTORE_PROJECT'; payload: string }
-  | { type: 'ADD_TASK'; payload: Omit<Task, 'id' | 'createdAt' | 'updatedAt'> }
+  | { type: 'ADD_TASK'; payload: Omit<Task, 'id' | 'createdAt' | 'updatedAt'> & { id?: string } }
   | { type: 'UPDATE_TASK'; payload: { id: string; updates: Partial<Task> } }
   | { type: 'DELETE_TASK'; payload: string }
   | { type: 'RESTORE_TASK'; payload: string }
@@ -66,6 +66,8 @@ export type Action =
   | { type: 'ADD_TEMPLATE'; payload: Omit<Template, 'id' | 'teamId' | 'createdAt' | 'updatedAt'> }
   | { type: 'UPDATE_TEMPLATE'; payload: { id: string; updates: Partial<Template> } }
   | { type: 'DELETE_TEMPLATE'; payload: string }
+  /** 删除整组模板：创建人本人和管理员可以删除（与云端的规则一致） */
+  | { type: 'DELETE_BUNDLE_TEMPLATE'; payload: string }
   | { type: 'ADD_SCHEDULE_EVENT'; payload: Omit<ScheduleEvent, 'id' | 'teamId' | 'createdAt' | 'updatedAt'> }
   | { type: 'UPDATE_SCHEDULE_EVENT'; payload: { id: string; updates: Partial<ScheduleEvent> } }
   | { type: 'DELETE_SCHEDULE_EVENT'; payload: string }

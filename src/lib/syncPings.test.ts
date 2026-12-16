@@ -12,7 +12,7 @@ import {
   SYNC_CHANNEL_PREFIX, SYNC_PING_EVENT, ANNOUNCE_WINDOW_MS, MAX_PENDING_PINGS,
   PING_BURST_LIMIT, PING_BURST_WINDOW_MS,
   syncChannelName, parseSyncPing, mergePendingPing, takeDuePings, keepRecentTimes, isPingBurst,
-  startSyncPings, announceChange,
+  startSyncPings, announceChange, getSyncHealth, isSyncLive, recordSyncPoll, SEND_RETRY_DELAYS_MS, nextPollAction, FULL_POLL_MS, QUICK_POLL_MS,
   type SyncPing, type PendingPing, type SyncPingEventType,
 } from './syncPings';
 
@@ -266,6 +266,20 @@ describe('加入通知通道', () => {
   });
 });
 
+describe('兜底刷新的间隔', () => {
+  it('通道畅通时：每 120 秒整体刷新一次，不做快速刷新', () => {
+    expect(nextPollAction(0, 0, 0, true)).toBe('none');
+    expect(nextPollAction(FULL_POLL_MS - 1, 0, 0, true)).toBe('none');
+    expect(nextPollAction(FULL_POLL_MS, 0, 0, true)).toBe('full');
+  });
+  it('通道不畅通时：整体刷新照旧，中间每 30 秒先刷新最常用的几张表', () => {
+    expect(nextPollAction(1000, 0, 0, false)).toBe('none');
+    expect(nextPollAction(QUICK_POLL_MS, 0, 0, false)).toBe('quick');
+    expect(nextPollAction(QUICK_POLL_MS * 2, 0, QUICK_POLL_MS, false)).toBe('quick');
+    expect(nextPollAction(FULL_POLL_MS, 0, QUICK_POLL_MS, false)).toBe('full');
+  });
+});
+
 describe('发出通知', () => {
   it('通道准备好之后，通知等到 300 毫秒才发出，内容只有四项', async () => {
     const client = fakeClient();
@@ -349,45 +363,122 @@ describe('发出通知', () => {
     expect(client.state.sends).toHaveLength(0);
   });
 
-  it('发送没有成功时不抛出异常；下一次有通知要发时，这条跟着一起再发一次', async () => {
+  it('发送没有成功时不抛出异常：先自行重试 3 次，仍然失败时等下一次有通知要发再跟着一起发', async () => {
     const client = fakeClient();
     listen(client);
-    client.confirmJoined();
     client.state.sendImpl = () => Promise.resolve('error');
     announceChange('tasks', 'UPSERT', 't1');
     await vi.advanceTimersByTimeAsync(300);
     expect(client.state.sends).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(5000);
-    expect(client.state.sends).toHaveLength(1); // 不反复重试
+    // 重试的间隔是 1 秒、1 秒、2 秒
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(client.state.sends).toHaveLength(2);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(client.state.sends).toHaveLength(3);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(client.state.sends).toHaveLength(4);
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(client.state.sends).toHaveLength(4); // 重试完之后不再反复发送
+    expect(getSyncHealth().sendFailed).toBe(true);
 
     client.state.sendImpl = () => Promise.resolve('ok');
     announceChange('tasks', 'UPSERT', 't2');
     await vi.advanceTimersByTimeAsync(300);
-    const ids = sentPings(client).slice(1).map(ping => ping.id);
+    const ids = sentPings(client).slice(4).map(ping => ping.id);
     expect(ids).toHaveLength(2);
     expect(ids).toEqual(expect.arrayContaining(['t2', 't1'])); // 新的一条，加上一次没有发出去的那条
-    expect(client.state.sends).toHaveLength(3);
+    expect(client.state.sends).toHaveLength(6);
+    // 后来发送成功了：「最近一次发送失败」的标记清除
+    expect(getSyncHealth().sendFailed).toBe(false);
   });
 
-  it('发送结果直接返回失败（不用等待）时，同样不反复重试', async () => {
+  it('发送结果直接返回失败（不用等待）时，同样先重试 3 次再停下', async () => {
     const client = fakeClient();
     listen(client);
     client.state.sendImpl = (): unknown => 'error';
     announceChange('tasks', 'UPSERT', 't1');
-    await vi.advanceTimersByTimeAsync(10000);
-    expect(client.state.sends).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(SEND_RETRY_DELAYS_MS.reduce((a, b) => a + b, 0) + 10000);
+    expect(client.state.sends).toHaveLength(4);
   });
 
-  it('通道断开后重新连上：把之前没有发送成功的通知再发一次', async () => {
+  it('重试的过程中发送成功：这条通知就算发出去了，不再留在待发列表里', async () => {
     const client = fakeClient();
     listen(client);
-    client.state.sendImpl = (): unknown => Promise.resolve('error');
+    let n = 0;
+    client.state.sendImpl = () => { n++; return Promise.resolve(n < 3 ? 'error' : 'ok'); };
     announceChange('tasks', 'UPSERT', 't1');
-    await vi.advanceTimersByTimeAsync(300);
-    expect(client.state.sends).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(300 + 1000 + 1000 + 10000);
+    expect(client.state.sends).toHaveLength(3);
+    expect(getSyncHealth().sendFailed).toBe(false);
+  });
+
+  it('发送时抛出异常：与其他失败一样先重试，不再直接丢弃', async () => {
+    const client = fakeClient();
+    listen(client);
+    client.state.sendImpl = () => { throw new Error('连接已断开'); };
+    announceChange('tasks', 'UPSERT', 't1');
+    await vi.advanceTimersByTimeAsync(300 + 1000);
+    expect(client.state.sends).toHaveLength(2);
+  });
+
+  it('重试的间隔里停止监听：不再发送，也不会留下待发的通知', async () => {
+    const client = fakeClient();
+    const stop = listen(client);
+    client.state.sendImpl = () => Promise.resolve('error');
+    announceChange('tasks', 'UPSERT', 't1');
+    await vi.advanceTimersByTimeAsync(300 + 1000);
+    expect(client.state.sends).toHaveLength(2);
+    stop();
+    await vi.advanceTimersByTimeAsync(10000);
+    expect(client.state.sends).toHaveLength(2);
+  });
+
+  it('一次短暂的发送失败之后通道重新连上：「最近一次发送失败」的标记清除', async () => {
+    const client = fakeClient();
+    listen(client);
+    client.state.sendImpl = () => Promise.resolve('error');
+    announceChange('tasks', 'UPSERT', 't1');
+    await vi.advanceTimersByTimeAsync(300 + 4000);
+    expect(getSyncHealth().sendFailed).toBe(true);
+    client.confirmJoined(); // 重新连上
+    expect(getSyncHealth().sendFailed).toBe(false);
+  });
+
+  it('通道断开后重新连上：把之前没有发送成功的通知再发一次，并做一次整体刷新', async () => {
+    const client = fakeClient();
+    const reconnected = vi.fn();
+    const stop = startSyncPings(client, KEY, () => {}, { onReconnected: reconnected });
+    stops.push(stop);
+    client.state.sendImpl = (): unknown => Promise.resolve('error');
+    client.confirmJoined();
+    announceChange('tasks', 'UPSERT', 't1');
+    await vi.advanceTimersByTimeAsync(300 + 4000);
     client.state.sendImpl = (): unknown => Promise.resolve('ok');
     client.confirmJoined(); // 重新连上
-    expect(sentPings(client).map(ping => ping.id)).toEqual(['t1', 't1']);
+    expect(sentPings(client).map(ping => ping.id)).toEqual(['t1', 't1', 't1', 't1', 't1']);
+    expect(reconnected).toHaveBeenCalledTimes(1);
+  });
+
+  it('通道健康状态：加入、断开、重新连上、停止；刷新失败时不算畅通', () => {
+    const client = fakeClient();
+    const stop = startSyncPings(client, KEY, () => {});
+    stops.push(stop);
+    expect(getSyncHealth().channel).toBe('connecting');
+    client.confirmJoined();
+    expect(getSyncHealth().channel).toBe('subscribed');
+    recordSyncPoll(true);
+    expect(isSyncLive()).toBe(true);
+    client.state.onSubscribe?.('CHANNEL_ERROR');
+    expect(getSyncHealth().channel).toBe('down');
+    expect(isSyncLive()).toBe(false);
+    client.confirmJoined();
+    expect(isSyncLive()).toBe(true);
+    recordSyncPoll(false);
+    expect(isSyncLive()).toBe(false);
+    recordSyncPoll(true);
+    stop();
+    expect(getSyncHealth().channel).toBe('none');
+    expect(isSyncLive()).toBe(false);
   });
 
   it('发送时抛出异常或者被拒绝时，同样不抛出异常', async () => {

@@ -27,6 +27,8 @@ import type { ConnectionMode } from '@/store/types';
 // 「我的成长」抽屉只在打开时才加载，新增面板的代码不进入首屏脚本
 const GrowthDrawer = lazyLoad(() => import('@/components/assistant/AssistantPanels').then(m => ({ default: m.GrowthDrawer })));
 import { useAssistantFeatures, isFeatureOn, uid, todayISO } from '@/lib/assistant/core';
+import { useSyncHealth } from '@/lib/syncHealth';
+import { isSyncHealthLive, type SyncHealth } from '@/lib/syncPings';
 import { toLocalDateISO } from '@/lib/localDate';
 import { DataRangeSwitch } from '@/components/assistant/DataRangeSwitch';
 import { clearLoginState, hasDevicePassword, recordLogoutReason } from '@/lib/assistant/loginPrefs';
@@ -116,8 +118,11 @@ function LayoutSwitch({ layout, onToggle }: { layout: NavLayout; onToggle: () =>
   );
 }
 
-/** 侧边栏底部连接状态那一行的文字 */
-function connectionLabel(mode: ConnectionMode, pendingWrites: number): string {
+/** 侧边栏底部连接状态那一行的文字。syncHealth 有值时（「连接状态细分显示」开关打开），云端同步再细分为实时同步和仅轮询 */
+function connectionLabel(mode: ConnectionMode, pendingWrites: number, syncHealth?: SyncHealth): string {
+  if (mode === 'supabase' && syncHealth) {
+    return isSyncHealthLive(syncHealth) ? '实时同步' : '仅轮询（30 秒）';
+  }
   return mode === 'supabase' ? '云端同步' : mode === 'loading' ? '连接中...' : mode === 'offline' ? `网络离线${pendingWrites > 0 ? ` · ${pendingWrites}项待同步` : ''}` : '本地模式';
 }
 
@@ -290,6 +295,10 @@ function LayoutRouter(props: LayoutProps) {
 function LayoutInner({ currentPage, onPageChange, children, currentUser }: LayoutProps) {
   const [navLayout, toggleLayout] = useNavLayout();
   const { state, dispatch, connectionMode, connectSupabase } = useStore();
+  // 连接状态的细分显示（实时 / 仅轮询）：受「连接状态细分显示」开关控制，关闭时文字与原来相同
+  useAssistantFeatures();
+  const syncHealth = useSyncHealth();
+  const healthForLabel = isFeatureOn('syncStatus') ? syncHealth : undefined;
   // 侧栏入口：优化布局多一个「伙伴」（在「知识库」和「报告」之间）；现有布局与原来的 navItems 完全相同
   const sidebarItems = useMemo(() => sidebarItemsOf(navLayout), [navLayout]);
   // 「伙伴」只在优化布局存在：切回现有布局时如果正停在伙伴页，回到工作台
@@ -920,12 +929,12 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
                 <button type="button" onClick={resetOfflineBanner} title="重新显示网络提示" data-testid="offline-status-reopen"
                   className="w-full flex items-center gap-2 px-3 py-1.5 rounded hover:bg-sidebar-accent text-left transition-colors">
                   <ConnectionIcon mode={connectionMode} />
-                  <span className={`text-xs ${connectionLabelClass(connectionMode)}`}>{connectionLabel(connectionMode, offlineWrites)}</span>
+                  <span className={`text-xs ${connectionLabelClass(connectionMode)}`}>{connectionLabel(connectionMode, offlineWrites, healthForLabel)}</span>
                 </button>
               ) : (
                 <div className="flex items-center gap-2 px-3 py-1.5" data-testid="connection-status">
                   <ConnectionIcon mode={connectionMode} />
-                  <span className={`text-xs ${connectionLabelClass(connectionMode)}`}>{connectionLabel(connectionMode, offlineWrites)}</span>
+                  <span className={`text-xs ${connectionLabelClass(connectionMode)}`}>{connectionLabel(connectionMode, offlineWrites, healthForLabel)}</span>
                 </div>
               )}
               {(() => {

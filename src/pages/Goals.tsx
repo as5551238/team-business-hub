@@ -4,6 +4,9 @@ import { openPendingDetail } from '@/lib/openDetail';
 import { useTags, useViewingMember, useMemberLookup, usePermissions } from '@/store/hooks';
 import { ItemDetailPanel } from '@/components/ItemDetailPanel';
 import type { Goal, GoalStatus, GoalType, TaskPriority, RepeatCycle } from '@/types';
+import { singleTemplates, bundleTemplates, bundleSummary } from '@/lib/bundleTemplateStore';
+import { useBundleCreate, BundleManagerModal, SaveAsTemplateModal } from '@/components/bundle/BundleEntry';
+import type { BundleRef } from '@/lib/bundleTemplate';
 import { Trash2, Edit2, Plus, Target, Filter, ChevronDown, X, FileText, Search, Sparkles, Check, Users, BarChart3 } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { useCollabPresence, useCollabBroadcast } from '@/lib/collab';
@@ -85,7 +88,12 @@ export default function Goals() {
   const [focusedId, setFocusedId] = useState<string | null>(null);
 
   const activeMembers = useMemo(() => state.members.filter(m => m.status === 'active'), [state.members]);
-  const goalTemplates = useMemo(() => state.templates.filter(t => t.type === 'goal'), [state.templates]);
+  // 单条模板里不含整组模板；整组模板在「从模板创建」里单独列出
+  const goalTemplates = useMemo(() => singleTemplates(state.templates, 'goal'), [state.templates]);
+  const bundle = useBundleCreate('goal', state.templates, () => setShowCreateDialog(false));
+  const [showBundleManager, setShowBundleManager] = useState(false);
+  // 批量工具栏里点「存为模板」时记下选中的事项
+  const [saveTemplateRoots, setSaveTemplateRoots] = useState<BundleRef[] | null>(null);
 
   const todayStr = useMemo(() => todayISO(), []);
 
@@ -361,9 +369,10 @@ export default function Goals() {
         </div>
       </div>
 
+      {saveTemplateRoots && <SaveAsTemplateModal roots={saveTemplateRoots} onClose={() => setSaveTemplateRoots(null)} />}
       {batchOn && !showKpi && batchMode && (batchOps.selected.length > 0 || batchOps.undo || batchOps.notice) && (
         <BatchToolbar
-          kind="goal" selected={batchOps.selected} slice={state} members={activeMembers}
+          kind="goal" selected={batchOps.selected} onSaveAsTemplate={isFeatureOn('itemTpl') ? () => setSaveTemplateRoots(batchOps.selected.map(x => ({ kind: 'goal', id: x.id }))) : undefined} slice={state} members={activeMembers}
           canEdit={can('goals_edit')} canDelete={can('goals_delete')}
           undo={batchOps.undo} notice={batchOps.notice}
           onRun={batchOps.run} onUndo={batchOps.undoLast} onClear={batchOps.clearSelection} onNotice={batchOps.showNotice}
@@ -468,7 +477,7 @@ export default function Goals() {
                 <button onClick={() => setShowTemplateDropdown(!showTemplateDropdown)} className="text-xs px-3 py-1.5 rounded-lg border border-border hover:bg-muted flex items-center gap-1">
                   <FileText size={14} /> 从模板创建 <ChevronDown size={12} />
                 </button>
-                {showTemplateDropdown && goalTemplates.length > 0 && (
+                {showTemplateDropdown && (goalTemplates.length > 0 || bundle.bundles.length > 0) && (
                   <div className="absolute z-30 bg-card border rounded-lg shadow-lg min-w-[200px] max-h-48 overflow-y-auto" style={{ marginTop: '-2px' }}>
                     {goalTemplates.map(tpl => (
                       <button key={tpl.id} className="w-full text-left px-3 py-2 text-xs hover:bg-muted" onClick={() => applyTemplate(tpl)}>
@@ -476,8 +485,19 @@ export default function Goals() {
                         <div className="text-muted-foreground truncate">{tpl.description}</div>
                       </button>
                     ))}
+                    {bundle.bundles.map(tpl => (
+                      <button key={`bundle-${tpl.id}`} className="w-full text-left px-3 py-2 text-xs hover:bg-muted" onClick={() => { bundle.pick(tpl); setShowTemplateDropdown(false); }} data-testid="bundle-template-item">
+                        <div className="font-medium">{tpl.title}</div>
+                        <div className="text-muted-foreground truncate">{bundleSummary(tpl)}</div>
+                      </button>
+                    ))}
+                    {bundle.all.length > 0 && (
+                      <button type="button" className="w-full text-left px-3 py-2 min-h-[36px] text-xs text-primary hover:bg-muted" onClick={() => { setShowBundleManager(true); setShowTemplateDropdown(false); }} data-testid="bundle-manage">管理模板</button>
+                    )}
                   </div>
                 )}
+                {bundle.modal}
+                {showBundleManager && <BundleManagerModal templates={bundle.all} onClose={() => setShowBundleManager(false)} onCreated={() => setShowCreateDialog(false)} />}
               </div>
               <div>
                 <label className="block text-sm font-medium mb-1">目标名称 *</label>

@@ -32,9 +32,9 @@ export function PrivacyPage({ onBack }: PrivacyPageProps) {
       content: `您的信息仅用于：
 
 1. **提供核心服务**：目标管理、任务协作、团队沟通
-2. **AI辅助功能**：风险预测、智能分配、复盘建议（AI处理在服务器端完成，不向第三方传输原始数据）
-3. **安全防护**：异常登录检测、操作审计、数据加密
-4. **服务改进**：匿名化使用统计分析，不关联到个人身份
+2. **AI辅助功能**：风险预测、复盘建议等（由你在设置中配置的模型服务商处理你提交的内容；直连失败时会经由本应用的云端接口转发给同一家服务商；不配置模型密钥时不会调用）
+3. **安全防护**：登录验证、操作审计记录
+4. **服务改进**：记录带有成员编号的操作行为（例如创建、完成了哪些事项），只用于改进功能；如果管理员开启了线上错误上报，出错时会把你登录后相关的出错信息（可能包含成员编号和姓名）发送给错误监控服务
 
 我们绝不会将您的个人信息出售或分享给第三方用于营销目的。`
     },
@@ -42,12 +42,12 @@ export function PrivacyPage({ onBack }: PrivacyPageProps) {
       id: 'storage',
       title: '三、数据存储与保护',
       icon: <Shield size={18} />,
-      content: `1. **存储位置**：数据存储于中华人民共和国境内的安全服务器
-2. **加密措施**：敏感字段（手机号、邮箱）使用AES-256加密存储
+      content: `1. **存储位置**：数据保存在云端数据库服务中，服务所在区域以服务提供商控制台显示的为准
+2. **联系方式**：手机号、邮箱等字段目前不做字段级加密，按团队权限控制访问
 3. **访问控制**：采用行级安全策略(RLS)，团队成员只能访问本团队数据
-4. **审计追踪**：所有数据变更自动记录审计日志，不可删除
+4. **审计追踪**：目标、项目、任务、成员等核心数据的变更会记录操作日志
 5. **传输安全**：全站HTTPS加密传输
-6. **备份恢复**：数据每日自动备份，支持时间点恢复(PITR)`
+6. **备份恢复**：可以在「设置」中导出数据备份；云端备份与恢复能力以服务套餐为准`
     },
     {
       id: 'rights',
@@ -228,7 +228,7 @@ export function ConsentDialog({ onAccept, onDecline }: { onAccept: () => void; o
             <Shield size={18} className="text-green-600 mt-0.5 shrink-0" />
             <div>
               <p className="text-sm font-medium text-gray-900 dark:text-gray-100">数据安全承诺</p>
-              <p className="text-xs text-gray-500 dark:text-gray-400">数据境内存储，行级安全隔离，敏感字段加密</p>
+              <p className="text-xs text-gray-500 dark:text-gray-400">行级权限隔离，核心操作有记录，可自行导出备份</p>
             </div>
           </div>
           <div className="flex items-start gap-3 p-3 bg-gray-50 dark:bg-gray-750 rounded-lg">
@@ -278,11 +278,11 @@ function PrivacyContent() {
 
       <h3 className="font-bold text-base text-gray-900 dark:text-gray-100">三、数据存储与保护</h3>
       <ul className="list-disc pl-5 space-y-1">
-        <li>数据存储于中华人民共和国境内的安全服务器</li>
-        <li>敏感字段使用AES-256加密存储</li>
+        <li>数据保存在云端数据库服务中</li>
+        <li>手机号、邮箱等字段目前不做字段级加密，按团队权限控制访问</li>
         <li>行级安全策略(RLS)，团队成员只能访问本团队数据</li>
         <li>全站HTTPS加密传输</li>
-        <li>数据每日自动备份</li>
+        <li>可以在「设置」中导出数据备份</li>
       </ul>
 
       <h3 className="font-bold text-base text-gray-900 dark:text-gray-100">四、您的权利</h3>

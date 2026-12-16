@@ -13,6 +13,9 @@ import { openPendingDetail } from '@/lib/openDetail';
 import { useTags, useViewingMember, useMemberLookup, useItemLookupMaps, usePermissions } from '@/store/hooks';
 import { ItemDetailPanel } from '@/components/ItemDetailPanel';
 import type { Task, TaskStatus, TaskPriority, Comment } from '@/types';
+import { singleTemplates, bundleSummary } from '@/lib/bundleTemplateStore';
+import { useBundleCreate, BundleManagerModal, SaveAsTemplateModal } from '@/components/bundle/BundleEntry';
+import type { BundleRef } from '@/lib/bundleTemplate';
 import { cn } from '@/lib/utils';
 import { Plus, Search, ChevronDown, ChevronRight, Calendar, X, Clock, AlertCircle, CheckCircle2, Circle, FileText, Copy, MessageSquare, Trash2, Check, Filter, Sparkles, Users, MonitorSmartphone } from 'lucide-react';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -95,7 +98,12 @@ export default function Tasks() {
   const activeMembers = useMemo(() => state.members.filter(m => m.status === 'active'), [state.members]);
   const allCategories = useMemo(() => { const cats = new Set<string>(); state.tasks.forEach(t => { if (t.category) cats.add(t.category); }); return Array.from(cats).sort(); }, [state.tasks]);
   const allTags = useMemo(() => { const t = new Set<string>(); state.tasks.forEach(task => (task.tags || []).forEach(tag => t.add(tag))); return Array.from(t).sort(); }, [state.tasks]);
-  const taskTemplates = useMemo(() => state.templates.filter(t => t.type === 'task'), [state.templates]);
+  // 单条模板里不含整组模板；整组模板在「选择模板」里单独列出
+  const taskTemplates = useMemo(() => singleTemplates(state.templates, 'task'), [state.templates]);
+  const bundle = useBundleCreate('task', state.templates, () => closeCreateDialog());
+  const [showBundleManager, setShowBundleManager] = useState(false);
+  // 批量工具栏里点「存为模板」时记下选中的事项
+  const [saveTemplateRoots, setSaveTemplateRoots] = useState<BundleRef[] | null>(null);
 
   const commentCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -333,9 +341,10 @@ export default function Tasks() {
             </div>
           </div>
 
+      {saveTemplateRoots && <SaveAsTemplateModal roots={saveTemplateRoots} onClose={() => setSaveTemplateRoots(null)} />}
           {batchOn && batchMode && (batchOps.selected.length > 0 || batchOps.undo || batchOps.notice) && (
             <BatchToolbar
-              kind="task" selected={batchOps.selected} slice={state} members={activeMembers}
+              kind="task" selected={batchOps.selected} onSaveAsTemplate={isFeatureOn('itemTpl') ? () => setSaveTemplateRoots(batchOps.selected.map(x => ({ kind: 'task', id: x.id }))) : undefined} slice={state} members={activeMembers}
               canEdit={can('tasks_edit')} canDelete={can('tasks_delete')}
               undo={batchOps.undo} notice={batchOps.notice}
               onRun={batchOps.run} onUndo={batchOps.undoLast} onClear={batchOps.clearSelection} onNotice={batchOps.showNotice}
@@ -451,12 +460,23 @@ export default function Tasks() {
                   <div><label className="text-sm font-medium mb-1.5 block">标签</label><div className="flex flex-wrap gap-1.5">{tags.map(t => <button key={t.id || t.name} data-new-task-tag={t.name} type="button" className={cn('text-xs px-2.5 py-1 rounded-full border transition-colors cursor-pointer', newTags.has(t.name) ? 'bg-primary/10 border-primary text-primary' : 'bg-card border-border hover:border-primary/50')} onClick={() => setNewTags(prev => { const n = new Set(prev); n.has(t.name) ? n.delete(t.name) : n.add(t.name); return n; })}>{t.name}</button>)}</div></div>
                   {activeMembers.length > 0 && <div><label className="text-sm font-medium mb-1.5 block">协作者</label><div className="flex flex-wrap gap-1.5">{activeMembers.map(m => { const sel = newSupporters.has(m.id); return <button key={m.id} type="button" className={cn('text-xs px-2.5 py-1 rounded-full border transition-colors cursor-pointer flex items-center gap-1', sel ? 'bg-primary/10 border-primary text-primary' : 'bg-card border-border hover:border-primary/50')} onClick={() => setNewSupporters(prev => { const n = new Set(prev); n.has(m.id) ? n.delete(m.id) : n.add(m.id); return n; })}><span className="w-4 h-4 rounded-full bg-gray-200 flex items-center justify-center text-[8px]">{m.name[0]}</span>{m.name}</button>; })}</div></div>}
                   <button className="w-full bg-primary text-primary-foreground py-2.5 rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors" onClick={doCreateTask}>创建任务</button>
-                  {taskTemplates.length > 0 && <button className="w-full border border-border text-muted-foreground py-2.5 rounded-lg text-sm font-medium hover:bg-accent transition-colors flex items-center justify-center gap-1.5" onClick={() => setFromTemplate(true)}><Copy className="w-4 h-4" />从模板创建</button>}
+                  {(taskTemplates.length > 0 || bundle.bundles.length > 0) && <button className="w-full border border-border text-muted-foreground py-2.5 rounded-lg text-sm font-medium hover:bg-accent transition-colors flex items-center justify-center gap-1.5" onClick={() => setFromTemplate(true)}><Copy className="w-4 h-4" />从模板创建</button>}
                 </div>
               ) : (
                 <div className="space-y-4">
                   <button className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground" onClick={() => { setFromTemplate(false); setSelectedTemplate(''); }}><ChevronRight className="w-4 h-4 rotate-180" />返回手动创建</button>
-                  {taskTemplates.length === 0 ? <EmptyState title="暂无任务模板" compact /> : (
+                  {bundle.bundles.length > 0 && (
+                    <div data-testid="bundle-list">
+                      <div className="text-sm font-medium mb-1.5">整组模板（一次创建一组任务，或目标、项目和任务）</div>
+                      <div className="space-y-2">
+                        {bundle.bundles.map(tpl => <button key={`bundle-${tpl.id}`} type="button" className="w-full text-left border rounded-lg p-4 cursor-pointer transition-colors hover:bg-accent/50" onClick={() => bundle.pick(tpl)} data-testid="bundle-template-item"><h4 className="font-medium text-sm mb-1">{tpl.title}</h4><p className="text-xs text-muted-foreground">{bundleSummary(tpl)}</p></button>)}
+                        <button type="button" className="text-xs text-primary px-1 py-2 min-h-[36px] cursor-pointer" onClick={() => setShowBundleManager(true)} data-testid="bundle-manage">管理模板</button>
+                      </div>
+                    </div>
+                  )}
+                  {bundle.modal}
+                  {showBundleManager && <BundleManagerModal templates={bundle.all} onClose={() => setShowBundleManager(false)} onCreated={() => closeCreateDialog()} />}
+                  {taskTemplates.length === 0 ? <EmptyState title={bundle.bundles.length > 0 ? '没有单条任务模板，可以用上面的整组模板' : '暂无任务模板'} compact /> : (
                     <div className="space-y-2">
                       {taskTemplates.map(tpl => <div key={tpl.id} className={cn('border rounded-lg p-4 cursor-pointer transition-colors hover:bg-accent/50', selectedTemplate === tpl.id && 'ring-2 ring-primary bg-primary/5')} onClick={() => setSelectedTemplate(tpl.id)}><h4 className="font-medium text-sm mb-1">{tpl.title}</h4><p className="text-xs text-muted-foreground line-clamp-2">{tpl.description}</p>{tpl.category && <span className="text-[10px] px-1.5 py-0.5 bg-accent rounded mt-2 inline-block">{tpl.category}</span>}</div>)}
                       <button className="w-full bg-primary text-primary-foreground py-2.5 rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors mt-4" disabled={!selectedTemplate} onClick={handleCreateFromTemplate}>使用模板创建</button>

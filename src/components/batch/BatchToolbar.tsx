@@ -5,7 +5,7 @@
  */
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeftRight, CheckCircle2, ListChecks, RotateCcw, Trash2, Undo2, UserCog, X } from 'lucide-react';
+import { ArrowLeftRight, CheckCircle2, Copy, ListChecks, RotateCcw, Trash2, Undo2, UserCog, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   BATCH_KIND_LABEL,
@@ -46,6 +46,8 @@ export interface BatchToolbarProps {
   onUndo: () => void;
   onClear: () => void;
   onNotice: (text: string) => void;
+  /** 「存为模板」：由页面提供；不传时不显示这个按钮（例如「事项模板」开关关闭时） */
+  onSaveAsTemplate?: () => void;
 }
 
 type BatchDialog =
@@ -247,7 +249,7 @@ function BatchOpButton({ testId, icon, danger, onClick, children }: { testId: st
   );
 }
 
-export function BatchToolbar({ kind, selected, slice, members, canEdit, canDelete, undo, notice, onRun, onUndo, onClear, onNotice }: BatchToolbarProps) {
+export function BatchToolbar({ kind, selected, slice, members, canEdit, canDelete, undo, notice, onRun, onUndo, onClear, onNotice, onSaveAsTemplate }: BatchToolbarProps) {
   const [dialog, setDialog] = useState<BatchDialog | null>(null);
 
   // 窗口打开时按 Esc 关闭
@@ -287,6 +289,7 @@ export function BatchToolbar({ kind, selected, slice, members, canEdit, canDelet
             {canEdit && <BatchOpButton testId="batch-op-restore" icon={<RotateCcw size={14} />} onClick={startRestore}>恢复</BatchOpButton>}
             {canEdit && <BatchOpButton testId="batch-op-status" icon={<ListChecks size={14} />} onClick={() => { if (!overLimit()) setDialog({ type: 'status' }); }}>改状态</BatchOpButton>}
             {canDelete && <BatchOpButton testId="batch-op-delete" icon={<Trash2 size={14} />} danger onClick={startDelete}>删除</BatchOpButton>}
+            {onSaveAsTemplate && <BatchOpButton testId="batch-op-save-template" icon={<Copy size={14} />} onClick={onSaveAsTemplate}>存为模板</BatchOpButton>}
             {canEdit && <BatchOpButton testId="batch-op-edit" icon={<UserCog size={14} />} onClick={() => { if (!overLimit()) setDialog({ type: 'edit' }); }}>改负责人和截止日期</BatchOpButton>}
             {canEdit && <BatchOpButton testId="batch-op-move" icon={<ArrowLeftRight size={14} />} onClick={() => { if (!overLimit()) setDialog({ type: 'move' }); }}>归类移动</BatchOpButton>}
             <button type="button" data-testid="batch-clear" onClick={onClear} className="text-xs sm:text-sm text-muted-foreground hover:text-foreground px-2 py-1.5 min-h-[36px] rounded cursor-pointer">清空</button>

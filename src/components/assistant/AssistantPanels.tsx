@@ -15,13 +15,13 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { X, Upload, Send, Plug } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import {
-  isFeatureOn, useAssistantFeatures, emitAssistant, saveJSON, todayISO,
+  isFeatureOn, useAssistantFeatures, emitAssistant, todayISO,
 } from '@/lib/assistant/core';
 import { getMainCategories, isMainCategory, rankPriorities, tasksToPriorities, computeAlignment, computeWins, computeWeeklyProgress, myTasks, alignmentRows, mostUrgentOverdue, type AssistantTask } from '@/lib/assistant/priorities';
 import { getGreetingSettings, setGreetingSettings, mottoShownToday, markMottoShown, inferContext, pickQuote, markGreetingSeen, shouldShowGreeting, helloByHour, greetingNews, quoteLibsFor, quoteLibsForPick, type GreetingSettings } from '@/lib/assistant/greeting';
 import { loadLoopStore, loopPriorities, gardenLeaves, GARDEN_GOAL } from '@/lib/assistant/loop';
 import { loadGrowth, levelOf, nextLevel, unlockedRewards, XP_RULES } from '@/lib/assistant/growth';
-import { loadInbox, markInboxDone, makeInboxItem, SOURCE_LABEL, OUTBOUND_LABEL, canCollect, type InboxItem } from '@/lib/assistant/inbox';
+import { loadInbox, saveInbox, markInboxDone, makeInboxItem, SOURCE_LABEL, OUTBOUND_LABEL, canCollect, type InboxItem } from '@/lib/assistant/inbox';
 import { ensureSnapshot, mainBusinessBoard } from '@/lib/assistant/progressSnap';
 import { notify, loadWins, mergeWins } from '@/lib/assistant/feedback';
 import { NOTE_COLORS } from '@/pages/admin/constants';
@@ -350,7 +350,7 @@ export function ExternalBar({ defaultSource = 'file', contextTitle, tasksMode = 
   function importItem(source: InboxItem['source'], title: string, body: string) {
     if (!canCollect(source)) { notify('这个渠道还没有授权，请先到「隐私与设置 › 信息连接与授权」里打开'); return; }
     const item = makeInboxItem(source, title, body, goals);
-    const list = [item, ...loadInbox()]; saveInboxList(list);
+    const list = [item, ...loadInbox()]; saveInbox(list);
     window.dispatchEvent(new CustomEvent('tbh-assistant-changed'));
     notify('已加入「我的今日」的外部信息清单');
   }
@@ -403,7 +403,6 @@ export function ExternalBar({ defaultSource = 'file', contextTitle, tasksMode = 
     </div>
   );
 }
-function saveInboxList(list: InboxItem[]) { saveJSON('tbh-inbox', list.slice(0, 200)); }
 
 /* ================= 本周我的进步 ================= */
 export function WeeklyProgressCard() {
