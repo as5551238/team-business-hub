@@ -601,9 +601,10 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     };
     const ticket = loadTicket();
     followTicket();
-    if (ticket && ticket.teamId && !ticket.syncKey) {
-      // 这张凭证保存得比较早，里面还没有团队密钥：向云端补取一张带密钥的凭证，补取到之后再启动监听
-      // （还没有团队的凭证不补取：通知通道是按团队划分的）
+    // 本机的凭证不带团队（较早签发的）：也补取一次。云端会按这位成员唯一所属的团队签发，
+    // 这样 12-16 权限收紧后不会因为凭证不带团队而读不到数据；同时拿回通知通道密钥，恢复同事之间的实时通知
+    if (ticket && !ticket.syncKey) {
+      // 这张凭证保存得比较早，里面还没有团队密钥（或者不带团队）：向云端补取一张带团队和密钥的凭证，补取到之后再启动监听
       // 云端要求密码时需要重新登录，登录时取得的凭证会带团队密钥，上面的定时检查会自动开始监听
       void refreshSyncKey()
         .then((result) => { if (result.ok) beginSyncPings(result.ticket.syncKey ?? ''); })

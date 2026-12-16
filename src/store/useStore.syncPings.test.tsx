@@ -243,13 +243,20 @@ describe('连接云端后加入团队的通知通道', () => {
     expect(loadTicket()?.ticket).toBe('ticket-1');
   });
 
-  it('凭证属于还没有团队的成员：通知通道是按团队划分的，不补取，也不加入通知通道', async () => {
-    const client = await connect({ ticket: 'without-key', teamId: '' });
+  it('本机凭证不带团队（较早签发的）：向云端补取一次，团队由云端按成员所属决定；只补取这一次', async () => {
+    const client = await connect({ ticket: 'without-key', teamId: '', issued: { data: { ok: true, ticket: 'ticket-2', expiresAt: new Date(NOW + 86400000).toISOString(), syncKey: '' }, error: null } });
     await connected();
-    await pass(3500); // 等一次定时检查
-    expect(client.state.rpc).not.toHaveBeenCalled();
+    await waitFor(() => expect(client.state.rpc).toHaveBeenCalledTimes(1));
+    expect(client.state.rpc.mock.calls).toEqual([['app_issue_ticket', { p_member_id: 'me', p_team_id: '' }]]);
+    await pass(3500); // 之后不会再反复补取
+    expect(client.state.rpc).toHaveBeenCalledTimes(1);
     expect(client.state.channelNames.some(name => name.startsWith('app-sync-'))).toBe(false);
-    expect(loadTicket()?.ticket).toBe('ticket-1');
+  });
+
+  it('补取到带团队和通知通道密钥的凭证：更新本机凭证并加入通知通道', async () => {
+    const client = await connect({ ticket: 'without-key', teamId: '', issued: { data: { ok: true, ticket: 'ticket-2', expiresAt: new Date(NOW + 86400000).toISOString(), syncKey: 'teamkey0000000000' }, error: null } });
+    await waitFor(() => expect(client.state.channelNames).toContain('app-sync-teamkey0000000000'));
+    expect(loadTicket()).toMatchObject({ ticket: 'ticket-2', syncKey: 'teamkey0000000000' });
   });
 
   it('没有登录（本机没有通行凭证）：不加入通知通道，也不向云端补取', async () => {

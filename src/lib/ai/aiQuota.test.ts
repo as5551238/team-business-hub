@@ -20,7 +20,9 @@ describe('AI 每日次数上限', () => {
   });
   it('开关打开且达到上限时：callLLM 直接提示原因，不发出任何网络请求', async () => {
     setFeature('aiQuota', true);
-    for (let i = 0; i < AI_DAILY_LIMIT; i++) recordAiUse(NOW);
+    // callLLM 里按「现在的日期」判断次数：这里也按现在的日期记录，避免测试跨过零点后失败
+    const now = new Date();
+    for (let i = 0; i < AI_DAILY_LIMIT; i++) recordAiUse(now);
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     await expect(callLLM('写一句总结', { provider: 'deepseek', apiKey: 'k', model: 'm', baseUrl: 'https://api.deepseek.com/v3' } as never)).rejects.toThrow(AI_QUOTA_MESSAGE);
     expect(fetchSpy).not.toHaveBeenCalled();
