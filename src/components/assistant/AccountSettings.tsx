@@ -72,6 +72,9 @@ export function AccountSettings({ onLogout }: { onLogout?: () => void }) {
                 const file = e.target.files?.[0];
                 e.target.value = '';
                 if (!file) return;
+                // 导入会覆盖这台设备上本人现有的成长数据，且不能撤销：先确认，并自动先导出一份当前数据
+                if (!window.confirm('导入会用备份文件里的内容覆盖这台设备上你现在的成长数据（成长值、做成的事、个人目标、习惯打卡等）。导入前会先自动导出一份当前数据。确定要导入吗？')) return;
+                downloadPersonalBackup(uid);
                 const result = importPersonalData(await file.text(), uid);
                 setMsg(result.ok ? `已导入 ${result.imported} 项成长数据${result.skipped ? `，跳过 ${result.skipped} 项` : ''}` : result.error || '导入失败');
                 bump(v => v + 1);

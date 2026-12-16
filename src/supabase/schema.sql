@@ -1557,3 +1557,47 @@ grant execute on function qcs_open(text, text) to anon, authenticated;
 grant execute on function qcs_submit(text, text, json) to anon, authenticated;
 grant execute on function qcs_list_mine(text) to anon, authenticated;
 grant execute on function qcs_revoke(uuid, text) to anon, authenticated;
+
+-- ==================== 团队共同记忆（2026-12-16） ====================
+-- 与 supabase/migrations/20261216_assistant_team_data.sql 相同
+create table if not exists assistant_team_data (
+id text primary key default gen_random_uuid()::text,
+team_id text not null,
+-- principles（团队原则）| agents（团队与模块 Agent）| loop（业务闭环状态）
+kind text not null,
+data jsonb not null default '{}'::jsonb,
+updated_by text not null default '',
+created_at timestamptz not null default now(),
+updated_at timestamptz not null default now(),
+constraint assistant_team_data_team_kind unique (team_id, kind)
+);
+alter table assistant_team_data enable row level security;
+drop policy if exists "Assistant team data: team members can read" on assistant_team_data;
+create policy "Assistant team data: team members can read"
+on assistant_team_data for select
+using (team_id = app_current_team_id() and is_team_member(team_id));
+drop policy if exists "Assistant team data: admin writes principles and agents, members write loop" on assistant_team_data;
+create policy "Assistant team data: admin writes principles and agents, members write loop"
+on assistant_team_data for insert
+with check (
+team_id = app_current_team_id()
+and is_team_member(team_id)
+and (kind = 'loop' or is_team_admin(team_id))
+);
+drop policy if exists "Assistant team data: admin updates principles and agents, members update loop" on assistant_team_data;
+create policy "Assistant team data: admin updates principles and agents, members update loop"
+on assistant_team_data for update
+using (
+team_id = app_current_team_id()
+and is_team_member(team_id)
+and (kind = 'loop' or is_team_admin(team_id))
+)
+with check (
+team_id = app_current_team_id()
+and is_team_member(team_id)
+and (kind = 'loop' or is_team_admin(team_id))
+);
+drop policy if exists "Assistant team data: admin deletes" on assistant_team_data;
+create policy "Assistant team data: admin deletes"
+on assistant_team_data for delete
+using (team_id = app_current_team_id() and is_team_admin(team_id));

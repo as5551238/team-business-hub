@@ -14,16 +14,16 @@ create table if not exists assistant_team_data (
   constraint assistant_team_data_team_kind unique (team_id, kind)
 );
 
-create index if not exists assistant_team_data_team_idx on assistant_team_data(team_id);
-
 alter table assistant_team_data enable row level security;
 
 -- 团队成员都可以读取本团队的数据
+drop policy if exists "Assistant team data: team members can read" on assistant_team_data;
 create policy "Assistant team data: team members can read"
 on assistant_team_data for select
 using (team_id = app_current_team_id() and is_team_member(team_id));
 
 -- 团队原则、团队与模块 Agent 只有管理员可以写；业务闭环状态团队成员都可以写
+drop policy if exists "Assistant team data: admin writes principles and agents, members write loop" on assistant_team_data;
 create policy "Assistant team data: admin writes principles and agents, members write loop"
 on assistant_team_data for insert
 with check (
@@ -32,6 +32,7 @@ with check (
   and (kind = 'loop' or is_team_admin(team_id))
 );
 
+drop policy if exists "Assistant team data: admin updates principles and agents, members update loop" on assistant_team_data;
 create policy "Assistant team data: admin updates principles and agents, members update loop"
 on assistant_team_data for update
 using (
@@ -46,6 +47,7 @@ with check (
 );
 
 -- 只有管理员可以删除
+drop policy if exists "Assistant team data: admin deletes" on assistant_team_data;
 create policy "Assistant team data: admin deletes"
 on assistant_team_data for delete
 using (team_id = app_current_team_id() and is_team_admin(team_id));

@@ -79,6 +79,8 @@ export function ConnectorsSection() {
 
 /** 团队原则 */
 export function PrinciplesSection({ bare = false }: { bare?: boolean } = {}) {
+  // 「团队共同记忆上云」开关变化时重新渲染这句说明
+  useAssistantFeatures();
   const [list, setList] = useState<Principle[]>(getPrinciples());
   const [saved, setSaved] = useState(false);
   return (
@@ -90,7 +92,7 @@ export function PrinciplesSection({ bare = false }: { bare?: boolean } = {}) {
           <input className="flex-1 border border-border rounded-lg px-2 py-1" value={p.desc} aria-label={`原则${i + 1}内容`} onChange={e => setList(l => l.map((x, j) => j === i ? { ...x, desc: e.target.value } : x))} />
         </div>
       ))}
-      <div className="flex items-center gap-2"><button className="text-xs px-3 py-1.5 rounded-lg text-white" style={{ background: '#1e40af' }} onClick={() => { savePrinciples(list); setSaved(true); setTimeout(() => setSaved(false), 1500); }}>保存</button><span className="text-xs text-muted-foreground">目前保存在本机浏览器，只对本机的 Agent 生效；团队共享需要接入团队同步（待确认后开发）。</span>{saved && <span className="text-xs" style={{ color: '#047857' }}>已保存</span>}</div>
+      <div className="flex items-center gap-2"><button className="text-xs px-3 py-1.5 rounded-lg text-white" style={{ background: '#1e40af' }} onClick={() => { savePrinciples(list); setSaved(true); setTimeout(() => setSaved(false), 1500); }}>保存</button><span className="text-xs text-muted-foreground">{isFeatureOn('teamMemory') ? '保存在团队里：所有成员重新打开应用或重新登录后看到同一份；只有管理员可以修改。' : '目前保存在本机浏览器，只对本机的 Agent 生效；要让全团队看到同一份，请在「设置 › 新功能开关」里打开「团队共同记忆上云」。'}</span>{saved && <span className="text-xs" style={{ color: '#047857' }}>已保存</span>}</div>
     </Section>
   );
 }

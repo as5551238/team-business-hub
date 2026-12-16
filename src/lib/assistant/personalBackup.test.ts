@@ -28,6 +28,8 @@ describe('个人成长备份', () => {
   it('不是备份文件、内容损坏的条目、别人的数据：分别处理', () => {
     expect(importPersonalData('不是 JSON', 'me').ok).toBe(false);
     expect(importPersonalData('{"kind":"别的"}', 'me').error).toContain('不是 TBH 导出');
+    // 有成员编号和数据、但不是备份格式：同样拒绝
+    expect(importPersonalData(JSON.stringify({ memberId: 'old', items: { 'tbh-growth:old': '{"xp":5}' } }), 'me').ok).toBe(false);
     const text = JSON.stringify({ kind: 'tbh-personal-backup', v: 1, memberId: 'old', exportedAt: '', items: { 'tbh-growth:old': '不是JSON', 'tbh-growth:someone': '{"xp":5}', 'tbh-wins:old': '[]' } });
     const result = importPersonalData(text, 'me');
     expect(result).toMatchObject({ ok: true, imported: 1, skipped: 2 });

@@ -5,9 +5,10 @@
  * 三层配置：团队原则（只读）→ 角色模板 → 个人微调（不能覆盖团队原则）。
  * 协调：团队 Agent 找出停滞的业务并给出方案，由人确认后写入业务。
  */
-import { useState, type ReactNode } from 'react';
+import {useState, type ReactNode, useSyncExternalStore } from 'react';
 import { useStoreSelector } from '@/store/useStore';
 import { isFeatureOn } from '@/lib/assistant/core';
+import { getTeamSyncFailed, subscribeTeamSync } from '@/lib/assistant/teamCloud';
 import { getPrinciples, loadAgents, saveAgents, ensureDefaultAgents, ensureModuleAgents, createAgent, updateAgentTuning, validateTuning, scanCoordination, applyCoordination, appendAudit, loadAudit, canTuneAgent, ROLE_TEMPLATES, type AgentDef, type AgentTuning, type AgentTier } from '@/lib/assistant/agents';
 import { loadLoopStore, saveLoopStore, type LoopStore } from '@/lib/assistant/loop';
 import { loadGrowth, levelOf } from '@/lib/assistant/growth';
@@ -34,6 +35,8 @@ export default function AgentHubPage() {
   const [cGoal, setCGoal] = useState('');
   const [violation, setViolation] = useState('');
   const goalTitle = (id: string) => (state.goals as { id: string; title: string }[]).find(g => g.id === id)?.title ?? '业务';
+  // 最近一次保存到团队是否失败（「团队共同记忆上云」打开时才有意义）
+  const syncFailed = useSyncExternalStore(subscribeTeamSync, getTeamSyncFailed, getTeamSyncFailed);
   const [proposals, setProposals] = useState(() => scanCoordination(loadLoopStore(), goalTitle));
   /**
    * Agent 列表放在状态里。首次进入时补齐默认 Agent（团队中枢 / 个人伙伴 / 已跟踪业务的模块 Agent），
@@ -41,9 +44,12 @@ export default function AgentHubPage() {
    */
   const [agents, setAgents] = useState<AgentDef[]>(() => {
     if (!user) return loadAgents();
+    const before = loadAgents();
     let a = ensureDefaultAgents(user.id, user.name, user.role ?? '通用');
     a = ensureModuleAgents(a, loadLoopStore(), goalTitle);
-    saveAgents(a);
+    // 只有列表确实有变化时才保存（避免每次进入页面都保存并上传一次）
+    if (JSON.stringify(a) !== JSON.stringify(before)) saveAgents(a);
+    else a = before;
     return a;
   });
   function refresh() { setAgents(loadAgents()); }
@@ -77,7 +83,7 @@ export default function AgentHubPage() {
   return (
     <div className="h-full flex flex-col animate-fade-in" data-testid="agents-page">
       <div className="flex-shrink-0 px-4 md:px-6 pt-4 md:pt-6 pb-2 flex items-start justify-between gap-3 flex-wrap">
-        <div><h1 className="text-xl font-bold">Agent 协作</h1><div className="text-xs text-muted-foreground mt-0.5">三层 Agent 共用同一套团队原则{isFeatureOn('teamMemory') ? '（保存在团队里，所有成员看到的是同一份）' : '（目前保存在本机浏览器）'}。个人 Agent 可由本人微调；影响他人的操作始终需要确认。</div></div>
+        <div><h1 className="text-xl font-bold">Agent 协作</h1><div className="text-xs text-muted-foreground mt-0.5">三层 Agent 共用同一套团队原则{isFeatureOn('teamMemory') ? '（保存在团队里；其他成员重新打开应用或重新登录后看到同一份）' : '（目前保存在本机浏览器）'}。{syncFailed ? '有改动还没有同步到团队：请检查网络，或确认你所在团队已在云端建好数据表。' : ''}个人 Agent 可由本人微调；影响他人的操作始终需要确认。</div></div>
         <div className="flex gap-2">
           <button className="text-xs px-3 py-1.5 rounded-md border border-border hover:bg-muted" onClick={() => setCreating('personal')} data-testid="agent-create">＋ 创建个人 Agent</button>
           <button className="text-xs px-3 py-1.5 rounded-md border border-border hover:bg-muted" onClick={() => setCreating('module')}>＋ 创建业务 Agent</button>
