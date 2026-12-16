@@ -21,6 +21,7 @@ import { isSupplierShareAddress } from '@/lib/qualityShare';
 import { defaultCloudConfig } from '@/lib/cloudConfig';
 import { CURRENT_USER_KEY } from './types';
 import { generateAllData } from '@/data/dataGenerator';
+import { syncTeamData, teamCloudOn } from '@/lib/assistant/teamCloud';
 import { startSyncPings, keepRecentTimes, isPingBurst, pingKey, PING_FETCH_COALESCE_MS, PING_BURST_COOLDOWN_MS, isSyncLive, recordSyncPoll, nextPollAction, QUICK_POLL_TABLES, type SyncPing, type SyncPingEventType } from '@/lib/syncPings';
 import { loadTicket, refreshSyncKey } from '@/lib/appTicket';
 
@@ -585,7 +586,15 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       } catch { stopPings = null; listeningKey = null; }
     };
     /** 按本机的通行凭证决定监听哪个团队的通知通道：退出登录（凭证被清除）后停止，重新登录后恢复 */
+    // 「团队共同记忆上云」：登录到某个团队之后，从云端读取团队原则、团队 Agent 和业务闭环（登录或切换团队时各做一次）
+    let lastTeamSynced: string | null = null;
+    const followTeamData = () => {
+      const team = teamCloudOn() ? (loadTicket()?.teamId || null) : null;
+      if (team && team !== lastTeamSynced) { lastTeamSynced = team; void syncTeamData(); }
+      else if (!team) lastTeamSynced = null;
+    };
     const followTicket = () => {
+      followTeamData();
       const syncKey = loadTicket()?.syncKey;
       if (syncKey) beginSyncPings(syncKey);
       else haltSyncPings();

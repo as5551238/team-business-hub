@@ -7,6 +7,7 @@
  * 只在「登录自主」开关打开时显示；放在每位成员都能打开的「隐私与设置」里。
  */
 import { useState } from 'react';
+import { downloadPersonalBackup, importPersonalData } from '@/lib/assistant/personalBackup';
 import { useStore } from '@/store/useStore';
 import { isFeatureOn, useAssistantFeatures } from '@/lib/assistant/core';
 import { KEEP_OPTIONS, getKeepChoice, applyKeepChoice, hasDevicePassword, setDevicePassword, clearDevicePassword, clearLoginState, recordLogoutReason, passwordProblem, type KeepChoice } from '@/lib/assistant/loginPrefs';
@@ -22,7 +23,7 @@ export function AccountSettings({ onLogout }: { onLogout?: () => void }) {
   const user = state.currentUser;
   if (!isFeatureOn('login') || !user) return null;
   const uid = user.id;
-  const hasPw = hasDevicePassword(uid);
+    const hasPw = hasDevicePassword(uid);
   const keep = getKeepChoice();
 
   async function save() {
@@ -59,6 +60,27 @@ export function AccountSettings({ onLogout }: { onLogout?: () => void }) {
       </div>
       {msg && <div className="text-xs" style={{ color: '#047857' }} data-testid="account-msg">{msg}</div>}
       <div><button className="text-xs px-3 py-1 rounded-lg border border-border" data-testid="account-logout" onClick={logout}>退出登录</button></div>
+      {isFeatureOn('teamBackup') && (
+        <div className="space-y-2 pt-2 border-t border-border" data-testid="personal-backup">
+          <div className="text-sm font-semibold">我的成长数据备份</div>
+          <div className="text-xs text-muted-foreground">成长值、做成的事、个人目标、习惯打卡等只保存在这台设备上。换设备时先在这里导出一份，再到新设备上导入。</div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className="text-xs px-3 py-1.5 rounded-lg border border-border min-h-[36px] cursor-pointer" data-testid="personal-backup-export" onClick={() => { downloadPersonalBackup(uid); setMsg('已导出我的成长数据备份'); bump(v => v + 1); }}>导出备份</button>
+            <label className="text-xs px-3 py-1.5 rounded-lg border border-border min-h-[36px] inline-flex items-center cursor-pointer">
+              导入备份
+              <input type="file" accept="application/json,.json" className="hidden" data-testid="personal-backup-import" onChange={async e => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                const result = importPersonalData(await file.text(), uid);
+                setMsg(result.ok ? `已导入 ${result.imported} 项成长数据${result.skipped ? `，跳过 ${result.skipped} 项` : ''}` : result.error || '导入失败');
+                bump(v => v + 1);
+                if (result.ok && result.imported) { try { window.dispatchEvent(new CustomEvent('tbh-assistant-changed')); } catch { /* 忽略 */ } }
+              }} />
+            </label>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

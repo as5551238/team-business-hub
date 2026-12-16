@@ -77,7 +77,7 @@ export default function AgentHubPage() {
   return (
     <div className="h-full flex flex-col animate-fade-in" data-testid="agents-page">
       <div className="flex-shrink-0 px-4 md:px-6 pt-4 md:pt-6 pb-2 flex items-start justify-between gap-3 flex-wrap">
-        <div><h1 className="text-xl font-bold">Agent 协作</h1><div className="text-xs text-muted-foreground mt-0.5">三层 Agent 共用同一套团队原则。个人 Agent 可由本人微调；影响他人的操作始终需要确认。</div></div>
+        <div><h1 className="text-xl font-bold">Agent 协作</h1><div className="text-xs text-muted-foreground mt-0.5">三层 Agent 共用同一套团队原则{isFeatureOn('teamMemory') ? '（保存在团队里，所有成员看到的是同一份）' : '（目前保存在本机浏览器）'}。个人 Agent 可由本人微调；影响他人的操作始终需要确认。</div></div>
         <div className="flex gap-2">
           <button className="text-xs px-3 py-1.5 rounded-md border border-border hover:bg-muted" onClick={() => setCreating('personal')} data-testid="agent-create">＋ 创建个人 Agent</button>
           <button className="text-xs px-3 py-1.5 rounded-md border border-border hover:bg-muted" onClick={() => setCreating('module')}>＋ 创建业务 Agent</button>

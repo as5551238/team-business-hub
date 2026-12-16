@@ -8,9 +8,9 @@
 import { useSyncExternalStore } from 'react';
 import { toLocalDateISO } from '@/lib/localDate';
 
-export type FeatureKey = 'greet' | 'prio' | 'align' | 'prog' | 'succ' | 'grow' | 'ext' | 'biz' | 'agents' | 'login' | 'greetPlus' | 'layers' | 'rhythm' | 'focus' | 'qcase' | 'tpl' | 'help' | 'batch' | 'wbmerge' | 'acpwd' | 'qshare' | 'appearance' | 'sideCounts' | 'reminders' | 'itemTpl' | 'syncStatus' | 'aiQuota' | 'errReport';
+export type FeatureKey = 'greet' | 'prio' | 'align' | 'prog' | 'succ' | 'grow' | 'ext' | 'biz' | 'agents' | 'login' | 'greetPlus' | 'layers' | 'rhythm' | 'focus' | 'qcase' | 'tpl' | 'help' | 'batch' | 'wbmerge' | 'acpwd' | 'qshare' | 'appearance' | 'sideCounts' | 'reminders' | 'itemTpl' | 'syncStatus' | 'aiQuota' | 'errReport' | 'teamMemory' | 'teamBackup';
 
-export const FEATURE_KEYS: readonly FeatureKey[] = ['greet', 'prio', 'align', 'prog', 'succ', 'grow', 'ext', 'biz', 'agents', 'login', 'greetPlus', 'layers', 'rhythm', 'focus', 'qcase', 'tpl', 'help', 'batch', 'wbmerge', 'acpwd', 'qshare', 'appearance', 'sideCounts', 'reminders', 'itemTpl', 'syncStatus', 'aiQuota', 'errReport'];
+export const FEATURE_KEYS: readonly FeatureKey[] = ['greet', 'prio', 'align', 'prog', 'succ', 'grow', 'ext', 'biz', 'agents', 'login', 'greetPlus', 'layers', 'rhythm', 'focus', 'qcase', 'tpl', 'help', 'batch', 'wbmerge', 'acpwd', 'qshare', 'appearance', 'sideCounts', 'reminders', 'itemTpl', 'syncStatus', 'aiQuota', 'errReport', 'teamMemory', 'teamBackup'];
 
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
   greet: '开场问候',
@@ -41,6 +41,8 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   syncStatus: '连接状态细分显示（实时 / 仅轮询 / 离线）',
   aiQuota: 'AI 每日次数上限（每台设备每天 100 次）',
   errReport: '线上错误上报（上报地址由构建配置提供）',
+  teamMemory: '团队共同记忆上云（团队原则、团队 Agent、业务闭环；需要云端已建好数据表）',
+  teamBackup: '个人成长备份（导出、导入本人的成长数据）',
 };
 
 const FLAGS_KEY = 'tbh-assistant-features';
@@ -51,8 +53,8 @@ export interface FeatureState { master: boolean; on: Record<FeatureKey, boolean>
 function load(): FeatureState {
   const on = {} as Record<FeatureKey, boolean>;
   // 默认全部开启；下面几项例外，默认关闭：「侧栏显示进行中的目标、项目数量」（它们不是提醒，容易被误认为未处理的提醒）、
-  // 「AI 每日次数上限」和「线上错误上报」（会改变原有行为，需要本人打开）
-  for (const k of FEATURE_KEYS) on[k] = k !== 'sideCounts' && k !== 'aiQuota' && k !== 'errReport';
+  // 「AI 每日次数上限」「线上错误上报」「团队共同记忆上云」（会改变原有行为或涉及把数据保存到云端，需要本人打开）
+  for (const k of FEATURE_KEYS) on[k] = k !== 'sideCounts' && k !== 'aiQuota' && k !== 'errReport' && k !== 'teamMemory' && k !== 'teamBackup';
   try {
     const raw = localStorage.getItem(FLAGS_KEY);
     if (raw) { const parsed = JSON.parse(raw); if (parsed && typeof parsed === 'object') for (const k of FEATURE_KEYS) if (typeof parsed[k] === 'boolean') on[k] = parsed[k]; }

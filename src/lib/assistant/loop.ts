@@ -7,6 +7,7 @@
  * 状态保存在本机，不改动现有目标的数据结构。
  */
 import { loadJSON, saveJSON, todayISO } from './core';
+import { pushTeamData } from './teamCloud';
 
 export type LoopStage = 'plan' | 'track' | 'verify' | 'improve' | 'retrack' | 'close' | 'done';
 export const LOOP_STAGES: { k: LoopStage; n: string }[] = [
@@ -58,7 +59,10 @@ export function loadLoopStore(): LoopStore {
   for (const [k, raw] of Object.entries(v)) { const st = sanitizeLoopState(raw); if (st) out[k] = st; }
   return out;
 }
-export function saveLoopStore(s: LoopStore): void { saveJSON(KEY, s); }
+export function saveLoopStore(s: LoopStore): void {
+  saveJSON(KEY, s);
+  void pushTeamData('loop', s);
+}
 export function getLoop(store: LoopStore, goalId: string): LoopState | undefined { return store[goalId]; }
 export function isTracked(store: LoopStore, goalId: string): boolean { return !!store[goalId]; }
 

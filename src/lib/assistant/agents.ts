@@ -9,6 +9,7 @@
  * 沿用了它「先确认、可撤销、有审计」的思路。
  */
 import { loadJSON, saveJSON, todayISO, uid } from './core';
+import { pushTeamData } from './teamCloud';
 import { type LoopStore, type LoopState, daysInStage, setImprovements } from './loop';
 
 export type AgentTier = 'team' | 'module' | 'personal';
@@ -35,7 +36,11 @@ export function getPrinciples(): Principle[] {
   const list = v.filter(p => !!p && typeof p.id === 'string' && typeof p.title === 'string' && typeof p.desc === 'string');
   return list.length ? list : DEFAULT_PRINCIPLES;
 }
-export function savePrinciples(p: Principle[]): void { saveJSON(PRINCIPLES_KEY, p); }
+export function savePrinciples(p: Principle[]): void {
+  saveJSON(PRINCIPLES_KEY, p);
+  // 「团队共同记忆上云」打开时，再保存一份到云端（关闭时 pushTeamData 什么都不做）
+  void pushTeamData('principles', p);
+}
 
 export const ROLE_TEMPLATES: Record<string, Partial<AgentTuning> & { focus: string[] }> = {
   质量经理: { persona: '温和的同事', style: '简洁要点', proactivity: '先草稿后由我决定', focus: ['业务闭环', '团队协调', '供应商'] },
@@ -56,7 +61,10 @@ export function loadAgents(): AgentDef[] {
   // 逐条校验：结构不对的条目忽略；缺少配置的补上默认配置
   return v.filter(a => !!a && typeof a.id === 'string' && typeof a.name === 'string' && TIERS.includes(a.tier)).map(a => ({ ...a, tuning: a.tuning && typeof a.tuning === 'object' ? { ...defaultTuning(), ...a.tuning, focus: Array.isArray(a.tuning.focus) ? a.tuning.focus : [] } : defaultTuning() }));
 }
-export function saveAgents(a: AgentDef[]): void { saveJSON(AGENTS_KEY, a); }
+export function saveAgents(a: AgentDef[]): void {
+  saveJSON(AGENTS_KEY, a);
+  void pushTeamData('agents', a);
+}
 
 /** 首次使用时建立默认的三层 Agent：团队 1 个 + 本人 1 个；业务模块 Agent 在跟踪业务时自动补齐 */
 export function ensureDefaultAgents(userId: string, userName: string, role: string): AgentDef[] {
