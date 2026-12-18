@@ -56,6 +56,8 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   setMaster(true);
+  // 这个文件验证的是逾期提醒的角标；「手机端快捷操作与任务数量」打开后角标改为今天待处理的任务数，这里按关闭验证原来的做法
+  setFeature('mGest', false);
   setFeature('reminders', true);
   mockState = stateWith({});
 });

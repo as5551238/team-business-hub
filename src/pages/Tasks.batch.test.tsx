@@ -34,7 +34,7 @@ import Tasks from './Tasks';
  */
 function setState(extra: Partial<AppState> = {}) {
   mocks.state = ensureAppStateDefaults({
-    members: [ADMIN, MEMBER], currentUser: ADMIN, viewingMemberId: ADMIN.id,
+    members: [ADMIN, MEMBER], currentUser: ADMIN, viewingMemberId: ADMIN.id, currentTeamId: '__default__',
     tasks: [task('a'), task('b', { status: 'in_progress' }), task('c', { status: 'done', completedAt: '2026-12-01T00:00:00.000Z' }), task('d')],
     goals: [goal('g1'), goal('g2', { status: 'done' })],
     projects: [project('p1', { goalId: 'g1' }), project('p2')],
@@ -143,11 +143,12 @@ describe('任务中心：显示已完成', () => {
 });
 
 describe('任务中心：批量操作栏', () => {
-  it('进入批量模式后标题行有「全选」；勾选事项后出现操作栏，列出六种操作', async () => {
+  it('进入批量模式后标题行有「全选」；操作栏立刻出现并提示先勾选，勾选事项后列出六种操作', async () => {
     await openPage();
     await enterBatch();
     expect(selectAllBox().checked).toBe(false);
-    expect(screen.queryByTestId('batch-bar')).toBeNull();
+    expect(screen.getByTestId('batch-hint').textContent).toBe('勾选任务后可以操作');
+    expect(screen.queryByTestId('batch-selected-count')).toBeNull();
 
     fireEvent.click(rowBox('任务a'));
     expect(screen.getByTestId('batch-selected-count').textContent).toBe('已选 1 项');
@@ -187,7 +188,9 @@ describe('任务中心：批量操作栏', () => {
 
     fireEvent.click(screen.getByTestId('batch-clear'));
     expect([rowBox('任务a'), rowBox('任务b'), rowBox('任务d')].every(box => !box.checked)).toBe(true);
-    expect(screen.queryByTestId('batch-bar')).toBeNull();
+    // 清空之后操作栏仍在，回到「勾选后可以操作」的提示
+    expect(screen.getByTestId('batch-hint').textContent).toBe('勾选任务后可以操作');
+    expect(screen.queryByTestId('batch-selected-count')).toBeNull();
     expect(selectAllBox().indeterminate).toBe(false);
   });
 
@@ -484,7 +487,125 @@ describe('任务中心：六种操作与撤销', () => {
     expect(screen.queryByTestId('batch-undo')).toBeNull();
   });
 
-  it('退出批量模式后，撤销按钮不再出现', async () => {
+  it('「批量操作入口改进」打开时：退出批量模式后仍可以撤销；撤销之后不再出现', async () => {
+    await openPage();
+    await enterBatch();
+    fireEvent.click(rowBox('任务b'));
+    fireEvent.click(op('complete'));
+    fireEvent.click(within(confirmDialog()).getByTestId('batch-confirm-ok'));
+    expect(screen.getByTestId('batch-undo')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: '退出批量' }));
+    expect(screen.getByTestId('batch-undo')).toBeTruthy();
+    expect(screen.queryByTestId('batch-hint')).toBeNull();
+    fireEvent.click(screen.getByTestId('batch-undo'));
+    expect(stored('b').status).toBe('in_progress');
+    expect(screen.queryByTestId('batch-undo')).toBeNull();
+  });
+
+  it('撤销记录保存在本机：重新打开页面后（24 小时内）仍然可以撤销', async () => {
+    await openPage();
+    await enterBatch();
+    fireEvent.click(rowBox('任务b'));
+    fireEvent.click(op('delete'));
+    fireEvent.click(within(confirmDialog()).getByTestId('batch-confirm-ok'));
+    expect(stored('b').deletedAt).toBeTruthy();
+
+    // 退出批量模式，再重新打开页面（相当于刷新）
+    fireEvent.click(screen.getByRole('button', { name: '退出批量' }));
+    cleanup();
+    await openPage();
+    expect(screen.getByTestId('batch-undo')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('batch-undo'));
+    expect(stored('b').deletedAt).toBeUndefined();
+    expect(screen.queryByTestId('batch-undo')).toBeNull();
+  });
+
+  it('超过 24 小时的撤销记录不再出现，并且从本机清除', async () => {
+    await openPage();
+    await enterBatch();
+    fireEvent.click(rowBox('任务b'));
+    fireEvent.click(op('delete'));
+    fireEvent.click(within(confirmDialog()).getByTestId('batch-confirm-ok'));
+    const key = Object.keys(localStorage).find(k => k.startsWith('tbh-batch-undo:'))!;
+    const saved = JSON.parse(localStorage.getItem(key) || '{}');
+    localStorage.setItem(key, JSON.stringify({ ...saved, at: Date.now() - 25 * 3600 * 1000 }));
+    cleanup();
+    await openPage();
+    expect(screen.queryByTestId('batch-undo')).toBeNull();
+    expect(localStorage.getItem(key)).toBeNull();
+  });
+
+  it('本机保存的撤销记录内容不完整时当作没有，不报错', async () => {
+    localStorage.setItem('tbh-batch-undo:__default__|' + ADMIN.id + ':task', JSON.stringify({ at: Date.now(), record: { op: 'delete' } }));
+    await openPage();
+    expect(screen.queryByTestId('batch-undo')).toBeNull();
+  });
+
+  it('换一位成员登录：看不到上一位成员留在本机的撤销记录', async () => {
+    await openPage();
+    await enterBatch();
+    fireEvent.click(rowBox('任务b'));
+    fireEvent.click(op('delete'));
+    fireEvent.click(within(confirmDialog()).getByTestId('batch-confirm-ok'));
+    cleanup();
+    const other: Member = { ...MEMBER, id: 'wang', name: '王五', permissions: [] };
+    setState({ currentUser: other, viewingMemberId: other.id, tasks: [task('a', { leaderId: other.id })] });
+    await openPage();
+    expect(screen.queryByTestId('batch-undo')).toBeNull();
+  });
+
+  it('批量「完成」之后重新打开页面：仍然可以撤销，并恢复为完成之前的状态', async () => {
+    await openPage();
+    await enterBatch();
+    fireEvent.click(rowBox('任务a'));
+    fireEvent.click(rowBox('任务b'));
+    fireEvent.click(op('complete'));
+    fireEvent.click(within(confirmDialog()).getByTestId('batch-confirm-ok'));
+    expect(stored('a').status).toBe('done');
+    expect(stored('b').status).toBe('done');
+    cleanup();
+    // 重新打开页面：两项都已完成，默认不显示在列表里，但撤销提示仍然在
+    render(<Tasks />);
+    await screen.findByTestId('batch-undo');
+    fireEvent.click(screen.getByTestId('batch-undo'));
+    // 两项都恢复为完成之前的状态
+    expect(stored('a').status).toBe('todo');
+    expect(stored('b').status).toBe('in_progress');
+  });
+
+  it('在页面内切换团队：上一个团队的撤销记录不会显示在新团队里，也不会存到新团队名下', async () => {
+    const view = await openPage();
+    const { rerender } = view;
+    await enterBatch();
+    fireEvent.click(rowBox('任务b'));
+    fireEvent.click(op('delete'));
+    fireEvent.click(within(confirmDialog()).getByTestId('batch-confirm-ok'));
+    expect(screen.getByTestId('batch-undo')).toBeTruthy();
+    const keyOf = (team: string) => `tbh-batch-undo:${team}|${ADMIN.id}:task`;
+    expect(localStorage.getItem(keyOf('__default__'))).toBeTruthy();
+
+    // 在侧边栏切换团队：页面不重新加载，状态里的团队编号直接变化
+    mocks.state = { ...mocks.state, currentTeamId: 'team-b' };
+    rerender(<Tasks />);
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByTestId('batch-undo')).toBeNull();
+    expect(localStorage.getItem(keyOf('team-b'))).toBeNull();
+  });
+
+  it('「批量操作入口改进」关闭时：批量操作之后不把撤销记录写入本机', async () => {
+    setFeature('batchEntry', false);
+    await openPage();
+    await enterBatch();
+    fireEvent.click(rowBox('任务b'));
+    fireEvent.click(op('delete'));
+    fireEvent.click(within(confirmDialog()).getByTestId('batch-confirm-ok'));
+    expect(Object.keys(localStorage).some(k => k.startsWith('tbh-batch-undo:'))).toBe(false);
+    cleanup();
+  });
+
+  it('「批量操作入口改进」关闭时与原来一致：退出批量模式后，撤销按钮不再出现', async () => {
+    setFeature('batchEntry', false);
     await openPage();
     await enterBatch();
     fireEvent.click(rowBox('任务b'));

@@ -87,9 +87,11 @@ describe('项目中心：显示已完成', () => {
 });
 
 describe('项目中心：批量操作', () => {
-  it('进入批量模式后有「全选」和操作栏，列出六种操作', async () => {
+  it('进入批量模式后有「全选」；操作栏立刻出现并提示先勾选，勾选事项后列出六种操作', async () => {
     await openPage();
     await enterBatch();
+    expect(screen.getByTestId('batch-hint').textContent).toBe('勾选项目后可以操作');
+    expect(screen.queryByTestId('batch-selected-count')).toBeNull();
     fireEvent.click(selectAllBox());
     expect(screen.getByTestId('batch-selected-count').textContent).toBe('已选 1 项');
     expect(rowBox('项目a').checked).toBe(true);
@@ -128,7 +130,7 @@ describe('项目中心：批量操作', () => {
     await enterBatch();
     expect(screen.queryByTestId('project-table-select-all')).toBeNull();
     // 「全选」只在标题行出现一次
-    expect(screen.getAllByText(/全选本列表/)).toHaveLength(1);
+    expect(screen.getAllByText(/^全选（\d+）$/)).toHaveLength(1);
     // 表头留着一个空的表头单元格，行上的勾选框和各列仍然对齐
     expect(screen.getAllByRole('columnheader')[0].textContent).toBe('');
     fireEvent.click(rowBox('项目a'));

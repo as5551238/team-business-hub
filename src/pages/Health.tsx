@@ -9,6 +9,8 @@ import { useStore } from '@/store/useStore';
 import { useCollabPresence } from '@/lib/collab';
 import { Activity, AlertTriangle, Users, Gauge, RefreshCw, ChevronLeft, TrendingUp, TrendingDown } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { appVersionLabel } from '@/lib/appVersionInfo';
+import { isFeatureOn } from '@/lib/assistant/core';
 
 // ===== Web Vitals 采集 =====
 
@@ -380,7 +382,7 @@ export default function Health() {
 
       {/* Footer */}
       <div className="text-center text-[10px] text-muted-foreground mt-6">
-        每 10 秒自动刷新 · 构建版本 {import.meta.env.VITE_APP_VERSION || 'dev'} · {import.meta.env.MODE}
+        每 10 秒自动刷新 · 构建版本 {isFeatureOn('verInfo') ? appVersionLabel() : (import.meta.env.VITE_APP_VERSION || 'dev')} · {import.meta.env.MODE}
       </div>
     </div>
   );

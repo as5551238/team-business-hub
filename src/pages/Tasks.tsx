@@ -7,6 +7,8 @@ import { useBatchOps, useShowDonePref } from '@/components/batch/useBatchOps';
 import { useRowSelection } from '@/components/batch/useRowSelection';
 import { BatchToolbar } from '@/components/batch/BatchToolbar';
 import { BatchListControls } from '@/components/batch/BatchListControls';
+import { useBatchLongPress } from '@/components/batch/useBatchLongPress';
+import { setBatchModeActive } from '@/lib/mobileUiState';
 import { visibleTasks, rangeFromViewing, type VisibilityTask } from '@/lib/assistant/visibility';
 import { useStore } from '@/store/useStore';
 import { openPendingDetail } from '@/lib/openDetail';
@@ -27,6 +29,7 @@ import '@/pages/tasks/taskViewRegistry';
 import { TASKS_VIEW_NS } from '@/pages/tasks/taskViewRegistry';
 import { useDeferredSearch } from '@/hooks/useDeferredSearch';
 import { DEFAULT_VIEW_MODE, TASKS_VIEW_CHOSEN_KEY, TASKS_VIEW_MODE_KEY, resolveTasksViewMode, saveTasksViewChoice } from '@/lib/defaultViews';
+import { QUAD_RANGES, loadQuadRange, saveQuadRange, taskInQuadRange, type QuadRange } from '@/lib/quadrantRange';
 import {
   STATUS_CONFIG, TIME_OPTIONS,
   getTodayStr, priorityToBP, getQuadrantForPriority, isOverdue, isInTimeRange,
@@ -39,6 +42,13 @@ export default function Tasks() {
   // 列表批量操作（新）：受开关 batch 控制；开关关闭时，页面与原来完全一致
   useAssistantFeatures();
   const batchOn = isFeatureOn('batch');
+  // 四象限新样式与手机端四象限首页、手机端快捷操作：两个分项开关
+  const qHomeOn = isFeatureOn('qHome');
+  const gestOn = isFeatureOn('mGest');
+  // 手机端四象限和清单视图的范围（今天 / 近 7 天 / 全部），本人选过的会记住
+  const [quadRange, setQuadRangeState] = useState<QuadRange>(() => loadQuadRange());
+  // 在象限里点加号新建时，预先设好的紧急程度和截止日期（今天）
+  const [quadPreset, setQuadPreset] = useState<{ priority: Task['priority'] } | null>(null);
   const [showDone, setShowDone] = useShowDonePref('task', batchOn);
   const { tags } = useTags();
   const { isTeamView, viewingMember, setViewingMember, viewingMemberId } = useViewingMember();
@@ -48,7 +58,10 @@ export default function Tasks() {
   // 默认用清单视图。本人主动选过视图的，沿用选的；没有选过的（包括旧版本只要打开过任务中心就存下的「看板」）显示清单
   const TASKS_VIEW_MODES: readonly string[] = ['board', 'list', 'table', 'matrix', 'timeline'];
   const [viewMode, setViewMode] = useState<ViewMode>(() => {
-    try { return resolveTasksViewMode(localStorage.getItem(TASKS_VIEW_CHOSEN_KEY), localStorage.getItem(TASKS_VIEW_MODE_KEY), TASKS_VIEW_MODES) as ViewMode; } catch { return DEFAULT_VIEW_MODE as ViewMode; }
+    try {
+      // 「四象限新样式与手机端四象限首页」打开时：手机上没有主动选过视图的，默认显示四象限（选过的仍然沿用选的）
+      if (isFeatureOn('qHome') && window.innerWidth < 768 && !localStorage.getItem(TASKS_VIEW_CHOSEN_KEY)) return 'matrix';
+      return resolveTasksViewMode(localStorage.getItem(TASKS_VIEW_CHOSEN_KEY), localStorage.getItem(TASKS_VIEW_MODE_KEY), TASKS_VIEW_MODES) as ViewMode; } catch { return DEFAULT_VIEW_MODE as ViewMode; }
   });
   // 移动端视图降级（P1，对标共识③）：全量/四象限/时间线为桌面宽表格视图，
   // 移动端仅保留看板/清单；桌面偏好持久化不被动改，临时以清单呈现并提示
@@ -57,7 +70,8 @@ export default function Tasks() {
     () => window.innerWidth < 768,
     () => false,
   );
-  const MOBILE_SUPPORTED_VIEWS: ViewMode[] = ['board', 'list'];
+  // 「四象限新样式与手机端四象限首页」打开时，手机上多了一个四象限视图
+  const MOBILE_SUPPORTED_VIEWS: ViewMode[] = qHomeOn ? ['board', 'list', 'matrix'] : ['board', 'list'];
   const mobileViewFallback = isMobile && !MOBILE_SUPPORTED_VIEWS.includes(viewMode);
   /** 本人主动选择视图：记下来，下次打开任务中心时沿用（默认值不记录） */
   const chooseViewMode = useCallback((mode: ViewMode) => { saveTasksViewChoice(mode); setViewMode(mode); }, []);
@@ -68,6 +82,8 @@ export default function Tasks() {
   const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
   const [selectedPersons, setSelectedPersons] = useState<Set<string>>(new Set());
   const [timeFilter, setTimeFilter] = useState('all');
+  // 手机端四象限和清单视图按范围显示（电脑端不变，仍然显示全部）。用了筛选条件里的时间范围时，以筛选条件为准
+  const applyQuadRange = qHomeOn && isMobile && (viewMode === 'matrix' || viewMode === 'list') && timeFilter === 'all';
   const [searchQuery, setSearchQuery] = useState('');
   const [groupByDate, setGroupByDate] = useState(false);
   const [showCreateDialog, setShowCreateDialog] = useState(false);
@@ -88,6 +104,8 @@ export default function Tasks() {
   const [viewPending, startViewTransition] = useTransition();
   const personPickerRef = useRef<HTMLDivElement>(null);
   const [batchMode, setBatchMode] = useState(false);
+  // 通知手机端壳层：批量模式下暂时隐藏悬浮的新建按钮（「手机端快捷操作」打开时）
+  useEffect(() => { setBatchModeActive(batchMode && isFeatureOn('mGest')); return () => setBatchModeActive(false); }, [batchMode]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [batchStatus, setBatchStatus] = useState('');
   const [batchLeader, setBatchLeader] = useState('');
@@ -132,8 +150,10 @@ export default function Tasks() {
       else if (timeFilter === 'custom' && customDateFrom && customDateTo) list = list.filter(t => t.dueDate && t.dueDate >= customDateFrom && t.dueDate <= customDateTo);
       else list = list.filter(t => isInTimeRange(t.dueDate, timeFilter, now));
     }
+    // 手机端四象限和清单视图的范围（今天 / 近 7 天 / 全部）
+    if (applyQuadRange) list = list.filter(t => taskInQuadRange(t, quadRange, toLocalDateISO(new Date())));
     return list;
-  }, [state.tasks, state.currentUser?.id, viewingMemberId, isTeamView, viewingMember, selectedStatuses, selectedPriorities, selectedLevels, selectedCategories, selectedTags, selectedPersons, timeFilter, customDateFrom, customDateTo]);
+  }, [state.tasks, state.currentUser?.id, viewingMemberId, isTeamView, viewingMember, selectedStatuses, selectedPriorities, selectedLevels, selectedCategories, selectedTags, selectedPersons, timeFilter, customDateFrom, customDateTo, applyQuadRange, quadRange]);
 
   // Deferred search: input responds immediately, search results render deferred
   const searchFilterFn = useCallback(
@@ -245,7 +265,10 @@ export default function Tasks() {
     enabled: batchOn, kind: 'task', slice: state, dispatch,
     canEdit: can('tasks_edit'), canDelete: can('tasks_delete'),
     batchMode, selectedIds, setSelectedIds, visibleItems: filteredTasks,
+    ownerId: state.currentUser?.id, teamId: state.currentTeamId,
   });
+  // 手机上长按一条任务：进入批量模式并选中这一条（「批量操作入口改进」打开时）
+  const longPressRef = useBatchLongPress(id => { setBatchMode(true); setSelectedIds(new Set([id])); }, batchOn && isFeatureOn('batchEntry'));
 
   function togglePerson(id: string) { setSelectedPersons(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; }); }
   function toggleSetItem(setter: React.Dispatch<React.SetStateAction<Set<string>>>) { return (value: string) => { setter(prev => { const next = new Set(prev); if (next.has(value)) next.delete(value); else next.add(value); return next; }); }; }
@@ -266,7 +289,7 @@ export default function Tasks() {
     } catch {
       dispatch({ type: 'ADD_TASK', payload: { title: tpl.title, description: tpl.description, projectId: null, goalId: null, parentId: null, status: 'todo' as TaskStatus, priority: 'medium' as TaskPriority, leaderId: state.currentUser?.id || '', supporterIds: [], tags: [], category: '', appType: 'personal', startDate: null, dueDate: null, reminderDate: null, completedAt: null, subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none', blockedBy: [], sprintId: null, summary: '', teamId: '__default__', discussionThreadId: null } });
     }
-    setShowCreateDialog(false); setFromTemplate(false); setSelectedTemplate('');
+    setShowCreateDialog(false); setFromTemplate(false); setSelectedTemplate(''); setQuadPreset(null);
   }
 
   const handleDropToQuadrant = useCallback((taskId: string, quadrant: string) => {
@@ -298,15 +321,25 @@ export default function Tasks() {
 
   function closeCreateDialog() { setShowCreateDialog(false); setFromTemplate(false); setSelectedTemplate(''); setNewTags(new Set()); setNewSupporters(new Set()); }
 
+  // 在象限里点加号打开新建窗口时，紧急程度预设为这个象限对应的级别，截止日期预设为今天
+  useEffect(() => {
+    if (!showCreateDialog || !quadPreset) return;
+    const priority = document.getElementById('new-task-priority') as HTMLSelectElement | null;
+    const due = document.getElementById('new-task-due') as HTMLInputElement | null;
+    if (priority) priority.value = quadPreset.priority;
+    if (due && !due.value) due.value = getTodayStr();
+  }, [showCreateDialog, quadPreset]);
+  // 新建窗口关闭时清掉预设值（普通关闭和从模板新建后关闭两条路径都清），之后普通的新建任务不再套用
+
   function doCreateTask() {
     const title = (document.getElementById('new-task-title') as HTMLInputElement)?.value?.trim();
     if (!title) return;
-    dispatch({ type: 'ADD_TASK', payload: { title, description: (document.getElementById('new-task-desc') as HTMLTextAreaElement)?.value || '', projectId: (document.getElementById('new-task-project') as HTMLSelectElement)?.value || null, goalId: (document.getElementById('new-task-goal') as HTMLSelectElement)?.value || null, parentId: (document.getElementById('new-task-parent') as HTMLSelectElement)?.value || null, status: 'todo' as TaskStatus, priority: ((document.getElementById('new-task-priority') as HTMLSelectElement)?.value || 'medium') as TaskPriority, leaderId: (document.getElementById('new-task-leader') as HTMLSelectElement)?.value || state.currentUser?.id || '', supporterIds: Array.from(newSupporters), tags: Array.from(newTags), category: (document.getElementById('new-task-category') as HTMLInputElement)?.value || '', appType: 'personal', startDate: (document.getElementById('new-task-start') as HTMLInputElement)?.value || null, dueDate: (document.getElementById('new-task-due') as HTMLInputElement)?.value || null, reminderDate: null, completedAt: null, subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none', blockedBy: [], sprintId: null, summary: '', teamId: '__default__', discussionThreadId: null } });
+    dispatch({ type: 'ADD_TASK', payload: { title, description: (document.getElementById('new-task-desc') as HTMLTextAreaElement)?.value || '', projectId: (document.getElementById('new-task-project') as HTMLSelectElement)?.value || null, goalId: (document.getElementById('new-task-goal') as HTMLSelectElement)?.value || null, parentId: (document.getElementById('new-task-parent') as HTMLSelectElement)?.value || null, status: 'todo' as TaskStatus, priority: ((document.getElementById('new-task-priority') as HTMLSelectElement)?.value || 'medium') as Task['priority'], leaderId: (document.getElementById('new-task-leader') as HTMLSelectElement)?.value || state.currentUser?.id || '', supporterIds: Array.from(newSupporters), tags: Array.from(newTags), category: (document.getElementById('new-task-category') as HTMLInputElement)?.value || '', appType: 'personal', startDate: (document.getElementById('new-task-start') as HTMLInputElement)?.value || null, dueDate: (document.getElementById('new-task-due') as HTMLInputElement)?.value || null, reminderDate: null, completedAt: null, subtasks: [], attachments: [], trackingRecords: [], repeatCycle: 'none', blockedBy: [], sprintId: null, summary: '', teamId: '__default__', discussionThreadId: null } });
     closeCreateDialog();
   }
 
   return (
-    <div className="h-full flex flex-col">
+    <div className="h-full flex flex-col" ref={longPressRef}>
       <div className="flex-1 overflow-y-auto">
          <div className="p-4 sm:p-6 space-y-4">
           <ExternalBar tasksMode />
@@ -335,20 +368,22 @@ export default function Tasks() {
                   <button className="text-xs px-2 py-1 text-muted-foreground hover:text-foreground" onClick={() => setSelectedIds(new Set())}>清空</button>
                 </div>
               )}
-              <button onClick={() => setBatchMode(!batchMode)} className={cn('inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-medium border transition-colors', batchMode ? 'bg-primary/10 border-primary text-primary' : 'border-border hover:bg-muted')}><Check size={14} /><span className="hidden sm:inline">{batchMode ? '退出批量' : '批量操作'}</span></button>
+              <button onClick={() => setBatchMode(!batchMode)} className={cn('inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-medium border transition-colors', batchMode ? 'bg-primary/10 border-primary text-primary' : 'border-border hover:bg-muted')}><Check size={14} /><span className={isFeatureOn('batchEntry') ? undefined : 'hidden sm:inline'}>{batchMode ? '退出批量' : '批量操作'}</span></button>
               <button onClick={() => setShowMatchPanel(true)} className="inline-flex items-center gap-1.5 px-2 sm:px-3 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-medium border border-purple-200 text-purple-700 hover:bg-purple-50 transition-colors"><Sparkles size={14} /><span className="hidden sm:inline">智能匹配</span></button>
               <button className="flex items-center gap-1.5 bg-primary text-primary-foreground px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg text-xs sm:text-sm font-medium hover:bg-primary/90 transition-colors" onClick={() => setShowCreateDialog(true)}><Plus className="w-4 h-4" /> <span className="hidden sm:inline">新建任务</span></button>
             </div>
           </div>
 
       {saveTemplateRoots && <SaveAsTemplateModal roots={saveTemplateRoots} onClose={() => setSaveTemplateRoots(null)} />}
-          {batchOn && batchMode && (batchOps.selected.length > 0 || batchOps.undo || batchOps.notice) && (
+          {batchOps.toolbarVisible && (
+            <div className="sticky top-0 z-20 -mx-1 px-1 bg-background py-1" data-testid="batch-toolbar-wrap">
             <BatchToolbar
               kind="task" selected={batchOps.selected} onSaveAsTemplate={isFeatureOn('itemTpl') ? () => setSaveTemplateRoots(batchOps.selected.map(x => ({ kind: 'task', id: x.id }))) : undefined} slice={state} members={activeMembers}
               canEdit={can('tasks_edit')} canDelete={can('tasks_delete')}
-              undo={batchOps.undo} notice={batchOps.notice}
+              undo={batchOps.undo} notice={batchOps.notice} hintWhenEmpty={batchMode}
               onRun={batchOps.run} onUndo={batchOps.undoLast} onClear={batchOps.clearSelection} onNotice={batchOps.showNotice}
             />
+            </div>
           )}
 
           <div className={cn('flex items-center gap-2 overflow-x-auto pb-1 -mx-1 px-1 transition-opacity', viewPending && 'opacity-50')}>
@@ -357,6 +392,22 @@ export default function Tasks() {
               return <button key={v.id} className={cn('px-3 py-1.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap flex-shrink-0 flex items-center gap-1.5', (mobileViewFallback ? 'list' : viewMode) === v.id ? 'bg-primary text-primary-foreground' : 'bg-muted hover:bg-muted/80 text-muted-foreground')} onClick={() => startViewTransition(() => chooseViewMode(v.id as ViewMode))}>{Icon && <Icon size={14} />}{v.label}</button>;
             })}
           </div>
+          {/* 手机端四象限和清单视图的范围：今天 / 近 7 天 / 全部，选过的会记住 */}
+          {applyQuadRange && (
+            <div className="flex items-center gap-1.5 mt-2" role="group" aria-label="显示范围" data-testid="quad-range">
+              <span className="text-xs text-muted-foreground">范围</span>
+              {QUAD_RANGES.map(r => (
+                <button
+                  type="button"
+                  key={r.key}
+                  data-testid={`quad-range-${r.key}`}
+                  aria-pressed={quadRange === r.key}
+                  onClick={() => { saveQuadRange(r.key); setQuadRangeState(r.key); }}
+                  className={cn('px-3 py-1.5 rounded-lg text-xs font-medium min-h-[44px] border transition-colors cursor-pointer', quadRange === r.key ? 'bg-primary text-primary-foreground border-primary' : 'bg-card border-border text-muted-foreground hover:bg-muted')}
+                >{r.label}</button>
+              ))}
+            </div>
+          )}
 
           <div className="bg-card rounded-xl border border-border p-2.5 md:p-3 flex items-center gap-2 flex-wrap">
             <Filter size={14} className="text-muted-foreground flex-shrink-0" />
@@ -421,6 +472,14 @@ export default function Tasks() {
               getMemberName: getName,
               getQuadrantForPriority,
               handleDropToQuadrant,
+              // 四象限的新样式、手机端的滑动和象限里的加号（两个分项开关打开且在手机上时）
+              quadNewStyle: qHomeOn,
+              quadGestures: qHomeOn && gestOn && isMobile,
+              quadShowAdd: qHomeOn && gestOn && isMobile,
+              quadCanEdit: can('tasks_edit'),
+              quadCanDelete: can('tasks_delete'),
+              todayISO: getTodayStr(),
+              onAddToQuadrant: (priority: Task['priority']) => { setQuadPreset({ priority }); setShowCreateDialog(true); },
               onOpenDetail: (task: Task) => setDetailItem({ type: 'task', id: task.id }),
             };
             return (

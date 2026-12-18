@@ -34,6 +34,8 @@ import { useBatchOps, useShowDonePref } from '@/components/batch/useBatchOps';
 import { useRowSelection } from '@/components/batch/useRowSelection';
 import { BatchToolbar } from '@/components/batch/BatchToolbar';
 import { BatchListControls } from '@/components/batch/BatchListControls';
+import { useBatchLongPress } from '@/components/batch/useBatchLongPress';
+import { setBatchModeActive } from '@/lib/mobileUiState';
 
 export default function Projects() {
   const { state, dispatch } = useStore();
@@ -87,6 +89,8 @@ export default function Projects() {
   const [searchQuery, setSearchQuery] = useState('');
   const [showPersonPicker, setShowPersonPicker] = useState(false);
   const [batchMode, setBatchMode] = useState(false);
+  // 通知手机端壳层：批量模式下暂时隐藏悬浮的新建按钮（「手机端快捷操作」打开时）
+  useEffect(() => { setBatchModeActive(batchMode && isFeatureOn('mGest')); return () => setBatchModeActive(false); }, [batchMode]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [batchStatus, setBatchStatus] = useState('');
   const [batchLeader, setBatchLeader] = useState('');
@@ -196,7 +200,10 @@ export default function Projects() {
     enabled: batchOn, kind: 'project', slice: state, dispatch,
     canEdit: can('projects_edit'), canDelete: can('projects_delete'),
     batchMode, selectedIds, setSelectedIds, visibleItems: filteredProjects,
+    ownerId: state.currentUser?.id, teamId: state.currentTeamId,
   });
+  // 手机上长按一个项目：进入批量模式并选中这一条（「批量操作入口改进」打开时）
+  const longPressRef = useBatchLongPress(id => { setBatchMode(true); setSelectedIds(new Set([id])); }, batchOn && isFeatureOn('batchEntry'));
 
   const toggleSelectAll = useCallback(() => {
     if (selectedIds.size === filteredProjects.length) setSelectedIds(new Set());
@@ -236,7 +243,7 @@ export default function Projects() {
   const createMethod = layout === 'optimized' ? getMethod(createMethodId) : undefined;
 
   return (
-    <div className="p-4 md:p-6 max-w-7xl mx-auto space-y-6 animate-fade-in">
+    <div ref={longPressRef} className="p-4 md:p-6 max-w-7xl mx-auto space-y-6 animate-fade-in">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-bold">项目中心</h2>
@@ -268,20 +275,22 @@ export default function Projects() {
               <button className="text-xs px-2 py-1 text-muted-foreground hover:text-foreground" onClick={() => setSelectedIds(new Set())}>清空</button>
             </div>
           )}
-          <button onClick={() => { setBatchMode(!batchMode); setSelectedIds(new Set()); setBatchStatus(''); setBatchLeader(''); }} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium border transition-colors ${batchMode ? 'bg-primary text-primary-foreground border-primary' : 'border-border hover:bg-muted'}`}><Check size={14} /><span className="hidden sm:inline">{batchMode ? '退出批量' : '批量操作'}</span></button>
+          <button onClick={() => { setBatchMode(!batchMode); setSelectedIds(new Set()); setBatchStatus(''); setBatchLeader(''); }} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium border transition-colors ${batchMode ? 'bg-primary text-primary-foreground border-primary' : 'border-border hover:bg-muted'}`}><Check size={14} /><span className={isFeatureOn('batchEntry') ? undefined : 'hidden sm:inline'}>{batchMode ? '退出批量' : '批量操作'}</span></button>
           <button onClick={() => setShowCreateDialog(true)} className="inline-flex items-center gap-2 bg-primary text-primary-foreground px-4 py-2 rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors"><Plus size={16} /> 新建项目</button>
           <AiActionButton label="AI项目规划" onClick={() => setShowAIFlow(true)} />
         </div>
       </div>
 
       {saveTemplateRoots && <SaveAsTemplateModal roots={saveTemplateRoots} onClose={() => setSaveTemplateRoots(null)} />}
-      {batchOn && batchMode && (batchOps.selected.length > 0 || batchOps.undo || batchOps.notice) && (
+      {batchOps.toolbarVisible && (
+        <div className="sticky top-0 z-20 -mx-1 px-1 bg-background py-1" data-testid="batch-toolbar-wrap">
         <BatchToolbar
           kind="project" selected={batchOps.selected} onSaveAsTemplate={isFeatureOn('itemTpl') ? () => setSaveTemplateRoots(batchOps.selected.map(x => ({ kind: 'project', id: x.id }))) : undefined} slice={state} members={activeMembers}
           canEdit={can('projects_edit')} canDelete={can('projects_delete')}
-          undo={batchOps.undo} notice={batchOps.notice}
+          undo={batchOps.undo} notice={batchOps.notice} hintWhenEmpty={batchMode}
           onRun={batchOps.run} onUndo={batchOps.undoLast} onClear={batchOps.clearSelection} onNotice={batchOps.showNotice}
         />
+        </div>
       )}
 
       <ViewModeSwitch items={viewRegistry.getAll(PROJECTS_VIEW_NS).filter(v => !isMobile || MOBILE_SUPPORTED_VIEWS.includes(v.id as ViewMode)).map(v => ({ value: v.id, label: v.label, icon: v.icon }))} value={mobileViewFallback ? 'list' : viewMode} onChange={v => startViewTransition(() => setViewMode(v as ViewMode))} />

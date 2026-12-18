@@ -27,7 +27,7 @@ export function initSentry() {
     replaysSessionSampleRate: 0, // No session replays by default
     replaysOnErrorSampleRate: 1.0, // 100% on error
     environment: import.meta.env.MODE || 'production',
-    release: 'tbh@' + (import.meta.env.VITE_APP_VERSION || 'dev'),
+    release: 'tbh@' + (typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__ ? __APP_VERSION__ : 'dev'),
     beforeSend(event) {
       // Don't send events in development
       if (import.meta.env.DEV) return null;

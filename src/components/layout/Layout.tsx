@@ -40,6 +40,8 @@ import type { InboxItem } from '@/lib/inboxModel';
 import { requestOpenDetail, type DetailItemType } from '@/lib/openDetail';
 import { ADMIN_ONLY_PAGES, canOpenPage, canUseTeamFeatures } from '@/lib/assistant/scope';
 import { useOverdueReminders } from '@/hooks/useOverdueReminders';
+import { useTaskNavBadge } from '@/hooks/useTaskNavBadge';
+import { VersionInfo } from '@/components/VersionInfo';
 import { ReminderSection } from '@/components/ReminderSection';
 import { PersonalScopePill } from '@/components/assistant/DataRangeSwitch';
 import { OperationToast } from '@/components/OperationToast';
@@ -367,6 +369,8 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
   // 被「稍后提醒」「忽略」或点过「全部已读」之后不再计数（规则见 lib/sidebarReminders）。
   // 「逾期提醒」开关关闭后恢复原来的角标；手机端外壳用的是同一个钩子，两端的角标一致
   const { remindersOn, reminderItems, overdueCount, markAllRead: handleMarkAllRead, snoozeReminder: handleSnoozeReminder, dismissReminder: handleDismissReminder } = useOverdueReminders();
+  // 侧栏「任务中心」上的数字：与手机端底部「任务」是同一个数（「手机端快捷操作与任务数量」开关决定显示哪一种）
+  const taskNavBadge = useTaskNavBadge(overdueCount);
   // 目标、项目中心的角标是「进行中的数量」，不是提醒，也不能处理：默认不显示，可以在「新功能开关」里打开
   const sideCounts = isFeatureOn('sideCounts');
   const activeGoalsCount = useMemo(() => state.goals.filter(g => !isItemDeleted(g) && g.status === 'in_progress').length, [state.goals]);
@@ -881,8 +885,8 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
               {!sidebarNarrow && !sidebarCollapsed && item.page === 'dashboard' && unreadCount > 0 && (
                 <span className="ml-auto bg-primary text-white text-[10px] px-1.5 py-0.5 rounded-full min-w-[18px] text-center">{unreadCount}</span>
               )}
-              {!sidebarNarrow && !sidebarCollapsed && item.page === 'tasks' && overdueCount > 0 && (
-                <span className="ml-auto bg-destructive text-white text-[10px] px-1.5 py-0.5 rounded-full min-w-[18px] text-center">{overdueCount}</span>
+              {!sidebarNarrow && !sidebarCollapsed && item.page === 'tasks' && taskNavBadge > 0 && (
+                <span className="ml-auto bg-destructive text-white text-[10px] px-1.5 py-0.5 rounded-full min-w-[18px] text-center">{taskNavBadge}</span>
               )}
               {!sidebarNarrow && !sidebarCollapsed && item.page === 'projects' && sideCounts && activeProjectsCount > 0 && (
                 <span className="ml-auto bg-emerald-500 text-white text-[10px] px-1.5 py-0.5 rounded-full min-w-[18px] text-center">{activeProjectsCount}</span>
@@ -937,6 +941,8 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
                   <span className={`text-xs ${connectionLabelClass(connectionMode)}`}>{connectionLabel(connectionMode, offlineWrites, healthForLabel)}</span>
                 </div>
               )}
+              {/* 版本号与检查更新（「版本号与检查更新」开关打开时显示） */}
+              {isFeatureOn('verInfo') && <VersionInfo tone="sidebar" />}
               {(() => {
                 const level = computeUserLevel();
                 const desc = getLevelDescription(level);
@@ -1118,9 +1124,9 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
                           {unreadCount > 9 ? '9+' : unreadCount}
                         </span>
                       )}
-                      {item.page === 'tasks' && overdueCount > 0 && (
+                      {item.page === 'tasks' && taskNavBadge > 0 && (
                         <span className="absolute -top-1 -right-2 min-w-[14px] h-[14px] flex items-center justify-center text-[9px] font-bold text-white bg-destructive rounded-full px-0.5">
-                          {overdueCount > 9 ? '9+' : overdueCount}
+                          {taskNavBadge > 9 ? '9+' : taskNavBadge}
                         </span>
                       )}
                     </div>

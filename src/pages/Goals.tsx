@@ -36,6 +36,8 @@ import { useBatchOps, useShowDonePref } from '@/components/batch/useBatchOps';
 import { useRowSelection } from '@/components/batch/useRowSelection';
 import { BatchToolbar } from '@/components/batch/BatchToolbar';
 import { BatchListControls } from '@/components/batch/BatchListControls';
+import { useBatchLongPress } from '@/components/batch/useBatchLongPress';
+import { setBatchModeActive } from '@/lib/mobileUiState';
 
 export default function Goals() {
   const { state, dispatch } = useStore();
@@ -82,6 +84,8 @@ export default function Goals() {
   const [customRepeatWeeks, setCustomRepeatWeeks] = useState(0);
 
   const [batchMode, setBatchMode] = useState(false);
+  // 通知手机端壳层：批量模式下暂时隐藏悬浮的新建按钮（「手机端快捷操作」打开时）
+  useEffect(() => { setBatchModeActive(batchMode && isFeatureOn('mGest')); return () => setBatchModeActive(false); }, [batchMode]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [batchStatus, setBatchStatus] = useState('');
   const [batchAssignee, setBatchAssignee] = useState('');
@@ -144,7 +148,10 @@ export default function Goals() {
     enabled: batchOn, kind: 'goal', slice: state, dispatch,
     canEdit: can('goals_edit'), canDelete: can('goals_delete'),
     batchMode, selectedIds, setSelectedIds, visibleItems: filteredGoals,
+    ownerId: state.currentUser?.id, teamId: state.currentTeamId,
   });
+  // 手机上长按一个目标：进入批量模式并选中这一条（「批量操作入口改进」打开时）
+  const longPressRef = useBatchLongPress(id => { setBatchMode(true); setSelectedIds(new Set([id])); }, batchOn && isFeatureOn('batchEntry'));
 
   // P3#11 fix: reset focusedId when it's no longer in the filtered list
   useEffect(() => {
@@ -311,7 +318,7 @@ export default function Goals() {
   const TIME_LABELS: Record<string, string> = { all: '时间', today: '今天', this_week: '本周', this_month: '本月', this_quarter: '本季度' };
 
   return (
-    <div className={cn('h-full animate-fade-in transition-all duration-300', detailItem ? 'flex' : 'flex flex-col p-4 md:p-6 space-y-6')}>
+    <div ref={longPressRef} className={cn('h-full animate-fade-in transition-all duration-300', detailItem ? 'flex' : 'flex flex-col p-4 md:p-6 space-y-6')}>
       <div className={cn(detailItem ? 'flex-1 min-w-0 overflow-y-auto p-4 md:p-6 space-y-6' : '')}>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -357,7 +364,7 @@ export default function Goals() {
           {!showKpi && (
           <button onClick={() => { setBatchMode(!batchMode); setSelectedIds(new Set()); setBatchStatus(''); setBatchAssignee(''); }} className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium border transition-colors ${batchMode ? 'bg-primary/10 border-primary text-primary' : 'border-border hover:bg-muted'}`}>
             <Check size={14} />
-            <span className="hidden sm:inline">{batchMode ? '退出批量' : '批量操作'}</span>
+            <span className={isFeatureOn('batchEntry') ? undefined : 'hidden sm:inline'}>{batchMode ? '退出批量' : '批量操作'}</span>
           </button>
           )}
           <button onClick={() => setShowCreateDialog(true)} className="inline-flex items-center gap-2 bg-primary text-primary-foreground px-4 py-2 rounded-lg text-sm font-medium hover:bg-primary/90 transition-colors">
@@ -370,13 +377,15 @@ export default function Goals() {
       </div>
 
       {saveTemplateRoots && <SaveAsTemplateModal roots={saveTemplateRoots} onClose={() => setSaveTemplateRoots(null)} />}
-      {batchOn && !showKpi && batchMode && (batchOps.selected.length > 0 || batchOps.undo || batchOps.notice) && (
+      {batchOps.toolbarVisible && !showKpi && (
+        <div className="sticky top-0 z-20 -mx-1 px-1 bg-background py-1" data-testid="batch-toolbar-wrap">
         <BatchToolbar
           kind="goal" selected={batchOps.selected} onSaveAsTemplate={isFeatureOn('itemTpl') ? () => setSaveTemplateRoots(batchOps.selected.map(x => ({ kind: 'goal', id: x.id }))) : undefined} slice={state} members={activeMembers}
           canEdit={can('goals_edit')} canDelete={can('goals_delete')}
-          undo={batchOps.undo} notice={batchOps.notice}
+          undo={batchOps.undo} notice={batchOps.notice} hintWhenEmpty={batchMode}
           onRun={batchOps.run} onUndo={batchOps.undoLast} onClear={batchOps.clearSelection} onNotice={batchOps.showNotice}
         />
+        </div>
       )}
 
       {/* 优化布局专属：标题区下方的「目标 | 指标」切换。现有布局下不渲染 */}

@@ -79,6 +79,7 @@ export function useDemoBatch<T extends DemoBatchRow>(kind: BatchKind, list: T[],
     // 撤销时要对比操作前后的全部事项（例如完成目标时，下面的项目和任务会被一并完成），所以传入完整的状态
     slice: state, dispatch, canEdit, canDelete,
     batchMode, selectedIds, setSelectedIds, visibleItems: shown.visible,
+    ownerId: state.currentUser?.id, teamId: state.currentTeamId,
   });
   const toggleBatchMode = useCallback(() => {
     setBatchMode(prev => !prev);
@@ -131,14 +132,15 @@ export function DemoBatchHead<T extends DemoBatchRow>({ batch }: { batch: DemoBa
 
 /**
  * 批量模式下的操作栏：勾选了事项，或者刚做完一次操作（可以撤销、有一条说明）时显示。
- * 其他时候（包括开关关闭、没有进入批量模式时）不渲染任何内容。
+ * 「批量操作入口改进」打开时，进入批量模式就显示，没有勾选时带一句提示。
+ * 其他时候（包括开关关闭）不渲染任何内容。
  */
 export function DemoBatchToolbar<T extends DemoBatchRow>({ batch }: { batch: DemoBatch<T> }) {
   const { ops } = batch;
-  if (!(batch.on && batch.batchMode && (ops.selected.length > 0 || ops.undo || ops.notice))) return null;
+  if (!(batch.on && ops.toolbarVisible)) return null;
   return (
     // 应用原有的界面：与「打开完整页面」的内容一样放在 .dl-legacy 里，颜色变量才是应用自己的（见 DemoShellBase.css）
-    <div className="dl-legacy" style={{ marginBottom: 12 }}>
+    <div className="dl-legacy sticky top-0 z-20 bg-background" style={{ marginBottom: 12 }} data-testid="batch-toolbar-wrap">
       <BatchToolbar
         kind={batch.kind}
         selected={ops.selected}
@@ -148,6 +150,7 @@ export function DemoBatchToolbar<T extends DemoBatchRow>({ batch }: { batch: Dem
         canDelete={batch.canDelete}
         undo={ops.undo}
         notice={ops.notice}
+        hintWhenEmpty={batch.batchMode}
         onRun={ops.run}
         onUndo={ops.undoLast}
         onClear={ops.clearSelection}

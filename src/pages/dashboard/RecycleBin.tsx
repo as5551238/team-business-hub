@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useStore } from '@/store/useStore';
 import { activeGoals, activeProjects, activeTasks, deletedGoals, deletedProjects, deletedTasks } from '@/store/shared';
+import { isFeatureOn } from '@/lib/assistant/core';
+import { hasPermission } from '@/store/reducer';
 import { Trash2, RotateCcw, Target, FolderKanban, CheckSquare, ChevronDown, ChevronRight, AlertTriangle } from 'lucide-react';
 
 export function RecycleBin() {
@@ -23,6 +25,23 @@ export function RecycleBin() {
     dispatch({ type: actionType, payload: id } as any);
   };
 
+  // 还能恢复的（没有超过 30 天的）事项。恢复动作本身不检查权限，这里按删除权限决定哪些可以恢复：
+  // 与删除一样，有哪一类事项的删除权限才能恢复哪一类
+  const me = state.currentUser?.id || '';
+  const restorableGoals = hasPermission(state, me, 'goals_delete') ? delGoals.filter(g => !isExpired(g.deletedAt)) : [];
+  const restorableProjects = hasPermission(state, me, 'projects_delete') ? delProjects.filter(p => !isExpired(p.deletedAt)) : [];
+  const restorableTasks = hasPermission(state, me, 'tasks_delete') ? delTasks.filter(t => !isExpired(t.deletedAt)) : [];
+  const restorableCount = restorableGoals.length + restorableProjects.length + restorableTasks.length;
+
+  /** 一键恢复回收站里所有还能恢复的目标、项目和任务。按目标、项目、任务的顺序恢复 */
+  const handleRestoreAll = () => {
+    restorableGoals.forEach(g => handleRestore('goal', g.id));
+    restorableProjects.forEach(p => handleRestore('project', p.id));
+    restorableTasks.forEach(t => handleRestore('task', t.id));
+  };
+
+  const restoreAllOn = isFeatureOn('batchEntry');
+
   return (
     <div className="bg-card dark:bg-gray-800 rounded-xl border border-amber-200 dark:border-amber-800 overflow-hidden">
       <button
@@ -42,6 +61,19 @@ export function RecycleBin() {
           <div className="flex items-center gap-2 text-xs text-amber-700 dark:text-amber-400 mb-3">
             <AlertTriangle size={14} />
             <span>删除后30天内可恢复，超期将自动清除</span>
+            {restoreAllOn && restorableCount > 0 && (
+              <>
+                <span className="text-muted-foreground" data-testid="recycle-restore-hint">恢复后，原来放在它下面的任务和项目不会自动归回，需要在任务里重新选择所属项目或目标。</span>
+                <button
+                  type="button"
+                  data-testid="recycle-restore-all"
+                  onClick={handleRestoreAll}
+                  className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-indigo-300 bg-indigo-50 text-indigo-700 px-3 py-1.5 min-h-[44px] text-sm font-semibold hover:bg-indigo-100 cursor-pointer"
+                >
+                  <RotateCcw size={14} /> 全部恢复（{restorableCount}）
+                </button>
+              </>
+            )}
           </div>
 
           {delGoals.map(g => (

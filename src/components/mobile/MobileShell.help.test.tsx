@@ -33,6 +33,8 @@ beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
   setMaster(true);
+  // 这个文件从「我的」等页面开始验证；「四象限新样式与手机端四象限首页」打开时，打开应用会直接进入「任务」，这里按关闭验证
+  setFeature('qHome', false);
   setFeature('help', true);
   mockState = ensureAppStateDefaults({ members: [MEMBER], currentUser: MEMBER, viewingMemberId: 'li', currentTeamId: '__default__' } as AppState);
 });

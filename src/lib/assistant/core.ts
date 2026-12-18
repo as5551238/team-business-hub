@@ -8,9 +8,9 @@
 import { useSyncExternalStore } from 'react';
 import { toLocalDateISO } from '@/lib/localDate';
 
-export type FeatureKey = 'greet' | 'prio' | 'align' | 'prog' | 'succ' | 'grow' | 'ext' | 'biz' | 'agents' | 'login' | 'greetPlus' | 'layers' | 'rhythm' | 'focus' | 'qcase' | 'tpl' | 'help' | 'batch' | 'wbmerge' | 'acpwd' | 'qshare' | 'appearance' | 'sideCounts' | 'reminders' | 'itemTpl' | 'syncStatus' | 'aiQuota' | 'errReport' | 'teamMemory' | 'teamBackup';
+export type FeatureKey = 'greet' | 'prio' | 'align' | 'prog' | 'succ' | 'grow' | 'ext' | 'biz' | 'agents' | 'login' | 'greetPlus' | 'layers' | 'rhythm' | 'focus' | 'qcase' | 'tpl' | 'help' | 'batch' | 'wbmerge' | 'acpwd' | 'qshare' | 'appearance' | 'sideCounts' | 'reminders' | 'itemTpl' | 'syncStatus' | 'aiQuota' | 'errReport' | 'teamMemory' | 'teamBackup' | 'qHome' | 'mGest' | 'batchEntry' | 'verInfo';
 
-export const FEATURE_KEYS: readonly FeatureKey[] = ['greet', 'prio', 'align', 'prog', 'succ', 'grow', 'ext', 'biz', 'agents', 'login', 'greetPlus', 'layers', 'rhythm', 'focus', 'qcase', 'tpl', 'help', 'batch', 'wbmerge', 'acpwd', 'qshare', 'appearance', 'sideCounts', 'reminders', 'itemTpl', 'syncStatus', 'aiQuota', 'errReport', 'teamMemory', 'teamBackup'];
+export const FEATURE_KEYS: readonly FeatureKey[] = ['greet', 'prio', 'align', 'prog', 'succ', 'grow', 'ext', 'biz', 'agents', 'login', 'greetPlus', 'layers', 'rhythm', 'focus', 'qcase', 'tpl', 'help', 'batch', 'wbmerge', 'acpwd', 'qshare', 'appearance', 'sideCounts', 'reminders', 'itemTpl', 'syncStatus', 'aiQuota', 'errReport', 'teamMemory', 'teamBackup', 'qHome', 'mGest', 'batchEntry', 'verInfo'];
 
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
   greet: '开场问候',
@@ -41,23 +41,42 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   syncStatus: '连接状态细分显示（实时 / 仅轮询 / 离线）',
   aiQuota: 'AI 每日次数上限（每台设备每天 100 次）',
   errReport: '线上错误上报（上报地址由构建配置提供）',
-  teamMemory: '团队共同记忆上云（团队原则、团队 Agent、业务闭环；需要云端已建好数据表）',
+  teamMemory: '团队共同记忆上云（团队原则、团队 Agent、业务闭环）',
   teamBackup: '个人成长备份（导出、导入本人的成长数据）',
+  qHome: '四象限新样式与手机端四象限首页（打开后直接进入任务四象限）',
+  mGest: '手机端快捷操作与任务数量（悬浮新建按钮、滑动、长按；底部「任务」和侧栏「任务中心」显示今天待处理的数量）',
+  batchEntry: '批量操作入口改进（带文字的按钮、醒目的全选、进入批量模式就出现的操作栏、回收站全部恢复、撤销保留 24 小时）',
+  verInfo: '版本号与检查更新',
 };
 
 const FLAGS_KEY = 'tbh-assistant-features';
 const MASTER_KEY = 'tbh-assistant-master';
+/** 默认关闭的分项：它们不是提醒，或者会限制原有行为，需要本人打开 */
+const DEFAULT_OFF: ReadonlyArray<FeatureKey> = ['sideCounts', 'aiQuota'];
+/** 默认值的版本号。调过默认值之后，已保存过旧状态的设备按下面的一次性更新处理 */
+const DEFAULTS_VERSION_KEY = 'tbh-assistant-defaults-version';
+const DEFAULTS_VERSION = 2;
 
 export interface FeatureState { master: boolean; on: Record<FeatureKey, boolean> }
 
 function load(): FeatureState {
   const on = {} as Record<FeatureKey, boolean>;
-  // 默认全部开启；下面几项例外，默认关闭：「侧栏显示进行中的目标、项目数量」（它们不是提醒，容易被误认为未处理的提醒）、
-  // 「AI 每日次数上限」「线上错误上报」「团队共同记忆上云」（会改变原有行为或涉及把数据保存到云端，需要本人打开）
-  for (const k of FEATURE_KEYS) on[k] = k !== 'sideCounts' && k !== 'aiQuota' && k !== 'errReport' && k !== 'teamMemory' && k !== 'teamBackup';
+  // 默认全部开启，只有 DEFAULT_OFF 里的几项例外
+  for (const k of FEATURE_KEYS) on[k] = !DEFAULT_OFF.includes(k);
   try {
     const raw = localStorage.getItem(FLAGS_KEY);
-    if (raw) { const parsed = JSON.parse(raw); if (parsed && typeof parsed === 'object') for (const k of FEATURE_KEYS) if (typeof parsed[k] === 'boolean') on[k] = parsed[k]; }
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') for (const k of FEATURE_KEYS) if (typeof parsed[k] === 'boolean') on[k] = parsed[k];
+      // 一次性更新（默认值第 2 版，2026-12-18）：「线上错误上报」「团队共同记忆上云」「个人成长备份」由默认关闭改为默认打开。
+      // 旧状态里这三项保存的是 false，这里改为打开并重新保存；之后仍然可以在管理中心手动关闭。
+      const savedVersion = Number(localStorage.getItem(DEFAULTS_VERSION_KEY) || '1');
+      if (savedVersion < DEFAULTS_VERSION) {
+        for (const k of ['errReport', 'teamMemory', 'teamBackup'] as FeatureKey[]) on[k] = true;
+        localStorage.setItem(FLAGS_KEY, JSON.stringify(on));
+      }
+    }
+    localStorage.setItem(DEFAULTS_VERSION_KEY, String(DEFAULTS_VERSION));
   } catch { /* 忽略损坏的存储 */ }
   let master = true;
   try { master = localStorage.getItem(MASTER_KEY) !== '0'; } catch { /* ignore */ }

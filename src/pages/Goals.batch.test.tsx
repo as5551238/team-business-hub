@@ -83,11 +83,12 @@ describe('目标管理：显示已完成', () => {
 });
 
 describe('目标管理：批量操作', () => {
-  it('进入批量模式后有「全选」和操作栏，列出六种操作', async () => {
+  it('进入批量模式后有「全选」；操作栏立刻出现并提示先勾选，勾选事项后列出六种操作', async () => {
     await openPage();
     await enterBatch();
     expect(selectAllBox()).toBeTruthy();
-    expect(screen.queryByTestId('batch-bar')).toBeNull();
+    expect(screen.getByTestId('batch-hint').textContent).toBe('勾选目标后可以操作');
+    expect(screen.queryByTestId('batch-selected-count')).toBeNull();
     fireEvent.click(selectAllBox());
     expect(screen.getByTestId('batch-selected-count').textContent).toBe('已选 2 项');
     for (const name of OPS) expect(op(name)).toBeTruthy();

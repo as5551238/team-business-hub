@@ -18,6 +18,7 @@ import { requestNotificationPermission, isNotificationSupported } from '@/lib/br
 import { loadPolicy, savePolicy, type NotifyPolicy } from '@/lib/notificationPolicy';
 import { Target, FolderKanban, BookOpen, BarChart3, Settings, ShieldCheck, Sun, Moon, Bell, BellOff, ChevronRight, Sparkles, Workflow, Bot, Sprout, CircleHelp } from 'lucide-react';
 import { useAssistantFeatures } from '@/lib/assistant/core';
+import { VersionInfo } from '@/components/VersionInfo';
 import { GrowthDrawer } from '@/components/assistant/AssistantPanels';
 import { canOpenPage } from '@/lib/assistant/scope';
 
@@ -126,6 +127,12 @@ export function MobileMe({ onNavigate, onOpenAssistant }: Props) {
               <ChevronRight size={16} className="text-muted-foreground/50" />
             </button>
           ))}
+          {/* 版本号与检查更新（「版本号与检查更新」开关打开时显示） */}
+          {features.master && features.on.verInfo && (
+            <div className="p-2" data-testid="mobile-version-info">
+              <VersionInfo />
+            </div>
+          )}
         </div>
       </section>
 

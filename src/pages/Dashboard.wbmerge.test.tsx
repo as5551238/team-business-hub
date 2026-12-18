@@ -373,8 +373,11 @@ describe('「我的今日」的内容', () => {
     expect(within(sections).getByText('团队文档').closest('a')?.getAttribute('href')).toBe(BOOKMARK.url);
     expect(within(sections).getByText(/任务tomorrow/)).toBeTruthy();
     fireEvent.click(within(sections).getByText('回收站'));
-    // 回收站里两条已删除的任务都可以恢复
-    expect(within(sections).getAllByRole('button', { name: /恢复/ })).toHaveLength(2);
+    // 回收站里两条已删除的任务都可以逐条恢复；「批量操作入口改进」打开时还有一个「全部恢复」
+    expect(within(sections).getAllByRole('button', { name: /^恢复$/ })).toHaveLength(2);
+    // 「全部恢复」只对有删除权限的成员显示（规则见 RecycleBin.restore.test）
+    const restoreAll = within(sections).queryByTestId('recycle-restore-all');
+    if (restoreAll) expect(restoreAll.textContent).toContain('全部恢复（2）');
 
     fireEvent.click(toggle);
     expect(screen.queryByTestId('merged-other-sections')).toBeNull();

@@ -374,7 +374,20 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
     if (viewMode === 'trash') {
       return (
         <div className="w-full sm:w-[240px] border-r border-border overflow-y-auto flex-shrink-0">
-          <div className="px-3 py-2 text-xs font-semibold text-muted-foreground border-b border-border bg-muted/20 sticky top-0">回收站（{trashNotes.length}）· 30天后自动清理</div>
+          <div className="px-3 py-2 text-xs font-semibold text-muted-foreground border-b border-border bg-muted/20 sticky top-0 flex items-center gap-2">
+            <span className="flex-1">回收站（{trashNotes.length}）· 30天后自动清理</span>
+            {/* 「批量操作入口改进」打开时，可以一键恢复回收站里的全部笔记 */}
+            {features.master && features.on.batchEntry && trashNotes.length > 0 && (
+              <button
+                type="button"
+                data-testid="notes-restore-all"
+                onClick={() => trashNotes.forEach(note => restoreNote(note.id))}
+                className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 text-primary px-2.5 py-1 min-h-[44px] text-xs font-semibold hover:bg-primary/20 cursor-pointer"
+              >
+                <RotateCcw size={12} /> 全部恢复
+              </button>
+            )}
+          </div>
           {trashNotes.length === 0 && <div className="p-4 text-sm text-muted-foreground text-center">回收站为空</div>}
           {trashNotes.map(note => (
             <div key={note.id} className="px-3 py-2.5 border-b border-border/50 hover:bg-muted/30">

@@ -1,10 +1,11 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { rankPriorities, isMainCategory, normalizeCategory, computeAlignment, computeWins, setMainCategories, DEFAULT_MAIN_CATEGORIES } from './priorities';
 import { pickQuote, inferContext, shouldShowGreeting, markGreetingSeen, type GreetingSettings, QUOTES, QUOTE_LIBS } from './greeting';
 import { getFeatureState, setFeature, setMaster, isFeatureOn, FEATURE_KEYS, FEATURE_LABELS } from './core';
 
 const ALL: GreetingSettings = { libs: QUOTE_LIBS.map(l => l.k), frequency: 'daily' };
 const T = '2026-12-04'; // 周五
+const FLAGS = 'tbh-assistant-features';
 
 beforeEach(() => { localStorage.clear(); setMainCategories(DEFAULT_MAIN_CATEGORIES); });
 
@@ -26,8 +27,52 @@ describe('功能开关', () => {
   it('开关设置会被保存', () => {
     setFeature('grow', false);
     expect(getFeatureState().on.grow).toBe(false);
-    expect(JSON.parse(localStorage.getItem('tbh-assistant-features') || '{}').grow).toBe(false);
+    expect(JSON.parse(localStorage.getItem(FLAGS) || '{}').grow).toBe(false);
     setFeature('grow', true);
+  });
+});
+
+describe('功能开关的默认值（2026-12-18 调整）', () => {
+  /** 开关在模块加载时读取本机保存的状态，所以每种情况都要重新加载模块 */
+  async function freshFlags() {
+    vi.resetModules();
+    const mod = await import('./core');
+    return { state: mod.getFeatureState(), keys: mod.FEATURE_KEYS };
+  }
+
+  it('新设备上，线上错误上报、团队共同记忆上云、个人成长备份默认打开；只有侧栏数量和 AI 次数上限默认关闭', async () => {
+    const { state, keys } = await freshFlags();
+    for (const k of keys) expect(state.on[k], k).toBe(k !== 'sideCounts' && k !== 'aiQuota');
+  });
+
+  it('旧设备保存过这三项为关闭的状态时，更新为打开并重新保存；之后手动关闭不再被改回', async () => {
+    const old: Record<string, boolean> = {};
+    for (const k of FEATURE_KEYS) old[k] = k !== 'sideCounts' && k !== 'aiQuota' && k !== 'errReport' && k !== 'teamMemory' && k !== 'teamBackup';
+    old.grow = false; // 与本次无关的个人选择应当保留
+    localStorage.setItem(FLAGS, JSON.stringify(old));
+    const first = await freshFlags();
+    expect(first.state.on.errReport).toBe(true);
+    expect(first.state.on.teamMemory).toBe(true);
+    expect(first.state.on.teamBackup).toBe(true);
+    expect(first.state.on.grow).toBe(false); // 不动其他开关
+    const saved = JSON.parse(localStorage.getItem(FLAGS) || '{}');
+    expect(saved.errReport).toBe(true);
+    expect(saved.teamMemory).toBe(true);
+    expect(saved.teamBackup).toBe(true);
+    // 用户之后手动关闭其中一项，再次加载时保持关闭
+    saved.teamBackup = false;
+    localStorage.setItem(FLAGS, JSON.stringify(saved));
+    const second = await freshFlags();
+    expect(second.state.on.teamBackup).toBe(false);
+    expect(second.state.on.errReport).toBe(true);
+  });
+
+  it('这次新增的四个开关默认打开，并且有中文说明', async () => {
+    const { state } = await freshFlags();
+    for (const k of ['qHome', 'mGest', 'batchEntry', 'verInfo'] as const) {
+      expect(state.on[k], k).toBe(true);
+      expect(FEATURE_LABELS[k].length).toBeGreaterThan(4);
+    }
   });
 });
 

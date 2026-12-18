@@ -48,6 +48,8 @@ export interface BatchToolbarProps {
   onNotice: (text: string) => void;
   /** 「存为模板」：由页面提供；不传时不显示这个按钮（例如「事项模板」开关关闭时） */
   onSaveAsTemplate?: () => void;
+  /** 还没有勾选任何事项时，是否在操作栏里显示「勾选后可以操作」的提示（「批量操作入口改进」打开、并且处在批量模式时为 true） */
+  hintWhenEmpty?: boolean;
 }
 
 type BatchDialog =
@@ -249,7 +251,7 @@ function BatchOpButton({ testId, icon, danger, onClick, children }: { testId: st
   );
 }
 
-export function BatchToolbar({ kind, selected, slice, members, canEdit, canDelete, undo, notice, onRun, onUndo, onClear, onNotice, onSaveAsTemplate }: BatchToolbarProps) {
+export function BatchToolbar({ kind, selected, slice, members, canEdit, canDelete, undo, notice, onRun, onUndo, onClear, onNotice, onSaveAsTemplate, hintWhenEmpty = false }: BatchToolbarProps) {
   const [dialog, setDialog] = useState<BatchDialog | null>(null);
 
   // 窗口打开时按 Esc 关闭
@@ -282,6 +284,10 @@ export function BatchToolbar({ kind, selected, slice, members, canEdit, canDelet
   return (
     <>
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2" data-testid="batch-bar" role="region" aria-label="批量操作">
+        {/* 「批量操作入口改进」打开时，进入批量模式就显示操作栏；还没有勾选时提示一句 */}
+        {selected.length === 0 && hintWhenEmpty && (
+          <span className="text-sm text-muted-foreground" data-testid="batch-hint">勾选{BATCH_KIND_LABEL[kind]}后可以操作</span>
+        )}
         {selected.length > 0 && <span className="text-sm font-medium" data-testid="batch-selected-count">已选 {selected.length} 项</span>}
         {selected.length > 0 && (
           <>
@@ -314,7 +320,7 @@ export function BatchToolbar({ kind, selected, slice, members, canEdit, canDelet
           onConfirm={() => { closeDialog(); onRun(dialog.plan); }}
         />
       )}
-      {dialog?.type === 'edit' && <BatchEditDialog kind={kind} selected={selected} members={members} onRun={onRun} onClose={closeDialog} />}
+      {dialog?.type === 'edit' && <BatchEditDialog kind={kind} selected={selected} members={members} onRun={plan => { closeDialog(); onRun(plan); }} onClose={closeDialog} />}
       {dialog?.type === 'status' && (
         <BatchStatusDialog
           kind={kind}
@@ -324,7 +330,7 @@ export function BatchToolbar({ kind, selected, slice, members, canEdit, canDelet
           onConfirm={plan => setDialog({ type: 'confirm', plan })}
         />
       )}
-      {dialog?.type === 'move' && <BatchMoveDialog kind={kind} selected={selected} slice={slice} onRun={onRun} onClose={closeDialog} />}
+      {dialog?.type === 'move' && <BatchMoveDialog kind={kind} selected={selected} slice={slice} onRun={plan => { closeDialog(); onRun(plan); }} onClose={closeDialog} />}
     </>
   );
 }
