@@ -9,12 +9,12 @@
  * 沿用了它「先确认、可撤销、有审计」的思路。
  */
 import { loadJSON, saveJSON, todayISO, uid } from './core';
-import { pushTeamData } from './teamCloud';
+import { pushTeamData, markLocalSaved, hasOwnContent } from './teamCloud';
 import { type LoopStore, type LoopState, daysInStage, setImprovements } from './loop';
 
 export type AgentTier = 'team' | 'module' | 'personal';
 export interface AgentTuning { persona: string; style: '简洁要点' | '详细说明' | '先结论后依据'; proactivity: '仅提醒' | '先草稿后由我决定' | '低风险事项代办'; focus: string[]; quietHours: string }
-export interface AgentDef { id: string; tier: AgentTier; name: string; role: string; ownerUserId?: string; goalId?: string; tuning: AgentTuning; createdAt: string }
+export interface AgentDef { /** 应用自动生成的（默认团队 Agent、补齐的模块 Agent）。是不是默认内容仍按名称、角色、配置判断 */ generated?: boolean; id: string; tier: AgentTier; name: string; role: string; ownerUserId?: string; goalId?: string; tuning: AgentTuning; createdAt: string }
 
 export interface Principle { id: string; title: string; desc: string }
 export const DEFAULT_PRINCIPLES: Principle[] = [
@@ -37,9 +37,12 @@ export function getPrinciples(): Principle[] {
   return list.length ? list : DEFAULT_PRINCIPLES;
 }
 export function savePrinciples(p: Principle[]): void {
+  // 这次保存是不是把自定义的原则改回了默认：只有这种明确的改动才上传一份「空记录」，其他设备随之恢复默认
+  const wasOwn = hasOwnContent('principles', loadJSON<unknown>(PRINCIPLES_KEY, null));
   saveJSON(PRINCIPLES_KEY, p);
+  markLocalSaved('principles');
   // 「团队共同记忆上云」打开时，再保存一份到云端（关闭时 pushTeamData 什么都不做）
-  void pushTeamData('principles', p);
+  void pushTeamData('principles', p, { explicit: wasOwn && !hasOwnContent('principles', p) });
 }
 
 export const ROLE_TEMPLATES: Record<string, Partial<AgentTuning> & { focus: string[] }> = {
@@ -49,6 +52,24 @@ export const ROLE_TEMPLATES: Record<string, Partial<AgentTuning> & { focus: stri
   通用: { persona: '温和的同事', style: '简洁要点', proactivity: '先草稿后由我决定', focus: ['业务闭环'] },
 };
 
+/** 两份配置是否相同；缺少的字段按默认值补齐后再比较 */
+function sameTuning(a: AgentTuning | undefined, b: AgentTuning): boolean {
+  const norm = (t: AgentTuning | undefined): AgentTuning => ({ ...defaultTuning(), ...(t && typeof t === 'object' ? t : {}), focus: Array.isArray(t?.focus) ? t.focus : [] });
+  const x = norm(a); const y = norm(b);
+  return x.persona === y.persona && x.style === y.style && x.proactivity === y.proactivity && x.quietHours === y.quietHours
+    && x.focus.length === y.focus.length && x.focus.every((v, i) => v === y.focus[i]);
+}
+/**
+ * 这个 Agent 是不是应用自动生成的、并且没有改动过（名称、角色、配置都是默认值）。
+ * 这类 Agent 不算团队自己的内容：「团队共同记忆上云」不会把它上传，也不会因为它而覆盖别的设备。
+ */
+export function isDefaultAgent(a: AgentDef): boolean {
+  if (!a || a.tier === 'personal') return false;
+  if (!sameTuning(a.tuning, defaultTuning())) return false;
+  if (a.tier === 'team') return a.name === '团队中枢 Agent' && a.role === '团队';
+  if (a.tier === 'module') return a.role === '业务模块' && typeof a.goalId === 'string' && !!a.goalId && a.name.endsWith(' Agent');
+  return false;
+}
 export function defaultTuning(role = '通用'): AgentTuning {
   const t = ROLE_TEMPLATES[role] ?? ROLE_TEMPLATES.通用;
   return { persona: t.persona ?? '温和的同事', style: t.style ?? '简洁要点', proactivity: t.proactivity ?? '先草稿后由我决定', focus: [...t.focus], quietHours: '22:00–07:30' };
@@ -61,26 +82,33 @@ export function loadAgents(): AgentDef[] {
   // 逐条校验：结构不对的条目忽略；缺少配置的补上默认配置
   return v.filter(a => !!a && typeof a.id === 'string' && typeof a.name === 'string' && TIERS.includes(a.tier)).map(a => ({ ...a, tuning: a.tuning && typeof a.tuning === 'object' ? { ...defaultTuning(), ...a.tuning, focus: Array.isArray(a.tuning.focus) ? a.tuning.focus : [] } : defaultTuning() }));
 }
-export function saveAgents(a: AgentDef[]): void {
+/**
+ * auto 为 true 表示是应用自动生成的（首次建立默认 Agent、跟踪业务时补齐模块 Agent），这类保存不上传默认内容。
+ * 使用者保存时，只有「团队共用的 Agent 从自定义变回只剩默认」这一种改动会上传一份「空记录」，其他设备随之恢复默认。
+ */
+export function saveAgents(a: AgentDef[], opts: { auto?: boolean } = {}): void {
+  const wasOwn = hasOwnContent('agents', loadJSON<unknown>(AGENTS_KEY, null));
   saveJSON(AGENTS_KEY, a);
-  void pushTeamData('agents', a);
+  markLocalSaved('agents');
+  const reset = !opts.auto && wasOwn && !hasOwnContent('agents', a);
+  void pushTeamData('agents', a, { explicit: reset });
 }
 
 /** 首次使用时建立默认的三层 Agent：团队 1 个 + 本人 1 个；业务模块 Agent 在跟踪业务时自动补齐 */
 export function ensureDefaultAgents(userId: string, userName: string, role: string): AgentDef[] {
   const cur = loadAgents();
   let list = cur;
-  if (!list.some(a => a.tier === 'team')) list = [...list, { id: uid('agent'), tier: 'team', name: '团队中枢 Agent', role: '团队', tuning: defaultTuning(), createdAt: new Date().toISOString() }];
+  if (!list.some(a => a.tier === 'team')) list = [...list, { generated: true, id: uid('agent'), tier: 'team', name: '团队中枢 Agent', role: '团队', tuning: defaultTuning(), createdAt: new Date().toISOString() }];
   if (userId && !list.some(a => a.tier === 'personal' && a.ownerUserId === userId)) list = [...list, { id: uid('agent'), tier: 'personal', name: `${userName}的伙伴`, role, ownerUserId: userId, tuning: defaultTuning(role), createdAt: new Date().toISOString() }];
-  if (list.length !== cur.length) saveAgents(list);
+  if (list.length !== cur.length) saveAgents(list, { auto: true });
   return list;
 }
 export function ensureModuleAgents(agents: AgentDef[], store: LoopStore, goalTitle: (id: string) => string): AgentDef[] {
   let list = agents;
   for (const s of Object.values(store)) {
-    if (!list.some(a => a.tier === 'module' && a.goalId === s.goalId)) list = [...list, { id: uid('agent'), tier: 'module', name: `${goalTitle(s.goalId).slice(0, 10)} Agent`, role: '业务模块', goalId: s.goalId, tuning: defaultTuning(), createdAt: new Date().toISOString() }];
+    if (!list.some(a => a.tier === 'module' && a.goalId === s.goalId)) list = [...list, { generated: true, id: uid('agent'), tier: 'module', name: `${goalTitle(s.goalId).slice(0, 10)} Agent`, role: '业务模块', goalId: s.goalId, tuning: defaultTuning(), createdAt: new Date().toISOString() }];
   }
-  if (list.length !== agents.length) saveAgents(list);
+  if (list.length !== agents.length) saveAgents(list, { auto: true });
   return list;
 }
 export function createAgent(input: { tier: AgentTier; name: string; role: string; ownerUserId?: string; goalId?: string; tuning: AgentTuning }): AgentDef[] {

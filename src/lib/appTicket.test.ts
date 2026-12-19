@@ -5,7 +5,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   TICKET_HEADER, TICKET_STORAGE_KEY, TICKET_CALL_TIMEOUT_MS, TICKET_UNAVAILABLE_TEXT,
-  loadTicket, saveTicket, clearTicket, issueTicket, revokeTicket, obtainTicket, discardTicket, refreshSyncKey, type AppTicket,
+  loadTicket, saveTicket, ticketSaveFailed, clearTicket, issueTicket, revokeTicket, obtainTicket, discardTicket, refreshSyncKey, type AppTicket,
 } from './appTicket';
 import { getSupabaseClient, initSupabase, isSupabaseConfigured, resetSupabase, refreshSupabaseHeaders } from '@/supabase/client';
 
@@ -476,5 +476,28 @@ describe('补取团队的通知通道密钥', () => {
     answer(ISSUED_WITH_KEY);
     expect(await pending).toEqual({ ok: false, failure: 'unavailable' });
     expect(loadTicket()).toEqual(other);
+  });
+});
+
+describe('保存凭证的结果（2026-12-19：登录状态保存失败时要提示本人）', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('保存成功返回 true，ticketSaveFailed 为 false；存储不可写时返回 false，ticketSaveFailed 为 true', () => {
+    expect(saveTicket(savedTicket())).toBe(true);
+    expect(ticketSaveFailed()).toBe(false);
+    const setItem = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === TICKET_STORAGE_KEY) throw new Error('QuotaExceededError');
+      setItem.call(this, key, value);
+    });
+    try {
+      localStorage.removeItem(TICKET_STORAGE_KEY);
+      expect(saveTicket(savedTicket())).toBe(false);
+      expect(ticketSaveFailed()).toBe(true);
+      expect(loadTicket()).toBeNull();
+    } finally { spy.mockRestore(); }
+    // 之后保存成功时恢复为 false
+    expect(saveTicket(savedTicket())).toBe(true);
+    expect(ticketSaveFailed()).toBe(false);
   });
 });

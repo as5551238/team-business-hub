@@ -29,6 +29,11 @@ export function isDoneItem(item: { status: string }): boolean {
   return item.status === 'done';
 }
 
+/** 已取消的事项。与已完成的一样，默认不在列表里显示（2026-12-19 反馈） */
+export function isCancelledItem(item: { status: string }): boolean {
+  return item.status === 'cancelled';
+}
+
 /** 勾选的事项：只保留现在仍在列表里的，顺序跟随列表 */
 export function resolveSelection(selectedIds: ReadonlySet<string>, items: readonly BatchItem[]): BatchItem[] {
   return items.filter(item => selectedIds.has(item.id));

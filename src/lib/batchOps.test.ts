@@ -9,6 +9,7 @@ import {
   BATCH_DELETE_HINT,
   BATCH_EDIT_EMPTY_NOTICE,
   BATCH_LIMIT_NOTICE,
+  BATCH_CHUNK_SIZE,
   BATCH_MAX_ITEMS,
   BATCH_RESTORE_EMPTY_NOTICE,
   BATCH_STATUS_EMPTY_NOTICE,
@@ -508,14 +509,46 @@ describe('执行与撤销', () => {
 });
 
 describe('一次操作的数量上限', () => {
-  it('超过 100 项时不执行，提示分批操作；100 项及以内不提示', () => {
-    expect(BATCH_MAX_ITEMS).toBe(100);
-    expect(BATCH_LIMIT_NOTICE).toBe('一次最多操作 100 项，请分批操作');
+  it('一次最多操作 2000 项（2026-12-19 起不再要求 100 项以上分几次操作），超过时提示分批操作', () => {
+    expect(BATCH_MAX_ITEMS).toBe(2000);
+    expect(BATCH_CHUNK_SIZE).toBe(100);
+    expect(BATCH_LIMIT_NOTICE).toBe('一次最多操作 2000 项，请分批操作');
     expect(batchLimitNotice(0)).toBeNull();
     expect(batchLimitNotice(1)).toBeNull();
     expect(batchLimitNotice(100)).toBeNull();
-    expect(batchLimitNotice(101)).toBe(BATCH_LIMIT_NOTICE);
-    expect(batchLimitNotice(300)).toBe(BATCH_LIMIT_NOTICE);
+    expect(batchLimitNotice(101)).toBeNull();
+    expect(batchLimitNotice(361)).toBeNull();
+    expect(batchLimitNotice(2000)).toBeNull();
+    expect(batchLimitNotice(2001)).toBe(BATCH_LIMIT_NOTICE);
+  });
+});
+
+describe('已取消的事项默认不显示（2026-12-19）', () => {
+  const tasks = [task('a'), task('b', { status: 'done' }), task('c', { status: 'cancelled' }), task('d')];
+
+  it('没有勾选「显示已完成」时，已完成和已取消的都不显示，并分别给出数量', () => {
+    const result = applyShowDoneFilter(tasks, { enabled: true, showDone: false, doneInStatusFilter: false });
+    expect(result.visible.map(t => t.id)).toEqual(['a', 'd']);
+    expect(result.hiddenDone).toBe(1);
+    expect(result.hiddenCancelled).toBe(1);
+  });
+
+  it('勾选「显示已完成」后，已完成和已取消的都显示', () => {
+    const result = applyShowDoneFilter(tasks, { enabled: true, showDone: true, doneInStatusFilter: false });
+    expect(result.visible).toBe(tasks);
+    expect(result.hiddenCancelled).toBe(0);
+  });
+
+  it('状态筛选里明确勾选了「已取消」时，已取消的照常显示；已完成的仍不显示', () => {
+    const result = applyShowDoneFilter(tasks, { enabled: true, showDone: false, doneInStatusFilter: false, cancelledInStatusFilter: true });
+    expect(result.visible.map(t => t.id)).toEqual(['a', 'c', 'd']);
+    expect(result.hiddenDone).toBe(1);
+    expect(result.hiddenCancelled).toBe(0);
+  });
+
+  it('功能开关关闭时，已取消的和已完成的一样照常显示', () => {
+    const result = applyShowDoneFilter(tasks, { enabled: false, showDone: false, doneInStatusFilter: false });
+    expect(result.visible).toBe(tasks);
   });
 });
 

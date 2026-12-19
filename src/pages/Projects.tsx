@@ -160,7 +160,7 @@ export default function Projects() {
   );
   // 「显示已完成」没有勾选时，不显示已完成的项目；状态筛选里明确选了「已完成」时照常显示。功能开关关闭时原样返回
   const shownProjects = useMemo(
-    () => applyShowDoneFilter(searchFilteredProjects, { enabled: batchOn, showDone, doneInStatusFilter: selectedStatuses.has('done') }),
+    () => applyShowDoneFilter(searchFilteredProjects, { enabled: batchOn, showDone, doneInStatusFilter: selectedStatuses.has('done'), cancelledInStatusFilter: selectedStatuses.has('cancelled') }),
     [searchFilteredProjects, batchOn, showDone, selectedStatuses],
   );
   const filteredProjects = shownProjects.visible;
@@ -244,14 +244,14 @@ export default function Projects() {
 
   return (
     <div ref={longPressRef} className="p-4 md:p-6 max-w-7xl mx-auto space-y-6 animate-fade-in">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="page-chrome flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-lg font-bold">项目中心</h2>
           {onlineUsers.length > 1 && <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground ml-2"><Users size={12} /> {onlineUsers.length}人在线</span>}
           <EmptyState title="管理团队项目，推进目标落地执行" compact />
           {batchOn && (
             <BatchListControls
-              showDone={showDone} onShowDoneChange={setShowDone} hiddenDone={shownProjects.hiddenDone}
+              showDone={showDone} onShowDoneChange={setShowDone} hiddenDone={shownProjects.hiddenDone} hiddenCancelled={shownProjects.hiddenCancelled}
               batchMode={batchMode} itemCount={filteredProjects.length}
               allSelected={batchOps.allSelected} someSelected={batchOps.someSelected} onSelectAll={batchOps.selectAll}
             />
@@ -287,34 +287,37 @@ export default function Projects() {
         <BatchToolbar
           kind="project" selected={batchOps.selected} onSaveAsTemplate={isFeatureOn('itemTpl') ? () => setSaveTemplateRoots(batchOps.selected.map(x => ({ kind: 'project', id: x.id }))) : undefined} slice={state} members={activeMembers}
           canEdit={can('projects_edit')} canDelete={can('projects_delete')}
-          undo={batchOps.undo} notice={batchOps.notice} hintWhenEmpty={batchMode}
+          undo={batchOps.undo} notice={batchOps.notice} progress={batchOps.progress} hintWhenEmpty={batchMode}
           onRun={batchOps.run} onUndo={batchOps.undoLast} onClear={batchOps.clearSelection} onNotice={batchOps.showNotice}
         />
         </div>
       )}
 
-      <ViewModeSwitch items={viewRegistry.getAll(PROJECTS_VIEW_NS).filter(v => !isMobile || MOBILE_SUPPORTED_VIEWS.includes(v.id as ViewMode)).map(v => ({ value: v.id, label: v.label, icon: v.icon }))} value={mobileViewFallback ? 'list' : viewMode} onChange={v => startViewTransition(() => setViewMode(v as ViewMode))} />
+      {/* 手机上这块内容默认收起，从顶栏的菜单里打开（见 MobileShell） */}
+      <div className="page-chrome space-y-3">
+        <ViewModeSwitch items={viewRegistry.getAll(PROJECTS_VIEW_NS).filter(v => !isMobile || MOBILE_SUPPORTED_VIEWS.includes(v.id as ViewMode)).map(v => ({ value: v.id, label: v.label, icon: v.icon }))} value={mobileViewFallback ? 'list' : viewMode} onChange={v => startViewTransition(() => setViewMode(v as ViewMode))} />
 
-        <div className={cn('bg-card rounded-xl border p-2.5 md:p-3 flex items-center gap-2 flex-wrap transition-opacity', viewPending && 'opacity-50')}>
-        <Filter size={14} className="text-muted-foreground flex-shrink-0" />
-        <div className="relative flex-1 min-w-[160px] max-w-[260px]"><Search size={14} className={cn('absolute left-2.5 top-1/2 -translate-y-1/2', isSearchStale ? 'text-primary animate-pulse' : 'text-muted-foreground')} /><input data-search-input className="w-full pl-8 pr-3 py-1.5 text-xs border border-input rounded-lg bg-muted/30 focus:outline-none focus:ring-1 focus:ring-primary/20" placeholder="搜索项目..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />{isSearchStale && <span className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3 h-3 border-2 border-primary border-t-transparent rounded-full animate-spin" />}</div>
-        <MultiSelectFilter label="状态" options={statusOptions.filter(o => o.value !== 'all')} selected={selectedStatuses} onToggle={v => setSelectedStatuses(p => { const n = new Set(p); n.has(v) ? n.delete(v) : n.add(v); return n; })} onClear={() => setSelectedStatuses(new Set())} />
-        <MultiSelectFilter label="紧急程度" options={priorityOptions.filter(o => o.value !== 'all')} selected={selectedPriorities} onToggle={v => setSelectedPriorities(p => { const n = new Set(p); n.has(v) ? n.delete(v) : n.add(v); return n; })} onClear={() => setSelectedPriorities(new Set())} />
-        <MultiSelectFilter label="重要程度" options={bpOptions.filter(o => o.value !== 'all')} selected={selectedLevels} onToggle={v => setSelectedLevels(p => { const n = new Set(p); n.has(v) ? n.delete(v) : n.add(v); return n; })} onClear={() => setSelectedLevels(new Set())} />
-        <MultiSelectFilter label="分类" options={categories.map(c => ({value: c, label: c}))} selected={selectedCategories} onToggle={v => setSelectedCategories(p => { const n = new Set(p); n.has(v) ? n.delete(v) : n.add(v); return n; })} onClear={() => setSelectedCategories(new Set())} />
-        <MultiSelectFilter label="标签" options={projectTags.map(t => ({value: t, label: t}))} selected={selectedTags} onToggle={v => setSelectedTags(p => { const n = new Set(p); n.has(v) ? n.delete(v) : n.add(v); return n; })} onClear={() => setSelectedTags(new Set())} />
-        <div className="relative">
-          <button className="text-xs px-2 py-1 rounded-md bg-muted/50 text-muted-foreground hover:text-foreground border border-border flex items-center gap-1" onClick={() => setShowPersonPicker(!showPersonPicker)}>人员筛选 ({personFilter.length || '全部'}) <ChevronDown size={12} /></button>
-          {showPersonPicker && (
-            <div className="absolute z-20 bg-card border rounded-lg shadow-lg p-2 max-h-48 overflow-y-auto min-w-[160px]">
-              <label className="flex items-center gap-2 py-0.5 cursor-pointer text-xs"><input type="checkbox" checked={personFilter.length === 0} onChange={() => setPersonFilter([])} />全部人员</label>
-              {activeMembers.map(m => <label key={m.id} className="flex items-center gap-2 py-0.5 cursor-pointer text-xs"><input type="checkbox" checked={personFilter.includes(m.id)} onChange={() => togglePersonFilter(m.id)} />{m.name}</label>)}
-            </div>
-          )}
+          <div className={cn('bg-card rounded-xl border p-2.5 md:p-3 flex items-center gap-2 flex-wrap transition-opacity', viewPending && 'opacity-50')}>
+          <Filter size={14} className="text-muted-foreground flex-shrink-0" />
+          <div className="relative flex-1 min-w-[160px] max-w-[260px]"><Search size={14} className={cn('absolute left-2.5 top-1/2 -translate-y-1/2', isSearchStale ? 'text-primary animate-pulse' : 'text-muted-foreground')} /><input data-search-input className="w-full pl-8 pr-3 py-1.5 text-xs border border-input rounded-lg bg-muted/30 focus:outline-none focus:ring-1 focus:ring-primary/20" placeholder="搜索项目..." value={searchQuery} onChange={e => setSearchQuery(e.target.value)} />{isSearchStale && <span className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3 h-3 border-2 border-primary border-t-transparent rounded-full animate-spin" />}</div>
+          <MultiSelectFilter label="状态" options={statusOptions.filter(o => o.value !== 'all')} selected={selectedStatuses} onToggle={v => setSelectedStatuses(p => { const n = new Set(p); n.has(v) ? n.delete(v) : n.add(v); return n; })} onClear={() => setSelectedStatuses(new Set())} />
+          <MultiSelectFilter label="紧急程度" options={priorityOptions.filter(o => o.value !== 'all')} selected={selectedPriorities} onToggle={v => setSelectedPriorities(p => { const n = new Set(p); n.has(v) ? n.delete(v) : n.add(v); return n; })} onClear={() => setSelectedPriorities(new Set())} />
+          <MultiSelectFilter label="重要程度" options={bpOptions.filter(o => o.value !== 'all')} selected={selectedLevels} onToggle={v => setSelectedLevels(p => { const n = new Set(p); n.has(v) ? n.delete(v) : n.add(v); return n; })} onClear={() => setSelectedLevels(new Set())} />
+          <MultiSelectFilter label="分类" options={categories.map(c => ({value: c, label: c}))} selected={selectedCategories} onToggle={v => setSelectedCategories(p => { const n = new Set(p); n.has(v) ? n.delete(v) : n.add(v); return n; })} onClear={() => setSelectedCategories(new Set())} />
+          <MultiSelectFilter label="标签" options={projectTags.map(t => ({value: t, label: t}))} selected={selectedTags} onToggle={v => setSelectedTags(p => { const n = new Set(p); n.has(v) ? n.delete(v) : n.add(v); return n; })} onClear={() => setSelectedTags(new Set())} />
+          <div className="relative">
+            <button className="text-xs px-2 py-1 rounded-md bg-muted/50 text-muted-foreground hover:text-foreground border border-border flex items-center gap-1" onClick={() => setShowPersonPicker(!showPersonPicker)}>人员筛选 ({personFilter.length || '全部'}) <ChevronDown size={12} /></button>
+            {showPersonPicker && (
+              <div className="absolute z-20 bg-card border rounded-lg shadow-lg p-2 max-h-48 overflow-y-auto min-w-[160px]">
+                <label className="flex items-center gap-2 py-0.5 cursor-pointer text-xs"><input type="checkbox" checked={personFilter.length === 0} onChange={() => setPersonFilter([])} />全部人员</label>
+                {activeMembers.map(m => <label key={m.id} className="flex items-center gap-2 py-0.5 cursor-pointer text-xs"><input type="checkbox" checked={personFilter.includes(m.id)} onChange={() => togglePersonFilter(m.id)} />{m.name}</label>)}
+              </div>
+            )}
+          </div>
+          <select className="border border-border rounded-lg px-2 py-1 text-xs bg-card focus:outline-none focus:ring-1 focus:ring-primary/20" value={timeFilter} onChange={e => setTimeFilter(e.target.value)}>{timeOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
+          {activeFilterCount > 0 && <button className="text-xs text-muted-foreground hover:text-foreground underline flex items-center gap-1" onClick={clearFilters}><X size={12} />清除 ({activeFilterCount})</button>}
+          <span className="text-xs text-muted-foreground ml-auto">{filteredProjects.length} 条</span>
         </div>
-        <select className="border border-border rounded-lg px-2 py-1 text-xs bg-card focus:outline-none focus:ring-1 focus:ring-primary/20" value={timeFilter} onChange={e => setTimeFilter(e.target.value)}>{timeOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
-        {activeFilterCount > 0 && <button className="text-xs text-muted-foreground hover:text-foreground underline flex items-center gap-1" onClick={clearFilters}><X size={12} />清除 ({activeFilterCount})</button>}
-        <span className="text-xs text-muted-foreground ml-auto">{filteredProjects.length} 条</span>
       </div>
 
       {mobileViewFallback && (

@@ -149,8 +149,15 @@ describe('优化布局：「外观」入口（所有角色都能用）', () => {
     render(<DemoShell currentPage="goals" onPageChange={vi.fn()}>页面内容</DemoShell>);
     fireEvent.click(screen.getByTestId('nav-appearance'));
     const dialog = screen.getByTestId('appearance-dialog');
-    expect(within(dialog).getAllByRole('radio').length).toBe(5);
+    // 单选项：主题、侧栏风格，以及 2026-12-19 新增的文字大小（紧凑、舒适）
+    expect(within(dialog).getAllByRole('radio').length).toBe(7);
     expect(within(dialog).getAllByRole('switch').length).toBe(5);
+    // 文字大小：默认紧凑，可以改成舒适，并保存下来
+    expect(within(dialog).getByTestId('ui-density-compact').getAttribute('aria-checked')).toBe('true');
+    fireEvent.click(within(dialog).getByTestId('ui-density-comfortable'));
+    expect(document.documentElement.getAttribute('data-density')).toBe('comfortable');
+    expect(localStorage.getItem('tbh-ui-density')).toBe('comfortable');
+    fireEvent.click(within(dialog).getByTestId('ui-density-compact'));
     fireEvent.click(within(dialog).getByTestId('appearance-theme-se2027'));
     expect(localStorage.getItem('tbh-theme')).toBe('se2027');
     fireEvent.keyDown(window, { key: 'Escape' });

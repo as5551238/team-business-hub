@@ -9,6 +9,7 @@ import { ArrowLeftRight, CheckCircle2, Copy, ListChecks, RotateCcw, Trash2, Undo
 import { cn } from '@/lib/utils';
 import {
   BATCH_KIND_LABEL,
+  BATCH_BUSY_NOTICE,
   BATCH_STATUS_OPTIONS,
   batchEditSummary,
   batchLimitNotice,
@@ -42,6 +43,8 @@ export interface BatchToolbarProps {
   canDelete: boolean;
   undo: BatchUndoRecord | null;
   notice: string;
+  /** 一次操作的事项很多时分几批执行，这里显示进度；没有正在执行的操作时为空 */
+  progress?: { done: number; total: number } | null;
   onRun: (plan: BatchPlanOk) => void;
   onUndo: () => void;
   onClear: () => void;
@@ -251,7 +254,7 @@ function BatchOpButton({ testId, icon, danger, onClick, children }: { testId: st
   );
 }
 
-export function BatchToolbar({ kind, selected, slice, members, canEdit, canDelete, undo, notice, onRun, onUndo, onClear, onNotice, onSaveAsTemplate, hintWhenEmpty = false }: BatchToolbarProps) {
+export function BatchToolbar({ kind, selected, slice, members, canEdit, canDelete, undo, notice, progress = null, onRun, onUndo, onClear, onNotice, onSaveAsTemplate, hintWhenEmpty = false }: BatchToolbarProps) {
   const [dialog, setDialog] = useState<BatchDialog | null>(null);
 
   // 窗口打开时按 Esc 关闭
@@ -262,9 +265,12 @@ export function BatchToolbar({ kind, selected, slice, members, canEdit, canDelet
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [dialog]);
 
-  function startComplete() { if (!overLimit()) setDialog({ type: 'confirm', plan: planComplete(selected, kind) }); }
-  function startDelete() { if (!overLimit()) setDialog({ type: 'confirm', plan: planDelete(selected, kind) }); }
+  /** 上一次操作还在执行：不打开新的窗口，只提示一句 */
+  function busy(): boolean { if (progress) { onNotice(BATCH_BUSY_NOTICE); return true; } return false; }
+  function startComplete() { if (!busy() && !overLimit()) setDialog({ type: 'confirm', plan: planComplete(selected, kind) }); }
+  function startDelete() { if (!busy() && !overLimit()) setDialog({ type: 'confirm', plan: planDelete(selected, kind) }); }
   function startRestore() {
+    if (busy()) return;
     if (overLimit()) return;
     const plan = planRestore(selected, kind);
     // 勾选的事项里没有已完成的：不弹确认框，只提示一句
@@ -293,11 +299,11 @@ export function BatchToolbar({ kind, selected, slice, members, canEdit, canDelet
           <>
             {canEdit && <BatchOpButton testId="batch-op-complete" icon={<CheckCircle2 size={14} />} onClick={startComplete}>完成</BatchOpButton>}
             {canEdit && <BatchOpButton testId="batch-op-restore" icon={<RotateCcw size={14} />} onClick={startRestore}>恢复</BatchOpButton>}
-            {canEdit && <BatchOpButton testId="batch-op-status" icon={<ListChecks size={14} />} onClick={() => { if (!overLimit()) setDialog({ type: 'status' }); }}>改状态</BatchOpButton>}
+            {canEdit && <BatchOpButton testId="batch-op-status" icon={<ListChecks size={14} />} onClick={() => { if (!busy() && !overLimit()) setDialog({ type: 'status' }); }}>改状态</BatchOpButton>}
             {canDelete && <BatchOpButton testId="batch-op-delete" icon={<Trash2 size={14} />} danger onClick={startDelete}>删除</BatchOpButton>}
             {onSaveAsTemplate && <BatchOpButton testId="batch-op-save-template" icon={<Copy size={14} />} onClick={onSaveAsTemplate}>存为模板</BatchOpButton>}
-            {canEdit && <BatchOpButton testId="batch-op-edit" icon={<UserCog size={14} />} onClick={() => { if (!overLimit()) setDialog({ type: 'edit' }); }}>改负责人和截止日期</BatchOpButton>}
-            {canEdit && <BatchOpButton testId="batch-op-move" icon={<ArrowLeftRight size={14} />} onClick={() => { if (!overLimit()) setDialog({ type: 'move' }); }}>归类移动</BatchOpButton>}
+            {canEdit && <BatchOpButton testId="batch-op-edit" icon={<UserCog size={14} />} onClick={() => { if (!busy() && !overLimit()) setDialog({ type: 'edit' }); }}>改负责人和截止日期</BatchOpButton>}
+            {canEdit && <BatchOpButton testId="batch-op-move" icon={<ArrowLeftRight size={14} />} onClick={() => { if (!busy() && !overLimit()) setDialog({ type: 'move' }); }}>归类移动</BatchOpButton>}
             <button type="button" data-testid="batch-clear" onClick={onClear} className="text-xs sm:text-sm text-muted-foreground hover:text-foreground px-2 py-1.5 min-h-[36px] rounded cursor-pointer">清空</button>
           </>
         )}
@@ -308,6 +314,10 @@ export function BatchToolbar({ kind, selected, slice, members, canEdit, canDelet
               <Undo2 size={14} />撤销
             </button>
           </>
+        )}
+        {/* 事项很多时分几批执行：显示进度；执行完之前点操作按钮只会提示，不打开新的窗口 */}
+        {progress && (
+          <span role="status" data-testid="batch-progress" className="text-sm text-muted-foreground">正在处理 {progress.done}/{progress.total} 项…</span>
         )}
         {/* 操作刚完成时，说明与撤销提示是同一句话，只在撤销提示里显示；之后的说明（例如超过了数量上限）与撤销提示并列显示 */}
         {notice && (!undo || notice !== undo.message) && <span role="status" data-testid="batch-notice" className="text-sm text-muted-foreground">{notice}</span>}

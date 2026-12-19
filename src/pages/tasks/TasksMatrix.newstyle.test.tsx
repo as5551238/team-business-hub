@@ -1,7 +1,7 @@
 /**
  * 四象限的新样式（「四象限新样式与手机端四象限首页」开关）：开关关闭时与原来一致；打开后是淡色标题栏和任务行。
- * 覆盖：点圆圈完成后任务留在原位约 5 秒并且可以撤销；左右滑动；左滑露出的「删除」要点两次才删除，删除后可以撤销；
- * 没有删除权限时左滑露出「改日期」；键盘可以打开任务详情；每个象限的加号。
+ * 覆盖：点圆圈完成后任务留在原位约 5 秒并且可以撤销；手机端按住任务行拖到其他象限（2026-12-19 起取消左右滑动）；
+ * 键盘可以打开任务详情；每个象限的加号。
  * 状态管理换成简易版：页面收到的任务列表会随着动作变化（与真实应用一样，已完成的任务默认不再显示）。
  */
 import { useState } from 'react';
@@ -13,7 +13,7 @@ import { setFeature, setMaster } from '@/lib/assistant/core';
 import { applyFakeListAction } from '@/test/listBatchFixtures';
 import { getQuadrantForPriority } from './constants';
 import { KEEP_DONE_MS, dueText, repeatText } from './quadMeta';
-import { TaskMatrixView, type TaskMatrixViewProps } from './TasksMatrix';
+import { HOLD_TO_DRAG_MS, TaskMatrixView, type TaskMatrixViewProps } from './TasksMatrix';
 
 const task = (id: string, extra: Partial<Task> = {}): Task => ({
   id, title: `任务${id}`, description: '', status: 'todo', priority: 'medium', leaderId: 'boss', supporterIds: [],
@@ -55,7 +55,7 @@ function setup(initialTasks: Task[], extra: Partial<TaskMatrixViewProps> = {}, o
   return render(<Harness />);
 }
 
-/** 模拟手指在任务行上的滑动（测试环境没有触摸事件，用鼠标事件加上 pointerType） */
+/** 模拟手指在任务行上的按下、移动、抬起（测试环境没有指针事件，用鼠标事件加上 pointerType） */
 function pointer(el: Element, type: string, x: number, y = 100) {
   const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y });
   Object.defineProperty(event, 'pointerType', { value: 'touch' });
@@ -150,7 +150,7 @@ describe('四象限视图', () => {
     expect(screen.getByTestId('quad-row-a').querySelector('p')?.className).toContain('line-through');
   });
 
-  it('手势触发操作之后，浏览器紧接着补发的那一次点击被拦住，不会打开任务详情', () => {
+  it('手机端不再有左右滑动（2026-12-19）：滑动任务行不会完成、删除，也不露出按钮；轻点照常打开详情', () => {
     const setDetailItem = vi.fn();
     render(
       <TaskMatrixView
@@ -168,136 +168,140 @@ describe('四象限视图', () => {
       />,
     );
     const row = screen.getByTestId('quad-row-a');
-    swipe(row, 60);
-    fireEvent.click(row);
-    expect(setDetailItem).not.toHaveBeenCalled();
-    // 之后的点击恢复正常
-    fireEvent.click(row);
-    expect(setDetailItem).toHaveBeenCalledTimes(1);
-  });
-
-  it('既没有删除权限也没有编辑权限时，左滑不露出任何操作', () => {
-    setup([task('a')], { ...phone, quadCanDelete: false, quadCanEdit: false });
-    swipe(screen.getByTestId('quad-row-a'), -60);
+    swipe(row, 80);
+    swipe(row, -80);
     expect(screen.queryByTestId('quad-swipe-delete-a')).toBeNull();
     expect(screen.queryByTestId('quad-swipe-date-a')).toBeNull();
-    expect(screen.getByTestId('quad-row-a').getAttribute('data-swipe-open')).toBeNull();
-  });
-
-  it('没有编辑权限时，点圆圈不改动任务，圆圈标明不可用', () => {
-    setup([task('a')], { ...phone, quadCanEdit: false });
-    fireEvent.click(screen.getByTestId('quad-ring-a'));
-    expect(screen.getByTestId('quad-ring-a').getAttribute('aria-disabled')).toBe('true');
     expect(screen.queryByTestId('quad-undo-bar')).toBeNull();
-    expect(screen.getByTestId('quad-ring-a').getAttribute('aria-pressed')).toBe('false');
-  });
-
-  it('右滑完成任务；左滑露出「删除」；点「删除」时先确认，取消不删除，确认后删除并且可以撤销', () => {
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    setup([task('a')], phone);
-    swipe(screen.getByTestId('quad-row-a'), 60);
-    expect(screen.getByTestId('quad-undo-bar').textContent).toContain('已完成 1 项');
-
-    cleanup();
-    setup([task('b')], phone);
-    swipe(screen.getByTestId('quad-row-b'), -60);
-    expect(screen.getByTestId('quad-row-b').getAttribute('data-swipe-open')).toBe('true');
-    // 点露出来的「删除」：出现确认提示；取消时不删除，这一行收起
-    fireEvent.click(screen.getByTestId('quad-swipe-delete-b'));
-    expect(confirmSpy).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId('quad-undo-bar')).toBeNull();
-    expect(screen.getByTestId('quad-row-b').getAttribute('data-swipe-open')).toBeNull();
-    // 再滑开一次并确认：删除，出现可以撤销的提示；撤销后任务回来
-    swipe(screen.getByTestId('quad-row-b'), -60);
-    confirmSpy.mockReturnValue(true);
-    fireEvent.click(screen.getByTestId('quad-swipe-delete-b'));
-    expect(screen.queryByTestId('quad-row-b')).toBeNull();
-    expect(screen.getByTestId('quad-undo-bar').textContent).toContain('已删除 1 项');
-    fireEvent.click(screen.getByTestId('quad-undo'));
-    expect(screen.getByTestId('quad-row-b')).toBeTruthy();
-    expect(screen.queryByTestId('quad-undo-bar')).toBeNull();
-  });
-
-  it('已经滑开的任务行再向右滑动只是收起，不会把任务标成完成', () => {
-    setup([task('a')], phone);
-    swipe(screen.getByTestId('quad-row-a'), -60);
-    expect(screen.getByTestId('quad-row-a').getAttribute('data-swipe-open')).toBe('true');
-    swipe(screen.getByTestId('quad-row-a'), 60);
-    expect(screen.getByTestId('quad-row-a').getAttribute('data-swipe-open')).toBeNull();
-    expect(screen.queryByTestId('quad-undo-bar')).toBeNull();
-    expect(screen.getByTestId('quad-ring-a').getAttribute('aria-pressed')).toBe('false');
-  });
-
-  it('没有删除权限时，左滑露出的是「改日期」，点它打开这条任务的详情', () => {
-    const setDetailItem = vi.fn();
-    render(
-      <TaskMatrixView
-        filteredTasks={[task('a')]}
-        setDetailItem={setDetailItem}
-        getMemberName={() => '张三'}
-        getQuadrantForPriority={getQuadrantForPriority}
-        handleDropToQuadrant={noop}
-        commentCounts={{}}
-        batchProps={batchOff}
-        dispatch={vi.fn()}
-        todayISO="2026-12-18"
-        quadNewStyle
-        {...phone}
-        quadCanDelete={false}
-      />,
-    );
-    swipe(screen.getByTestId('quad-row-a'), -60);
-    expect(screen.queryByTestId('quad-swipe-delete-a')).toBeNull();
-    fireEvent.click(screen.getByTestId('quad-swipe-date-a'));
-    expect(setDetailItem).toHaveBeenCalledWith({ type: 'task', id: 'a' });
-  });
-
-  it('滑动之后浏览器没有补发点击时，这一行接下来的第一次点击照常打开详情', () => {
-    const setDetailItem = vi.fn();
-    render(
-      <TaskMatrixView
-        filteredTasks={[task('a')]}
-        setDetailItem={setDetailItem}
-        getMemberName={() => '张三'}
-        getQuadrantForPriority={getQuadrantForPriority}
-        handleDropToQuadrant={noop}
-        commentCounts={{}}
-        batchProps={batchOff}
-        dispatch={vi.fn()}
-        todayISO="2026-12-18"
-        quadNewStyle
-        {...phone}
-      />,
-    );
-    const row = screen.getByTestId('quad-row-a');
-    swipe(row, -60);
-    // 新的一次手指按下和抬起（没有补发点击），然后是一次正常的点击
-    pointer(row, 'pointerdown', 150);
-    pointer(row, 'pointerup', 150);
+    expect(row.getAttribute('data-swipe-open')).toBeNull();
+    // 行上不再有左右滑动的操作按钮，删除要到任务详情里进行
+    expect(row.textContent).not.toContain('删除');
     fireEvent.click(row);
     expect(setDetailItem).toHaveBeenCalledTimes(1);
   });
 
-  it('浏览器取消了这次触摸（例如系统手势）：不触发滑动，行回到原位', () => {
-    setup([task('a')], phone);
-    const row = screen.getByTestId('quad-row-a');
-    pointer(row, 'pointerdown', 200);
-    pointer(row, 'pointermove', 120);
-    pointer(row, 'pointercancel', 120);
-    expect(screen.getByTestId('quad-row-a').getAttribute('data-swipe-open')).toBeNull();
-    expect(screen.queryByTestId('quad-undo-bar')).toBeNull();
+  it('手机端按住任务行约 0.2 秒后开始拖动：行变为拖动中的样子，松手时落在哪个象限就移到哪个象限', () => {
+    vi.useFakeTimers();
+    try {
+      // 四个象限在页面上的位置：左上、右上、左下、右下
+      const rects: Record<string, DOMRect> = {
+        '紧急重要': { left: 0, right: 100, top: 0, bottom: 100 } as DOMRect,
+        '重要不紧急': { left: 100, right: 200, top: 0, bottom: 100 } as DOMRect,
+        '紧急不重要': { left: 0, right: 100, top: 100, bottom: 200 } as DOMRect,
+        '不紧急不重要': { left: 100, right: 200, top: 100, bottom: 200 } as DOMRect,
+      };
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        return rects[this.getAttribute('data-qk') ?? ''] ?? ({ left: 0, right: 0, top: 0, bottom: 0 } as DOMRect);
+      });
+      const handleDropToQuadrant = vi.fn();
+      setup([task('a', { priority: 'medium' })], { ...phone, handleDropToQuadrant });
+      const row = screen.getByTestId('quad-row-a');
+      pointer(row, 'pointerdown', 50, 150);
+      // 还没按够时间：不是拖动
+      act(() => { vi.advanceTimersByTime(HOLD_TO_DRAG_MS - 50); });
+      expect(row.getAttribute('data-dragging')).toBeNull();
+      // 按够时间：开始拖动
+      act(() => { vi.advanceTimersByTime(100); });
+      expect(row.getAttribute('data-dragging')).toBe('true');
+      expect(row.className).toContain('opacity-30');
+      // 手指移到左上角（紧急重要）：所在的象限高亮
+      pointer(row, 'pointermove', 50, 50);
+      expect(screen.getByTestId('quad-box-I').style.boxShadow).toContain('inset');
+      // 松手：移到这个象限
+      pointer(row, 'pointerup', 50, 50);
+      expect(handleDropToQuadrant).toHaveBeenCalledWith('a', '紧急重要');
+      expect(row.getAttribute('data-dragging')).toBeNull();
+      expect(screen.getByTestId('quad-box-I').style.boxShadow).toBe('');
+    } finally { vi.useRealTimers(); }
   });
 
-  it('竖向滚动不会触发滑动', () => {
-    setup([task('a')], phone);
-    const row = screen.getByTestId('quad-row-a');
-    pointer(row, 'pointerdown', 100, 100);
-    pointer(row, 'pointermove', 100, 160);
-    pointer(row, 'pointerup', 160, 160);
-    expect(screen.queryByTestId('quad-undo-bar')).toBeNull();
-    expect(screen.getByTestId('quad-row-a').getAttribute('data-swipe-open')).toBeNull();
+  it('按下后手指立即移动（是在滚动页面）：不会开始拖动，也不会改动任务', () => {
+    vi.useFakeTimers();
+    try {
+      const handleDropToQuadrant = vi.fn();
+      setup([task('a')], { ...phone, handleDropToQuadrant });
+      const row = screen.getByTestId('quad-row-a');
+      pointer(row, 'pointerdown', 100, 100);
+      pointer(row, 'pointermove', 100, 140);
+      act(() => { vi.advanceTimersByTime(HOLD_TO_DRAG_MS + 100); });
+      expect(row.getAttribute('data-dragging')).toBeNull();
+      pointer(row, 'pointerup', 100, 140);
+      expect(handleDropToQuadrant).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('quad-undo-bar')).toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 
+  it('拖动之后，浏览器紧接着补发的那一次点击被拦住，不会打开任务详情；之后的点击恢复正常', () => {
+    vi.useFakeTimers();
+    try {
+      const setDetailItem = vi.fn();
+      setup([task('a')], { ...phone, setDetailItem });
+      const row = screen.getByTestId('quad-row-a');
+      pointer(row, 'pointerdown', 50, 50);
+      act(() => { vi.advanceTimersByTime(HOLD_TO_DRAG_MS + 20); });
+      expect(row.getAttribute('data-dragging')).toBe('true');
+      // 拖动结束时的触摸事件不再让浏览器补发点击
+      const touchEnd = new Event('touchend', { bubbles: true, cancelable: true });
+      fireEvent(row, touchEnd);
+      expect(touchEnd.defaultPrevented).toBe(true);
+      pointer(row, 'pointerup', 50, 50);
+      fireEvent.click(row);
+      expect(setDetailItem).not.toHaveBeenCalled();
+      fireEvent.click(row);
+      expect(setDetailItem).toHaveBeenCalledTimes(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('浏览器取消了这次触摸（例如系统手势）：拖动结束，行恢复原样', () => {
+    vi.useFakeTimers();
+    try {
+      const handleDropToQuadrant = vi.fn();
+      setup([task('a')], { ...phone, handleDropToQuadrant });
+      const row = screen.getByTestId('quad-row-a');
+      pointer(row, 'pointerdown', 50, 50);
+      act(() => { vi.advanceTimersByTime(HOLD_TO_DRAG_MS + 20); });
+      expect(row.getAttribute('data-dragging')).toBe('true');
+      pointer(row, 'pointercancel', 50, 50);
+      expect(row.getAttribute('data-dragging')).toBeNull();
+      expect(handleDropToQuadrant).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('批量模式下按住任务行不会拖动；点击是选中这一条', () => {
+    vi.useFakeTimers();
+    try {
+      const handleDropToQuadrant = vi.fn();
+      const onToggleSelect = vi.fn();
+      setup([task('a')], { ...phone, handleDropToQuadrant, batchProps: { batchMode: true, selectedIds: new Set<string>(), onToggleSelect, onRowSelect: undefined } as never });
+      const row = screen.getByTestId('quad-row-a');
+      pointer(row, 'pointerdown', 50, 50);
+      act(() => { vi.advanceTimersByTime(HOLD_TO_DRAG_MS + 100); });
+      expect(row.getAttribute('data-dragging')).toBeNull();
+      pointer(row, 'pointerup', 50, 50);
+      expect(handleDropToQuadrant).not.toHaveBeenCalled();
+      fireEvent.click(row);
+      expect(onToggleSelect).toHaveBeenCalledWith('a');
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('电脑端（不启用手机手势）：按下鼠标就开始拖动，松手时移到所在的象限', () => {
+    const rects: Record<string, DOMRect> = {
+      '紧急重要': { left: 0, right: 100, top: 0, bottom: 100 } as DOMRect,
+      '重要不紧急': { left: 100, right: 200, top: 0, bottom: 100 } as DOMRect,
+    };
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return rects[this.getAttribute('data-qk') ?? ''] ?? ({ left: 0, right: 0, top: 0, bottom: 0 } as DOMRect);
+    });
+    const handleDropToQuadrant = vi.fn();
+    setup([task('a')], { quadCanEdit: true, handleDropToQuadrant });
+    const row = screen.getByTestId('quad-row-a');
+    fireEvent.mouseDown(row, { button: 0 });
+    expect(row.className).toContain('opacity-30');
+    fireEvent.mouseMove(document, { clientX: 150, clientY: 50 });
+    fireEvent.mouseUp(document);
+    expect(handleDropToQuadrant).toHaveBeenCalledWith('a', '重要不紧急');
+    expect(row.className).not.toContain('opacity-30');
+  });
   it('按回车可以打开任务详情（键盘也能操作）；点名称同样打开', () => {
     const setDetailItem = vi.fn();
     render(

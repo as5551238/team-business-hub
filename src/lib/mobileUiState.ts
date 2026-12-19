@@ -26,3 +26,24 @@ function subscribe(l: Listener): () => void { listeners.add(l); return () => { l
 export function useBatchModeActive(): boolean {
   return useSyncExternalStore(subscribe, isBatchModeActive, () => false);
 }
+
+/* ================= 列表页的次要操作是否收起 ================= */
+
+let chromeCollapsed = true;
+const chromeListeners = new Set<Listener>();
+
+/**
+ * 手机上目标、项目这类列表页，标题行、视图切换、搜索筛选这些次要操作默认收起，从壳层顶栏的菜单里打开（2026-12-19）。
+ * 每个页面只留一个主要操作（新建，由悬浮按钮承担）。批量模式下由壳层强制展开，保证「全选」等操作可见。
+ * 只在手机端壳层里生效，电脑端界面不变。
+ */
+export function setChromeCollapsed(collapsed: boolean): void {
+  if (chromeCollapsed === collapsed) return;
+  chromeCollapsed = collapsed;
+  chromeListeners.forEach(l => l());
+}
+export function isChromeCollapsed(): boolean { return chromeCollapsed; }
+function subscribeChrome(l: Listener): () => void { chromeListeners.add(l); return () => { chromeListeners.delete(l); }; }
+export function useChromeCollapsed(): boolean {
+  return useSyncExternalStore(subscribeChrome, isChromeCollapsed, () => true);
+}

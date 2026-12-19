@@ -8,7 +8,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import type { AppState, Member, Task } from '@/types';
 import { ensureAppStateDefaults } from '@/store/types';
 import { setFeature, setMaster } from '@/lib/assistant/core';
-import { setBatchModeActive } from '@/lib/mobileUiState';
+import { setBatchModeActive, setChromeCollapsed } from '@/lib/mobileUiState';
 
 Object.defineProperty(window, 'matchMedia', {
   writable: true, configurable: true,
@@ -24,7 +24,7 @@ vi.mock('@/components/QuickCreateModal', () => ({
   QuickCreateModal: ({ open, initialType }: { open: boolean; initialType?: string }) => (open ? <div data-testid="quick-create" data-type={initialType} /> : null),
 }));
 
-import { MobileShell } from './MobileShell';
+import { MobileShell, resetLandingForTest } from './MobileShell';
 
 const MEMBER: Member = {
   id: 'li', name: '李聪', nickname: '', wechatId: '', phone: '', email: '', role: 'admin', department: '', avatar: '李',
@@ -36,8 +36,12 @@ const task = (id: string, extra: Partial<Task>): Task => ({
   summary: '', teamId: '__default__', discussionThreadId: null, ...extra,
 } as Task);
 
+function setWidth(width: number) { Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width }); }
+
 beforeEach(() => {
   vi.useFakeTimers();
+  // 手机端壳层只在手机宽度下使用：任务页的专注样式也按宽度判断
+  setWidth(375);
   mocks.dispatch.mockReset();
   localStorage.clear();
   sessionStorage.clear();
@@ -45,24 +49,45 @@ beforeEach(() => {
   setFeature('qHome', true);
   setFeature('mGest', true);
   setBatchModeActive(false);
+  resetLandingForTest();
   mockState = ensureAppStateDefaults({
     members: [MEMBER], currentUser: MEMBER, viewingMemberId: 'li', currentTeamId: '__default__',
     tasks: [task('a', { dueDate: new Date().toLocaleDateString('sv-SE') }), task('b', { dueDate: null }), task('c', { dueDate: null })],
   } as AppState);
 });
-afterEach(() => { cleanup(); localStorage.clear(); sessionStorage.clear(); setBatchModeActive(false); vi.useRealTimers(); });
+afterEach(() => { cleanup(); localStorage.clear(); sessionStorage.clear(); setBatchModeActive(false); setWidth(1024); vi.useRealTimers(); });
 
 describe('手机端壳层：默认进入任务', () => {
-  it('两个开关都打开时，打开应用后直接进入「任务」；每次打开只跳转一次', () => {
+  it('两个开关都打开时，每次打开应用都直接进入「任务」（不再因为会话存储里留着记录而跳过）', () => {
     const onPageChange = vi.fn();
+    // 以前这个记录会让第二次打开不再进入任务页；有的手机从桌面图标打开时会话存储一直不清
     sessionStorage.setItem('tbh-mobile-landing-done', '1');
-    render(<MobileShell currentPage="dashboard" onPageChange={onPageChange}>内容</MobileShell>);
-    expect(onPageChange).not.toHaveBeenCalled();
-    cleanup();
-    sessionStorage.clear();
     render(<MobileShell currentPage="dashboard" onPageChange={onPageChange}>内容</MobileShell>);
     expect(onPageChange).toHaveBeenCalledWith('tasks');
     expect(onPageChange).toHaveBeenCalledTimes(1);
+    // 重新打开应用：仍然先进入任务页
+    cleanup();
+    resetLandingForTest();
+    onPageChange.mockClear();
+    render(<MobileShell currentPage="dashboard" onPageChange={onPageChange}>内容</MobileShell>);
+    expect(onPageChange).toHaveBeenCalledWith('tasks');
+    expect(onPageChange).toHaveBeenCalledTimes(1);
+    // 从「我的」进入的子页面不跳转
+    cleanup();
+    resetLandingForTest();
+    onPageChange.mockClear();
+    render(<MobileShell currentPage="goals" onPageChange={onPageChange}>内容</MobileShell>);
+    expect(onPageChange).not.toHaveBeenCalled();
+  });
+
+  it('同一次打开期间，窗口宽度跨过手机与电脑的分界线让壳层重新挂载时，不再跳转', () => {
+    const onPageChange = vi.fn();
+    render(<MobileShell currentPage="dashboard" onPageChange={onPageChange}>内容</MobileShell>);
+    expect(onPageChange).toHaveBeenCalledTimes(1);
+    cleanup();
+    onPageChange.mockClear();
+    render(<MobileShell currentPage="dashboard" onPageChange={onPageChange}>内容</MobileShell>);
+    expect(onPageChange).not.toHaveBeenCalled();
   });
 
   it('「四象限新样式与手机端四象限首页」关闭时，打开后停在「今日」，与原来一致', () => {
@@ -127,3 +152,131 @@ describe('手机端壳层：悬浮的新建按钮与四个入口', () => {
 });
 
 function act_setBatch(active: boolean) { act(() => setBatchModeActive(active)); }
+
+describe('任务页的专注样式：范围菜单与更多操作菜单（2026-12-19）', () => {
+  const mountTasks = () => render(<MobileShell currentPage="tasks" onPageChange={vi.fn()}>任务页</MobileShell>);
+
+  it('顶栏中间是「四象限 · 今天」，点开是范围菜单（今天、近 7 天、全部）和视图切换', () => {
+    mountTasks();
+    const button = screen.getByTestId('quad-range-button');
+    expect(button.textContent).toContain('四象限 · 今天');
+    expect(screen.queryByTestId('quad-range-menu')).toBeNull();
+    fireEvent.click(button);
+    expect(screen.getByTestId('quad-range-menu').textContent).toContain('近 7 天');
+    // 选一个范围：保存下来，并通知任务页
+    const onRange = vi.fn();
+    window.addEventListener('tbh-quad-range', onRange);
+    fireEvent.click(screen.getByTestId('quad-range-week'));
+    expect(onRange.mock.calls[0][0].detail).toBe('week');
+    window.removeEventListener('tbh-quad-range', onRange);
+    expect(localStorage.getItem('tbh-tasks-quad-range')).toBe('week');
+    // 菜单关闭，标题随之变化
+    expect(screen.queryByTestId('quad-range-menu')).toBeNull();
+    expect(button.textContent).toContain('四象限 · 近 7 天');
+    // 视图切换：通知任务页切到清单
+    const onView = vi.fn();
+    window.addEventListener('tbh-switch-view', onView);
+    fireEvent.click(button);
+    fireEvent.click(screen.getByTestId('quad-view-list'));
+    expect(onView.mock.calls[0][0].detail).toBe('list');
+    window.removeEventListener('tbh-switch-view', onView);
+  });
+
+  it('右上角的「更多操作」菜单：显示已完成和已取消、批量操作、搜索与筛选、智能匹配；点了以后发出指令并关闭菜单', () => {
+    mountTasks();
+    const received: { type: string; detail: unknown }[] = [];
+    const record = (type: string) => (event: Event) => received.push({ type, detail: (event as CustomEvent).detail });
+    const handlers = { 'tbh-set-show-done': record('tbh-set-show-done'), 'tbh-toggle-batch': record('tbh-toggle-batch'), 'tbh-open-match': record('tbh-open-match'), 'tbh-switch-view': record('tbh-switch-view') };
+    for (const [type, handler] of Object.entries(handlers)) window.addEventListener(type, handler);
+    // 没有打开时，页面上没有这些次要按钮
+    expect(screen.queryByTestId('mobile-tasks-menu')).toBeNull();
+    fireEvent.click(screen.getByTestId('mobile-tasks-menu-button'));
+    const menu = screen.getByTestId('mobile-tasks-menu');
+    expect(menu.textContent).toContain('显示已完成和已取消');
+    expect(menu.textContent).toContain('批量操作');
+    expect(menu.textContent).toContain('搜索与筛选');
+    expect(menu.textContent).toContain('智能匹配');
+
+    fireEvent.click(screen.getByTestId('mobile-tasks-show-done'));
+    expect(received).toEqual([{ type: 'tbh-set-show-done', detail: true }]);
+    expect(screen.queryByTestId('mobile-tasks-menu')).toBeNull();
+    fireEvent.click(screen.getByTestId('mobile-tasks-menu-button'));
+    fireEvent.click(screen.getByTestId('mobile-tasks-batch'));
+    expect(received[1]).toEqual({ type: 'tbh-toggle-batch', detail: null });
+    // 搜索与筛选：切到清单视图，然后把光标放到搜索框里
+    fireEvent.click(screen.getByTestId('mobile-tasks-menu-button'));
+    fireEvent.click(screen.getByTestId('mobile-tasks-search'));
+    expect(received[2]).toEqual({ type: 'tbh-switch-view', detail: 'list' });
+    fireEvent.click(screen.getByTestId('mobile-tasks-menu-button'));
+    fireEvent.click(screen.getByTestId('mobile-tasks-match'));
+    expect(received[3]).toEqual({ type: 'tbh-open-match', detail: null });
+    for (const [type, handler] of Object.entries(handlers)) window.removeEventListener(type, handler);
+  });
+
+  it('按 Esc 关闭菜单；「界面分层」打开时，菜单里有「团队整体 / 我的」的切换', () => {
+    mountTasks();
+    fireEvent.click(screen.getByTestId('mobile-tasks-menu-button'));
+    expect(screen.getByTestId('mobile-tasks-data-range')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('mobile-tasks-menu')).toBeNull();
+    fireEvent.click(screen.getByTestId('quad-range-button'));
+    expect(screen.getByTestId('quad-range-menu')).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('quad-range-menu')).toBeNull();
+  });
+
+  it('点菜单以外的位置关闭菜单', () => {
+    mountTasks();
+    fireEvent.click(screen.getByTestId('mobile-tasks-menu-button'));
+    expect(screen.getByTestId('mobile-tasks-menu')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('mobile-tasks-menu-overlay'));
+    expect(screen.queryByTestId('mobile-tasks-menu')).toBeNull();
+  });
+
+  it('手机横屏（宽度超过 768 像素）时不使用专注样式：顶栏是普通标题，与任务页一致', () => {
+    setWidth(932);
+    mountTasks();
+    expect(screen.queryByTestId('quad-range-button')).toBeNull();
+    expect(screen.queryByTestId('mobile-tasks-menu-button')).toBeNull();
+    expect(screen.getByRole('heading', { name: '我的任务' })).toBeTruthy();
+  });
+
+  it('「今日」等其他页面不显示这两个菜单', () => {
+    render(<MobileShell currentPage="dashboard" onPageChange={vi.fn()}>今日</MobileShell>);
+    expect(screen.queryByTestId('quad-range-button')).toBeNull();
+    expect(screen.queryByTestId('mobile-tasks-menu-button')).toBeNull();
+  });
+});
+
+describe('目标、项目列表页：筛选和工具栏默认收起（2026-12-19）', () => {
+  afterEach(() => setChromeCollapsed(true));
+
+  it('顶栏有「更多操作」菜单：可以展开或收起筛选和工具栏，进入批量操作；批量模式下工具栏自动展开', () => {
+    const { rerender } = render(<MobileShell currentPage="goals" onPageChange={vi.fn()}>目标页</MobileShell>);
+    expect(document.getElementById('main-content')?.getAttribute('data-mobile-chrome')).toBe('collapsed');
+    // 批量模式下强制展开（要能看到「全选」）
+    act(() => { setBatchModeActive(true); });
+    expect(document.getElementById('main-content')?.getAttribute('data-mobile-chrome')).toBeNull();
+    act(() => { setBatchModeActive(false); });
+    expect(document.getElementById('main-content')?.getAttribute('data-mobile-chrome')).toBe('collapsed');
+
+    const onBatch = vi.fn();
+    window.addEventListener('tbh-toggle-batch', onBatch);
+    fireEvent.click(screen.getByTestId('mobile-subpage-menu-button'));
+    fireEvent.click(screen.getByTestId('mobile-subpage-batch'));
+    expect(onBatch).toHaveBeenCalledTimes(1);
+    window.removeEventListener('tbh-toggle-batch', onBatch);
+    fireEvent.click(screen.getByTestId('mobile-subpage-menu-button'));
+    fireEvent.click(screen.getByTestId('mobile-subpage-chrome'));
+    expect(document.getElementById('main-content')?.getAttribute('data-mobile-chrome')).toBeNull();
+    fireEvent.click(screen.getByTestId('mobile-subpage-menu-button'));
+    fireEvent.click(screen.getByTestId('mobile-subpage-chrome'));
+    expect(document.getElementById('main-content')?.getAttribute('data-mobile-chrome')).toBe('collapsed');
+
+    // 项目页同样有这个菜单；其他子页面没有
+    rerender(<MobileShell currentPage="projects" onPageChange={vi.fn()}>项目页</MobileShell>);
+    expect(screen.getByTestId('mobile-subpage-menu-button')).toBeTruthy();
+    rerender(<MobileShell currentPage="help" onPageChange={vi.fn()}>帮助</MobileShell>);
+    expect(screen.queryByTestId('mobile-subpage-menu-button')).toBeNull();
+  });
+});

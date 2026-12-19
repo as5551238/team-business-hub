@@ -12,6 +12,8 @@ interface BatchListControlsProps {
   onShowDoneChange: (value: boolean) => void;
   /** 当前被「显示已完成」藏起来的已完成事项数量 */
   hiddenDone: number;
+  /** 当前被「显示已完成」藏起来的已取消事项数量；不传时按 0 处理 */
+  hiddenCancelled?: number;
   batchMode: boolean;
   /** 列表里当前显示出来的事项数量（各个视图通用：换视图不影响这个数量） */
   itemCount: number;
@@ -20,13 +22,14 @@ interface BatchListControlsProps {
   onSelectAll: () => void;
 }
 
-export function BatchListControls({ showDone, onShowDoneChange, hiddenDone, batchMode, itemCount, allSelected, someSelected, onSelectAll }: BatchListControlsProps) {
+export function BatchListControls({ showDone, onShowDoneChange, hiddenDone, hiddenCancelled = 0, batchMode, itemCount, allSelected, someSelected, onSelectAll }: BatchListControlsProps) {
   const prominent = isFeatureOn('batchEntry');
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm text-muted-foreground">
       <label className="inline-flex items-center gap-1.5 cursor-pointer min-h-[36px] -my-2" data-testid="batch-show-done">
         <input type="checkbox" checked={showDone} onChange={e => onShowDoneChange(e.target.checked)} className="w-4 h-4 rounded" />
-        <span>显示已完成（{hiddenDone}）</span>
+        {/* 勾选后已完成和已取消的事项都显示；有已取消的事项被藏起来时，在文字里说明 */}
+        <span>显示已完成{hiddenCancelled > 0 ? '和已取消' : ''}（{hiddenDone + hiddenCancelled}）</span>
       </label>
       {batchMode && (
         <label

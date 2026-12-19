@@ -139,7 +139,7 @@ export default function Goals() {
 
   // 「显示已完成」没有勾选时，不显示已完成的目标；状态筛选里明确选了「已完成」时照常显示。功能开关关闭时原样返回
   const shownGoals = useMemo(
-    () => applyShowDoneFilter(matchedGoals, { enabled: batchOn, showDone, doneInStatusFilter: selectedStatuses.has('done') }),
+    () => applyShowDoneFilter(matchedGoals, { enabled: batchOn, showDone, doneInStatusFilter: selectedStatuses.has('done'), cancelledInStatusFilter: selectedStatuses.has('cancelled') }),
     [matchedGoals, batchOn, showDone, selectedStatuses],
   );
   const filteredGoals = shownGoals.visible;
@@ -320,7 +320,7 @@ export default function Goals() {
   return (
     <div ref={longPressRef} className={cn('h-full animate-fade-in transition-all duration-300', detailItem ? 'flex' : 'flex flex-col p-4 md:p-6 space-y-6')}>
       <div className={cn(detailItem ? 'flex-1 min-w-0 overflow-y-auto p-4 md:p-6 space-y-6' : '')}>
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div className="page-chrome flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold">目标管理</h1>
           {onlineUsers.length > 1 && (
@@ -331,7 +331,7 @@ export default function Goals() {
           <EmptyState title="管理团队目标，确保业务方向一致性" compact />
           {batchOn && (
             <BatchListControls
-              showDone={showDone} onShowDoneChange={setShowDone} hiddenDone={shownGoals.hiddenDone}
+              showDone={showDone} onShowDoneChange={setShowDone} hiddenDone={shownGoals.hiddenDone} hiddenCancelled={shownGoals.hiddenCancelled}
               batchMode={batchMode} itemCount={filteredGoals.length}
               allSelected={batchOps.allSelected} someSelected={batchOps.someSelected} onSelectAll={batchOps.selectAll}
             />
@@ -382,7 +382,7 @@ export default function Goals() {
         <BatchToolbar
           kind="goal" selected={batchOps.selected} onSaveAsTemplate={isFeatureOn('itemTpl') ? () => setSaveTemplateRoots(batchOps.selected.map(x => ({ kind: 'goal', id: x.id }))) : undefined} slice={state} members={activeMembers}
           canEdit={can('goals_edit')} canDelete={can('goals_delete')}
-          undo={batchOps.undo} notice={batchOps.notice} hintWhenEmpty={batchMode}
+          undo={batchOps.undo} notice={batchOps.notice} progress={batchOps.progress} hintWhenEmpty={batchMode}
           onRun={batchOps.run} onUndo={batchOps.undoLast} onClear={batchOps.clearSelection} onNotice={batchOps.showNotice}
         />
         </div>
@@ -401,11 +401,11 @@ export default function Goals() {
         <TabErrorBoundary name="指标"><KpiTab /></TabErrorBoundary>
       ) : (
         <>
-      <div className="flex items-center gap-2 flex-wrap">
+      <div className="page-chrome flex items-center gap-2 flex-wrap">
         <ViewModeSwitch items={viewTabs.filter(t => filterViewModes('goals', VALID_VIEW_MODES).includes(t.value)).map(t => ({ value: t.value, label: t.label, icon: t.icon }))} value={viewMode} onChange={v => setViewMode(v as ViewMode)} />
       </div>
 
-      <div className="flex items-center gap-2 flex-wrap py-2">
+      <div className="page-chrome flex items-center gap-2 flex-wrap py-2">
         <Filter size={14} className="text-muted-foreground flex-shrink-0" />
         <div className="relative flex-1 min-w-[140px] max-w-[220px]"><Search size={14} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" /><input data-search-input type="text" placeholder="搜索..." value={searchText} onChange={e => setSearchText(e.target.value)} className="w-full pl-8 pr-3 py-1 text-xs border border-input rounded-full bg-muted/30 focus:outline-none focus:ring-1 focus:ring-primary/20" /></div>
         <MultiSelectFilter label="状态" options={[{value:'todo',label:'待办'},{value:'in_progress',label:'进行中'},{value:'done',label:'已完成'},{value:'blocked',label:'已阻塞'}]} selected={selectedStatuses} onToggle={v => setSelectedStatuses(p => { const n = new Set(p); n.has(v) ? n.delete(v) : n.add(v); return n; })} onClear={() => setSelectedStatuses(new Set())} className="!text-xs !px-2 !py-1 !min-w-0" />

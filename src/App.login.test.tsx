@@ -11,7 +11,7 @@ import type { AppState, Member } from '@/types';
 import type { ReactElement } from 'react';
 import { ensureAppStateDefaults } from '@/store/types';
 import { setFeature, setMaster } from '@/lib/assistant/core';
-import { setDevicePassword, readLastLogout, setKeepChoice, clearLoginState } from '@/lib/assistant/loginPrefs';
+import { setDevicePassword, readLastLogout, recordLogoutReason, setKeepChoice, clearLoginState } from '@/lib/assistant/loginPrefs';
 import { setLoginNotice } from '@/components/account/PasswordStep';
 import { hasPasswordChecked } from '@/lib/accountPassword';
 import { loadTicket, saveTicket, TICKET_UNAVAILABLE_TEXT, type AppTicket } from '@/lib/appTicket';
@@ -1281,5 +1281,93 @@ describe('个人数据的归属与登录状态同步', () => {
     expect(screen.queryByTestId('app-layout')).toBeNull();
     expect(mocks.ownerSeen).toEqual([]);
     expect(hasPersonalDataOwner()).toBe(false);
+  });
+});
+
+describe('回到登录页的原因与登录状态的保存（2026-12-19 反馈：每次刷新都要重新登录）', () => {
+  const searchBox = () => screen.getByPlaceholderText('请输入姓名、手机号、微信号或邮箱');
+
+  it('登录状态指向的成员不在名单里：回到登录页，并在登录页上说明原因', async () => {
+    // 名单里只有孙静，登录状态却是张明
+    restoreSession('boss', [SUN]);
+    render(<App />);
+    const reason = await screen.findByTestId('login-logout-reason');
+    expect(reason.textContent).toContain('成员名单里暂时找不到');
+    expect(readLastLogout()?.reason).toBe('user_missing');
+    expect(localStorage.getItem('tbh-current-user')).toBeNull();
+    expect(screen.queryByTestId('app-layout')).toBeNull();
+  });
+
+  it('本机数据副本里的成员名单还是空的：不清除登录状态；名单取回来之后自动进入应用', async () => {
+    restoreSession('boss', []);
+    render(<App />);
+    // 名单为空：停在登录页，但登录状态保留，也没有记成「成员不在名单」
+    expect(searchBox()).toBeTruthy();
+    expect(localStorage.getItem('tbh-current-user')).toBe('boss');
+    expect(readLastLogout()).toBeNull();
+    // 登录页上说明：是在等成员名单，而不是「成员已不在名单」
+    expect(screen.getByTestId('login-logout-reason').textContent).toContain('成员名单');
+    expect(screen.getByTestId('login-logout-reason').textContent).not.toContain('找不到');
+    // 名单取回来（数据到达后登录页重新渲染）
+    mocks.state = { ...mocks.state, members: [ADMIN, SUN], currentUser: ADMIN };
+    fireEvent.change(searchBox(), { target: { value: '张' } });
+    expect(await enteredPage()).toBe('页面:dashboard');
+    expect(localStorage.getItem('tbh-current-user')).toBe('boss');
+  });
+
+  it('设备上留着以前「登录已过期」的记录、这次只是成员名单还没取回来：说明的是正在读取名单，而不是过期', () => {
+    recordLogoutReason('expired', Date.now() - 86400000);
+    restoreSession('boss', []);
+    render(<App />);
+    const reason = screen.getByTestId('login-logout-reason');
+    expect(reason.textContent).toContain('正在读取成员名单');
+    expect(reason.textContent).not.toContain('已经过期');
+    expect(readLastLogout()?.reason).toBe('expired');
+  });
+
+  it('登录成功后，上一次回到登录页的记录被清除', async () => {
+    recordLogoutReason('expired', Date.now() - 86400000);
+    expect(readLastLogout()?.reason).toBe('expired');
+    cloudAnswers({});
+    render(<App />);
+    loginAs('张明');
+    expect(await enteredPage()).toBe('页面:dashboard');
+    expect(readLastLogout()).toBeNull();
+  });
+
+  it('本人主动退出后回到登录页：不显示说明', () => {
+    recordLogoutReason('explicit');
+    render(<App />);
+    expect(screen.queryByTestId('login-logout-reason')).toBeNull();
+  });
+
+  it('用过这台设备却没有留下登录状态（隐私模式、清除了网站数据、选择了不保持）：说明常见原因和改法', () => {
+    render(<App />);
+    const reason = screen.getByTestId('login-logout-reason');
+    expect(reason.textContent).toContain('没有保留登录状态');
+    expect(reason.textContent).toContain('账号与登录');
+  });
+
+  it('第一次使用的设备：不显示说明', () => {
+    localStorage.removeItem('tbh-privacy-consented');
+    render(<App />);
+    expect(screen.queryByTestId('login-logout-reason')).toBeNull();
+  });
+
+  it('登录状态保存失败（存储空间已满、隐私模式）：仍进入应用，并提示下次打开需要重新登录', async () => {
+    const setItem = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === 'tbh-current-user' || key === 'tbh-login-time') throw new Error('QuotaExceededError');
+      setItem.call(this, key, value);
+    });
+    try {
+      cloudAnswers({});
+      render(<App />);
+      loginAs('张明');
+      expect(await enteredPage()).toBe('页面:dashboard');
+      const notice = await screen.findByTestId('login-notice');
+      expect(notice.textContent).toContain('没有保存登录状态');
+      expect(localStorage.getItem('tbh-current-user')).toBeNull();
+    } finally { spy.mockRestore(); }
   });
 });

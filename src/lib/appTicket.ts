@@ -81,11 +81,17 @@ export function loadTicket(now: number = Date.now()): AppTicket | null {
   return null;
 }
 
-/** 把凭证保存在本机。存储不可用（存储已满、隐私模式）时保存不上，这次登录仍然有效，刷新页面后需要重新登录 */
-export function saveTicket(ticket: AppTicket): void {
+let _lastSaveFailed = false;
+/** 最近一次保存凭证是否没有保存成功（供登录流程提示本人：下次打开需要重新登录） */
+export function ticketSaveFailed(): boolean { return _lastSaveFailed; }
+/**
+ * 把凭证保存在本机，返回是否保存成功。
+ * 存储不可用（存储已满、隐私模式）时保存不上：这次登录仍然有效，但刷新页面后需要重新登录。
+ */
+export function saveTicket(ticket: AppTicket): boolean {
   const syncKey = typeof ticket.syncKey === 'string' && ticket.syncKey ? ticket.syncKey : undefined;
   const value = { ticket: ticket.ticket, expiresAt: ticket.expiresAt, memberId: ticket.memberId, teamId: ticket.teamId, ...(syncKey ? { syncKey } : {}) };
-  try { localStorage.setItem(TICKET_STORAGE_KEY, JSON.stringify(value)); } catch { /* 存储不可用 */ }
+  try { localStorage.setItem(TICKET_STORAGE_KEY, JSON.stringify(value)); _lastSaveFailed = false; return true; } catch { _lastSaveFailed = true; return false; }
 }
 
 /** 清除本机保存的凭证。本来就没有凭证时不出错 */

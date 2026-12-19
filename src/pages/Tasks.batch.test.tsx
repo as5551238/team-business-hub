@@ -5,7 +5,7 @@
  * 开关关闭时页面与原来一致的回归检查也在这个文件里。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Action } from '@/store/types';
 import type { AppState, Member } from '@/types';
 import { ensureAppStateDefaults } from '@/store/types';
@@ -206,20 +206,28 @@ describe('任务中心：批量操作栏', () => {
     expect(rowBox('任务c').checked).toBe(true);
   });
 
-  it('全选 101 条后点「完成」：不打开确认框，提示一次最多操作 100 项，任务都没有改动', async () => {
-    setState({ tasks: Array.from({ length: 101 }, (_, index) => task(`t${index}`)) });
+  it('全选 205 条后点「完成」（2026-12-19 之前超过 100 项要分几次操作）：确认后分几批全部完成，操作栏显示进度，可以整次撤销', async () => {
+    setState({ tasks: Array.from({ length: 205 }, (_, index) => task(`t${index}`)) });
     render(<Tasks />);
     fireEvent.click(await screen.findByRole('button', { name: '批量操作' }));
     await screen.findByLabelText('选择任务t0');
     fireEvent.click(selectAllBox());
-    expect(screen.getByTestId('batch-selected-count').textContent).toBe('已选 101 项');
+    expect(screen.getByTestId('batch-selected-count').textContent).toBe('已选 205 项');
 
     fireEvent.click(op('complete'));
+    expect(confirmDialog().textContent).toContain('将把 205 项任务标记为已完成');
+    fireEvent.click(within(confirmDialog()).getByTestId('batch-confirm-ok'));
 
-    expect(screen.queryByTestId('batch-confirm-dialog')).toBeNull();
-    expect(screen.getByTestId('batch-notice').textContent).toBe('一次最多操作 100 项，请分批操作');
-    expect(mocks.state.tasks.every(t => t.status === 'todo')).toBe(true);
-  });
+    // 第一批 100 项立即完成，其余的分批完成
+    expect(mocks.state.tasks.filter(t => t.status === 'done')).toHaveLength(100);
+    expect(screen.getByTestId('batch-progress').textContent).toBe('正在处理 100/205 项…');
+    await waitFor(() => expect(mocks.state.tasks.every(t => t.status === 'done')).toBe(true));
+    expect(screen.queryByTestId('batch-progress')).toBeNull();
+    expect((await screen.findByTestId('batch-undo-message')).textContent).toBe('已将 205 项任务标记为已完成，可以撤销');
+
+    fireEvent.click(screen.getByTestId('batch-undo'));
+    await waitFor(() => expect(mocks.state.tasks.every(t => t.status === 'todo')).toBe(true));
+  }, 30000);
 });
 
 describe('任务中心：六种操作与撤销', () => {

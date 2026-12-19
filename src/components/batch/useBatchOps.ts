@@ -4,9 +4,12 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Action } from '@/store/types';
+import type { ItemType } from '@/types';
 import { isFeatureOn } from '@/lib/assistant/core';
 import {
   applyActions,
+  BATCH_BUSY_NOTICE,
+  BATCH_CHUNK_SIZE,
   batchItems,
   batchLimitNotice,
   captureBatchSnapshot,
@@ -80,6 +83,8 @@ export interface UseBatchOpsResult {
   undoLast: () => void;
   /** 现在是否应当显示操作栏（「批量操作入口改进」打开时，进入批量模式就显示；不在批量模式但还有上一次的撤销记录时也显示） */
   toolbarVisible: boolean;
+  /** 一次操作的事项很多时分几批执行时的进度；没有正在执行的操作时为空 */
+  progress: { done: number; total: number } | null;
 }
 
 /** 撤销记录在本机保留的时间：「批量操作入口改进」打开时，离开页面或刷新后 24 小时内仍然可以撤销 */
@@ -128,6 +133,41 @@ function saveSavedUndo(kind: BatchKind, scope: string, record: BatchUndoRecord |
   } catch { /* 浏览器存储不可用或已满：忽略，这次撤销只在当前页面有效 */ }
 }
 
+/* ================= 还没执行完的分批操作 ================= */
+
+/** 没执行完的分批操作记在本机：页面被刷新或关闭后，下次打开这个页面时继续执行完 */
+const RESUME_PREFIX = 'tbh-batch-resume:';
+/** 与撤销记录的上限相同：更大的不保存 */
+const RESUME_MAX_CHARS = UNDO_MAX_CHARS;
+interface BatchQueueJob { /** 记下的时间（毫秒）。超过 24 小时的记录不再执行（保存在本机的记录里一定有） */ at?: number; plan: BatchPlanOk; base: Omit<BatchPending, 'directIds'>; directIds: string[]; remaining: BatchItem[] }
+/** 恢复记录的有效期，与撤销记录相同 */
+export const RESUME_TTL_MS = 24 * 60 * 60 * 1000;
+const resumeKey = (scope: string, kind: BatchKind) => `${RESUME_PREFIX}${scope}:${kind}`;
+function saveResumeJob(job: BatchQueueJob, scope: string, kind: BatchKind): void {
+  if (!scope) return;
+  try {
+    const text = JSON.stringify({ ...job, at: Date.now() });
+    if (text.length > RESUME_MAX_CHARS) return;
+    localStorage.setItem(resumeKey(scope, kind), text);
+  } catch { /* 浏览器存储不可用或已满：忽略，这时刷新后会剩下没执行的部分 */ }
+}
+function loadResumeJob(scope: string, kind: BatchKind): BatchQueueJob | null {
+  if (!scope) return null;
+  const key = resumeKey(scope, kind);
+  try {
+    const parsed = JSON.parse(localStorage.getItem(key) || 'null');
+    // 内容不完整或存储损坏：清除后当作没有
+    if (!parsed || typeof parsed.at !== 'number' || !parsed.plan || !parsed.base || !Array.isArray(parsed.directIds) || !Array.isArray(parsed.remaining)) { localStorage.removeItem(key); return null; }
+    // 超过 24 小时的记录不再执行：隔了这么久，使用者未必还希望继续这次操作
+    if (Date.now() - parsed.at > RESUME_TTL_MS) { localStorage.removeItem(key); return null; }
+    return parsed as BatchQueueJob;
+  } catch { try { localStorage.removeItem(key); } catch { /* 忽略 */ } return null; }
+}
+function clearResumeJob(scope: string, kind: BatchKind): void {
+  if (!scope) return;
+  try { localStorage.removeItem(resumeKey(scope, kind)); } catch { /* 忽略 */ }
+}
+
 export function useBatchOps(params: UseBatchOpsParams): UseBatchOpsResult {
   const { enabled, kind, slice, dispatch, canEdit, canDelete, batchMode, selectedIds, setSelectedIds, visibleItems, ownerId, teamId } = params;
   const [pending, setPending] = useState<BatchPending | null>(null);
@@ -144,6 +184,13 @@ export function useBatchOps(params: UseBatchOpsParams): UseBatchOpsResult {
   // 已经发出撤销的动作、还在等状态更新后核对的一次撤销
   const [checking, setChecking] = useState<{ record: BatchUndoRecord; repaired: boolean } | null>(null);
   const [notice, setNotice] = useState('');
+  /**
+   * 一次操作的事项超过一批时，剩下的几批在这里排队，每批之间隔一小会儿（让页面先刷新、显示进度）。
+   * 「批量操作入口改进」关闭时也照样分批，执行方式不受开关影响。
+   */
+  const queueRef = useRef<{ plan: BatchPlanOk; base: Omit<BatchPending, 'directIds'>; directIds: string[]; remaining: BatchItem[] } | null>(null);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const CHUNK_DELAY_MS = 200;
 
   const items = useMemo(() => (enabled ? batchItems(kind, slice) : []), [enabled, kind, slice.tasks, slice.goals, slice.projects]);
   const visibleIdSet = useMemo(() => new Set(visibleItems.map(item => item.id)), [visibleItems]);
@@ -167,9 +214,13 @@ export function useBatchOps(params: UseBatchOpsParams): UseBatchOpsResult {
   }, [enabled, setSelectedIds]);
 
   const showNotice = useCallback((text: string) => setNotice(text), []);
+  // 「上次有操作没有执行完，这次没有继续」的说明：单独保存，不随退出批量模式而消失，下一次操作时才清掉
+  const [resumeNotice, setResumeNotice] = useState('');
 
   const run = useCallback((plan: BatchPlanOk) => {
     if (!enabled || plan.targets.length === 0) return;
+    // 上一次操作还有几批没有执行完：不再接受新的操作（否则剩下的批次会被丢掉）
+    if (queueRef.current) { setNotice(BATCH_BUSY_NOTICE); return; }
     // 权限沿用现有的做法：修改（包括改状态）要有编辑权限，删除要有删除权限
     if (plan.op === 'delete' ? !canDelete : !canEdit) return;
     // 一次操作的事项数量有上限（操作栏在打开窗口之前已经拦下一次，这里再拦一次）
@@ -178,15 +229,100 @@ export function useBatchOps(params: UseBatchOpsParams): UseBatchOpsResult {
     const before = captureBatchSnapshot(slice);
     // 删除之前，先记下会被连带改动的关系字段（归属、上级、依赖），撤销时恢复
     const links = plan.op === 'delete' ? captureDeleteLinks(kind, plan.targets.map(item => item.id), slice) : [];
-    const actions = plan.op === 'delete' ? deleteActions(kind, plan.targets) : applyActions(kind, plan.targets, plan.updates ?? {});
+    // 一次操作的事项很多时分几批执行：先执行第一批，其余的在下面的副作用里接着执行，操作栏上显示进度
+    const first = plan.targets.slice(0, BATCH_CHUNK_SIZE);
+    const actions = plan.op === 'delete' ? deleteActions(kind, first) : applyActions(kind, first, plan.updates ?? {});
     for (const action of actions) dispatch(action);
     // 新的操作会取代上一次的撤销机会
     setUndo(null);
     setChecking(null);
     setNotice('');
+    setResumeNotice('');
     setSelectedIds(new Set());
-    setPending({ op: plan.op, kind, before, directIds: plan.targets.map(item => item.id), statusLabel: plan.statusLabel, links });
+    const base = { op: plan.op, kind, before, statusLabel: plan.statusLabel, links };
+    const directIds = plan.targets.map(item => item.id);
+    if (first.length === plan.targets.length) {
+      queueRef.current = null;
+      setProgress(null);
+      setPending({ ...base, directIds });
+      return;
+    }
+    queueRef.current = { plan, base, directIds, remaining: plan.targets.slice(first.length) };
+    // 记在本机：页面被刷新或关闭时，下次打开这个页面继续执行完
+    saveResumeJob(queueRef.current, undoScopeRef.current, kind);
+    setProgress({ done: first.length, total: directIds.length });
   }, [enabled, canEdit, canDelete, kind, slice, dispatch, setSelectedIds]);
+
+  // 分批执行：上一批执行完、稍等片刻之后执行下一批；全部执行完再按整次操作生成可以撤销的记录和说明
+  useEffect(() => {
+    const job = queueRef.current;
+    if (!job || !progress) return;
+    const timer = window.setTimeout(() => {
+      const current = queueRef.current;
+      if (!current) return;
+      const batch = current.remaining.slice(0, BATCH_CHUNK_SIZE);
+      const actions = current.plan.op === 'delete' ? deleteActions(kind, batch) : applyActions(kind, batch, current.plan.updates ?? {});
+      for (const action of actions) dispatch(action);
+      const remaining = current.remaining.slice(batch.length);
+      if (remaining.length === 0) {
+        queueRef.current = null;
+        clearResumeJob(undoScopeRef.current, kind);
+        setProgress(null);
+        setPending({ ...current.base, directIds: current.directIds });
+      } else {
+        queueRef.current = { ...current, remaining };
+        saveResumeJob(queueRef.current, undoScopeRef.current, kind);
+        setProgress({ done: current.directIds.length - remaining.length, total: current.directIds.length });
+      }
+    }, CHUNK_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [progress, kind, dispatch]);
+
+  // 上次页面被刷新或关闭时没执行完的分批操作：回到这个页面后继续执行完（整次操作仍然可以撤销）
+  const undoScopeRef = useRef(undoScope);
+  undoScopeRef.current = undoScope;
+  const resumedRef = useRef(false);
+  useEffect(() => {
+    if (resumedRef.current) return;
+    resumedRef.current = true;
+    const job = loadResumeJob(undoScopeRef.current, kind);
+    if (!job) return;
+    if (job.remaining.length === 0) { clearResumeJob(undoScopeRef.current, kind); return; }
+    // 恢复执行前重新检查功能开关和这次操作需要的权限：不满足时不继续，并说明情况
+    const allowed = enabled && (job.plan.op === 'delete' ? canDelete : canEdit);
+    if (!allowed) {
+      clearResumeJob(undoScopeRef.current, kind);
+      const text = `上次有 ${job.remaining.length} 项没有执行完，这次没有继续（功能已关闭或没有相应权限）`;
+      // 回到页面时通常不在批量模式：让批量操作栏为了这条说明显示出来
+      setResumeNotice(text);
+      // 功能已经关闭时批量操作栏不显示：改用通知告诉本人
+      if (!enabled) {
+        dispatch({
+          type: 'ADD_NOTIFICATION',
+          payload: { id: `nbatch_${kind}_${Date.now()}`, type: 'sync', title: '批量操作没有继续执行', message: text, relatedId: '', relatedType: kind as ItemType, memberId: ownerId ?? '', read: false, createdAt: new Date().toISOString() },
+        });
+      }
+      return;
+    }
+    queueRef.current = job;
+    setProgress({ done: job.directIds.length - job.remaining.length, total: job.directIds.length });
+    // 只在真正打开过这个页面时继续；其余情况（例如测试环境里反复挂载）由后面的副作用按进度继续执行
+    // 只在回到这个页面时执行一次
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [kind]);
+
+  // 在应用内离开这个页面时还有没执行完的几批：立即全部执行完，不留下一半（这时没法再显示进度和撤销）
+  const latestRef = useRef({ kind, dispatch });
+  latestRef.current = { kind, dispatch };
+  useEffect(() => () => {
+    const job = queueRef.current;
+    queueRef.current = null;
+    if (!job) return;
+    clearResumeJob(undoScopeRef.current, latestRef.current.kind);
+    const { kind: k, dispatch: d } = latestRef.current;
+    const actions = job.plan.op === 'delete' ? deleteActions(k, job.remaining) : applyActions(k, job.remaining, job.plan.updates ?? {});
+    for (const action of actions) d(action);
+  }, []);
 
   // 操作执行后、状态已经更新时，对比操作前后，得出可以撤销的记录和提示
   useEffect(() => {
@@ -257,7 +393,7 @@ export function useBatchOps(params: UseBatchOpsParams): UseBatchOpsResult {
     if (selected.length > 0) setNotice('');
   }, [selected.length]);
 
-  const toolbarVisible = enabled && (batchMode ? (selected.length > 0 || !!undo || !!notice || entryOn) : (entryOn && !!undo));
+  const toolbarVisible = enabled && (batchMode ? (selected.length > 0 || !!undo || !!notice || entryOn) : ((entryOn && !!undo) || !!resumeNotice));
 
-  return { selected, allSelected, someSelected, selectAll, clearSelection, undo, notice, showNotice, run, undoLast, toolbarVisible };
+  return { selected, allSelected, someSelected, selectAll, clearSelection, undo, notice: resumeNotice || notice, showNotice, run, undoLast, toolbarVisible, progress };
 }

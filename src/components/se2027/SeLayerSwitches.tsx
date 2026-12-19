@@ -12,6 +12,7 @@ import { useEffect, useId, useRef } from 'react';
 import { useFocusTrap } from '@/hooks/useFocusTrap';
 import { THEME_LABELS, THEMES, useTheme, type Theme } from '@/hooks/useTheme';
 import { THEME_LAYER_DESCRIPTIONS, THEME_LAYER_KEYS, THEME_LAYER_LABELS, setSidebarStyle, setThemeLayer, useSidebarStyle, useThemeLayers, type SidebarStyle } from '@/lib/themeLayers';
+import { UiDensityPicker } from '@/components/UiDensityPicker';
 
 function Switch({ on, onChange, label, testId }: { on: boolean; onChange: (value: boolean) => void; label: string; testId: string }) {
   return (
@@ -121,6 +122,10 @@ export function ThemeAppearanceDialog({ onClose }: { onClose: () => void }) {
             ))}
           </div>
         </div>
+        <div>
+          <UiDensityPicker />
+          <p className="text-xs text-muted-foreground mt-1.5">紧凑时文字和间距约小 6%，一屏能看到更多内容；觉得小可以改回舒适大小。</p>
+        </div>
         <div className="border-t border-border pt-4">
           <p className="text-sm font-medium mb-2">施耐德2027 的图层</p>
           <SeLayerSwitches />
@@ -134,7 +139,8 @@ export function ThemeAppearanceDialog({ onClose }: { onClose: () => void }) {
 export function SeLayerSwitchSection() {
   return (
     <section className="bg-card border border-border rounded-xl p-4 space-y-3" data-testid="se27-section">
-      <div className="text-sm font-semibold">施耐德2027 的图层</div>
+      <div className="text-sm font-semibold">文字大小与施耐德2027 的图层</div>
+      <UiDensityPicker />
       <SeLayerSwitches />
     </section>
   );

@@ -81,17 +81,21 @@ export function isLoginValid(st: LoginState | null, featureOn: boolean, now: num
   return ttl > 0 && now - st.loginTime < ttl;
 }
 /**
- * 保存登录状态。
+ * 保存登录状态。返回是否保存成功：存储不可用（空间已满、隐私模式、禁止网站数据）时保存不上，
+ * 这次登录仍然有效，但下次打开需要重新登录，调用方据此提示本人。
  * keep 为 null 表示功能关闭（保持原来的做法：本地存储，固定 8 小时）。
  */
-export function persistLogin(userId: string, teamId: string, keep: KeepChoice | null, now: number = Date.now()): void {
+export function persistLogin(userId: string, teamId: string, keep: KeepChoice | null, now: number = Date.now()): boolean {
   try { clearLoginState({ team: true }); } catch { /* ignore */ }
   const store = keep === 'none' ? sessionStorage : localStorage;
-  if (!store) return;
-  store.setItem(LOGIN_USER_KEY, userId);
-  store.setItem(LOGIN_TIME_KEY, String(now));
-  if (teamId) store.setItem(LOGIN_TEAM_KEY, teamId);
+  if (!store) return false;
+  try {
+    store.setItem(LOGIN_USER_KEY, userId);
+    store.setItem(LOGIN_TIME_KEY, String(now));
+    if (teamId) store.setItem(LOGIN_TEAM_KEY, teamId);
+  } catch { return false; }
   if (keep) setKeepChoice(keep);
+  return true;
 }
 /** 清除登录状态。默认只清除用户与登录时间（与改动前退出登录的做法一致）；team 为 true 时同时清除团队标识 */
 export function clearLoginState(opts: { team?: boolean } = {}): void {
@@ -128,6 +132,45 @@ export function readLastLogout(): { reason: LogoutReason; text: string; at: numb
     if (typeof v.reason !== 'string' || !(v.reason in LOGOUT_REASON_TEXT) || typeof v.at !== 'number') return null;
     return { reason: v.reason as LogoutReason, text: LOGOUT_REASON_TEXT[v.reason as LogoutReason], at: v.at };
   } catch { return null; }
+}
+
+/** 清除「上一次回到登录页」的记录（登录成功时调用） */
+export function clearLastLogoutRecord(): void {
+  try { localStorage.removeItem(LOGOUT_REASON_KEY); } catch { /* 存储不可用时忽略 */ }
+}
+
+/* ================= 登录页上的说明：为什么回到了登录页 ================= */
+
+/** 登录页上显示的说法（给使用的人看，比上面记录用的文字更直白）；本人主动退出的不显示 */
+const LOGOUT_NOTICE_TEXT: Record<LogoutReason, string> = {
+  explicit: '',
+  expired: '距离上次登录已经超过保持登录的时长',
+  state_missing: '这台设备选择的是「不保持登录」，关闭浏览器或应用后就需要重新登录',
+  ticket_missing: '本机保存的登录凭证已经失效，重新登录即可',
+  restore_invalid: '上次的登录已经过期',
+  user_missing: '本机保存的成员名单里暂时找不到这位成员，常见原因是本机存储空间不足、数据没有保存成功',
+};
+/** 用过这台设备（同意过隐私说明），却没有留下登录状态 */
+const NO_LOGIN_STATE_NOTICE = '这台设备没有保留登录状态。常见原因：选择了「不保持登录」、使用了隐私模式，或浏览器清除了网站数据。要免去每次登录，可在「隐私与设置 › 账号与登录」里选择保持 7 天或 30 天，并每次从同一个入口打开应用。';
+const pad2 = (n: number) => String(n).padStart(2, '0');
+/**
+ * 登录页上显示的一句说明：最近一次为什么回到登录页、大约几点。
+ * 只读本机已有的记录，不改变任何登录行为。本人主动退出的不显示。
+ */
+export function lastLogoutNotice(now: number = Date.now()): string | null {
+  const rec = readLastLogout();
+  if (!rec) return null;
+  const text = LOGOUT_NOTICE_TEXT[rec.reason];
+  if (!text) return null;
+  const t = new Date(rec.at);
+  const n = new Date(now);
+  const sameDay = t.getFullYear() === n.getFullYear() && t.getMonth() === n.getMonth() && t.getDate() === n.getDate();
+  const when = sameDay ? `今天 ${pad2(t.getHours())}:${pad2(t.getMinutes())}` : `${t.getMonth() + 1}月${t.getDate()}日 ${pad2(t.getHours())}:${pad2(t.getMinutes())}`;
+  return `上次回到登录页（${when}）：${text}。`;
+}
+/** 用过这台设备（同意过隐私说明）、却没有留下登录状态时显示的说明；第一次使用的设备不显示 */
+export function noLoginStateNotice(): string | null {
+  try { return localStorage.getItem('tbh-privacy-consented') ? NO_LOGIN_STATE_NOTICE : null; } catch { return null; }
 }
 
 /* ================= 本机密码 ================= */

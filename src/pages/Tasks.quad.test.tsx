@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { BATCH_LONG_PRESS_MS } from '@/components/batch/useBatchLongPress';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { AppState, Member } from '@/types';
 import { ensureAppStateDefaults } from '@/store/types';
 import { setFeature, setMaster } from '@/lib/assistant/core';
@@ -17,6 +17,7 @@ vi.mock('@/store/useStore', () => ({ useStore: () => ({ state: mocks.state, disp
 vi.mock('@/lib/collab', () => ({ useCollabPresence: () => ({ onlineUsers: [] }), useCollabBroadcast: () => ({ broadcastOp: () => {} }) }));
 vi.mock('@/components/AiChatPanel', () => ({ AiChatPanel: () => null }));
 
+import { resetMobileViewPickedForTest } from '@/lib/mobileTasksView';
 import Tasks from './Tasks';
 
 Object.defineProperty(window, 'matchMedia', {
@@ -47,6 +48,7 @@ beforeEach(() => {
   setMaster(true);
   setFeature('qHome', true);
   setFeature('mGest', true);
+  resetMobileViewPickedForTest();
   setViewport(390);
   mocks.dispatch.mockReset();
   mocks.dispatch.mockImplementation((action) => { mocks.state = applyFakeListAction(mocks.state, action); });
@@ -62,36 +64,64 @@ function pointer(el: Element, type: string) {
 }
 
 describe('任务中心：手机上的四象限', () => {
-  it('开关打开：没有主动选过视图时，手机上默认显示四象限；视图里多了「四象限」', async () => {
+  it('开关打开：手机上每次打开应用先显示四象限；视图切换、范围、搜索筛选不在页面上（收进了顶栏的菜单，2026-12-19）', async () => {
     await openPage();
     expect(screen.getByTestId('quad-new')).toBeTruthy();
     expect(screen.getByTestId('quad-row-a')).toBeTruthy();
     const names = screen.getAllByRole('button').map(b => b.textContent).filter(t => ['看板', '清单', '四象限'].includes(t || ''));
-    expect(names).toEqual(['看板', '清单', '四象限']);
+    expect(names).toEqual([]);
+    expect(screen.queryByTestId('quad-range')).toBeNull();
+    expect(screen.queryByTestId('data-search-input')).toBeNull();
+    expect(screen.queryByRole('button', { name: '批量操作' })).toBeNull();
+    expect(document.querySelector('[data-search-input]')).toBeNull();
+    // 页面上没有重复的标题和外部信息连接条
+    expect(screen.queryByRole('heading', { name: '任务中心' })).toBeNull();
   });
 
-  it('范围默认是「今天」：显示今天到期和没有截止日期的任务，不显示以后到期的；切换到「全部」后都显示，并且记住选择', async () => {
+  it('范围默认是「今天」：显示今天到期和没有截止日期的任务，不显示以后到期的；顶栏菜单把范围改成「全部」后都显示', async () => {
     await openPage();
-    expect(screen.getByTestId('quad-range').textContent).toContain('今天');
     expect(rowOf('a')).toBeTruthy();
     expect(rowOf('c')).toBeTruthy();
     expect(rowOf('b')).toBeNull();
 
-    fireEvent.click(screen.getByTestId('quad-range-week'));
+    // 顶栏的范围菜单发出的指令
+    act(() => { window.dispatchEvent(new CustomEvent('tbh-quad-range', { detail: 'week' })); });
     expect(rowOf('b')).toBeNull();
-    fireEvent.click(screen.getByTestId('quad-range-all'));
+    act(() => { window.dispatchEvent(new CustomEvent('tbh-quad-range', { detail: 'all' })); });
     expect(rowOf('b')).toBeTruthy();
-    expect(localStorage.getItem('tbh-tasks-quad-range')).toBe('all');
   });
 
-  it('主动选过清单视图后，下次打开沿用清单；清单视图同样按范围显示，并且带范围切换', async () => {
+  it('以前选过清单视图：重新打开应用时仍然先显示四象限（2026-12-19）；本次打开期间切到清单后沿用清单，清单视图带范围切换', async () => {
     localStorage.setItem(TASKS_VIEW_CHOSEN_KEY, 'list');
     await openPage();
+    expect(screen.getByTestId('quad-new')).toBeTruthy();
+    // 顶栏菜单：切到清单视图
+    act(() => { window.dispatchEvent(new CustomEvent('tbh-switch-view', { detail: 'list' })); });
+    await waitFor(() => expect(screen.getByTestId('quad-range')).toBeTruthy());
     expect(screen.queryByTestId('quad-new')).toBeNull();
-    expect(screen.getByTestId('quad-range')).toBeTruthy();
     expect(screen.queryByText(TITLE('b'))).toBeNull();
     fireEvent.click(screen.getByTestId('quad-range-all'));
     expect(screen.getByText(TITLE('b'))).toBeTruthy();
+    // 清单视图里保留了搜索、筛选、批量操作这些工具
+    expect(document.querySelector('[data-search-input]')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '批量操作' })).toBeTruthy();
+    // 并通知壳层把顶栏换成普通标题
+    const onChanged = vi.fn();
+    window.addEventListener('tbh-view-changed', onChanged);
+    fireEvent.click(screen.getByRole('button', { name: '四象限' }));
+    await waitFor(() => expect(screen.getByTestId('quad-new')).toBeTruthy());
+    expect(onChanged).toHaveBeenCalled();
+    window.removeEventListener('tbh-view-changed', onChanged);
+  });
+
+  it('手机横屏（宽度 932 像素）时不使用专注样式：按电脑的方式显示标题行、视图切换和搜索筛选，与壳层顶栏一致', async () => {
+    setViewport(932);
+    render(<Tasks />);
+    await screen.findByRole('heading', { name: '任务中心' });
+    expect(screen.queryByTestId('quad-range')).toBeNull();
+    expect(screen.getByRole('button', { name: '批量操作' })).toBeTruthy();
+    expect(document.querySelector('[data-search-input]')).toBeTruthy();
+    expect(screen.queryByTestId('mobile-focus-batch-controls')).toBeNull();
   });
 
   it('电脑端不套用范围，也不默认显示四象限（电脑端的默认视图不变）', async () => {
@@ -113,14 +143,16 @@ describe('任务中心：手机上的四象限', () => {
 });
 
 describe('任务中心：长按一条任务进入批量操作', () => {
-  it('手机上手指按住一条任务约半秒：进入批量模式，并选中这一条', () => {
-    vi.useFakeTimers();
+  it('清单视图里，手机上手指按住一条任务约半秒：进入批量模式，并选中这一条', async () => {
     try {
       mocks.dispatch.mockImplementation((action) => { mocks.state = applyFakeListAction(mocks.state, action); });
       setState();
       render(<Tasks />);
-      act(() => { vi.advanceTimersByTime(0); });
-      const row = screen.getByTestId('quad-row-a');
+      // 四象限里按住任务行是拖动，不是进入批量模式：先切到清单视图（清单是按需加载的，等它出现）
+      act(() => { window.dispatchEvent(new CustomEvent('tbh-switch-view', { detail: 'list' })); });
+      await waitFor(() => expect(document.querySelector('[data-batch-row-id="a"]')).toBeTruthy());
+      vi.useFakeTimers();
+      const row = document.querySelector('[data-batch-row-id="a"]') as HTMLElement;
       pointer(row, 'pointerdown');
       act(() => { vi.advanceTimersByTime(BATCH_LONG_PRESS_MS + 10); });
       pointer(row, 'pointerup');
@@ -128,11 +160,35 @@ describe('任务中心：长按一条任务进入批量操作', () => {
       fireEvent.click(row);
       // 进入批量模式，并且这一条已被选中（操作栏显示已选 1 项）
       expect(screen.getByTestId('batch-selected-count').textContent).toBe('已选 1 项');
-      expect(screen.getByTestId('quad-row-a').getAttribute('data-batch-selected')).toBe('true');
+      expect(row.getAttribute('data-batch-selected')).toBe('true');
       // 之后的点击恢复正常：再点一次取消选中
-      fireEvent.click(screen.getByTestId('quad-row-a'));
-      expect(screen.getByTestId('quad-row-a').getAttribute('data-batch-selected')).toBeNull();
+      fireEvent.click(row);
+      expect(row.getAttribute('data-batch-selected')).toBeNull();
       expect(screen.getByTestId('batch-hint')).toBeTruthy();
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('四象限里手指按住任务行是拖动（2026-12-19），不进入批量模式；批量模式从顶栏的菜单进入', async () => {
+    vi.useFakeTimers();
+    try {
+      render(<Tasks />);
+      act(() => { vi.advanceTimersByTime(0); });
+      const row = screen.getByTestId('quad-row-a');
+      pointer(row, 'pointerdown');
+      act(() => { vi.advanceTimersByTime(BATCH_LONG_PRESS_MS + 300); });
+      pointer(row, 'pointerup');
+      fireEvent.click(row);
+      expect(screen.queryByTestId('batch-bar')).toBeNull();
+      expect(row.getAttribute('data-batch-selected')).toBeNull();
+      // 顶栏菜单：「批量操作」
+      act(() => { window.dispatchEvent(new CustomEvent('tbh-toggle-batch')); });
+      expect(screen.getByTestId('batch-bar')).toBeTruthy();
+      // 批量模式下页面上有「显示已完成」和「全选」
+      expect(screen.getByTestId('mobile-focus-batch-controls')).toBeTruthy();
+      expect(screen.getByTestId('batch-select-all')).toBeTruthy();
+      fireEvent.click(screen.getByTestId('batch-select-all'));
+      // 今天到期和没有截止日期的两条（以后到期的那条不在「今天」的范围里）
+      expect(screen.getByTestId('batch-selected-count').textContent).toBe('已选 2 项');
     } finally { vi.useRealTimers(); }
   });
 

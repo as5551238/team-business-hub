@@ -586,3 +586,10 @@
   background: #ffffff;
   color: #090b0c;
 }
+
+/* ===== 界面密度与手机端列表页的次要操作（2026-12-19） ===== */
+/* 紧凑（默认）：根字号为浏览器默认的 93.75%（约小 6%），按 rem 计算的文字和间距随之收紧；在「外观」里可以改回舒适大小 */
+:root[data-density='compact'] { font-size: 93.75%; }
+:root[data-density='comfortable'] { font-size: 100%; }
+/* 手机端壳层里，目标、项目列表页的标题行、视图切换、搜索筛选默认收起，从顶栏的菜单里打开 */
+[data-mobile-chrome='collapsed'] .page-chrome { display: none !important; }

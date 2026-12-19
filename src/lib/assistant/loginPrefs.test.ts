@@ -1,8 +1,9 @@
 /** 登录自主：保持登录、本机密码 */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   getKeepChoice, setKeepChoice, applyKeepChoice, sessionTtlMs, isLoginValid, readLoginState, persistLogin, clearLoginState,
   hasDevicePassword, setDevicePassword, clearDevicePassword, verifyDevicePassword, lockState, passwordProblem, MAX_ATTEMPTS, LOCKOUT_MS,
+  recordLogoutReason, lastLogoutNotice, noLoginStateNotice,
 } from './loginPrefs';
 
 const cryptoOk = typeof crypto !== 'undefined' && !!crypto.subtle;
@@ -122,5 +123,38 @@ describe('本机密码', () => {
     expect(hasDevicePassword('u1')).toBe(false);
     localStorage.setItem('tbh-device-lock-attempts', JSON.stringify({ u1: null }));
     expect(lockState('u1', NOW).locked).toBe(false);
+  });
+});
+
+describe('登录状态的保存结果与登录页上的说明（2026-12-19）', () => {
+  it('保存登录状态：成功时返回 true；存储不可写时返回 false，不抛出异常', () => {
+    expect(persistLogin('u1', 't1', '7', NOW)).toBe(true);
+    expect(readLoginState()).toEqual({ userId: 'u1', loginTime: NOW });
+    const setItem = Storage.prototype.setItem;
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      if (key === 'tbh-current-user') throw new Error('QuotaExceededError');
+      setItem.call(this, key, value);
+    });
+    try {
+      expect(persistLogin('u2', 't1', '7', NOW)).toBe(false);
+      expect(readLoginState()).toBeNull();
+    } finally { spy.mockRestore(); }
+  });
+
+  it('登录页上的说明：写出原因和时间；本人主动退出的不显示', () => {
+    expect(lastLogoutNotice(NOW)).toBeNull();
+    recordLogoutReason('user_missing', NOW - 60000);
+    expect(lastLogoutNotice(NOW)).toContain('成员名单里暂时找不到');
+    expect(lastLogoutNotice(NOW)).toContain('今天');
+    recordLogoutReason('expired', new Date('2026-12-01T08:05:00').getTime());
+    expect(lastLogoutNotice(NOW)).toBe('上次回到登录页（12月1日 08:05）：距离上次登录已经超过保持登录的时长。');
+    recordLogoutReason('explicit', NOW);
+    expect(lastLogoutNotice(NOW)).toBeNull();
+  });
+
+  it('用过这台设备却没有登录状态：说明常见原因；第一次使用的设备不说明', () => {
+    expect(noLoginStateNotice()).toBeNull();
+    localStorage.setItem('tbh-privacy-consented', '1');
+    expect(noLoginStateNotice()).toContain('没有保留登录状态');
   });
 });

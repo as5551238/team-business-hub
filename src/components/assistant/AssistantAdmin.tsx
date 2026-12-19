@@ -9,6 +9,7 @@ import { FEATURE_KEYS, FEATURE_LABELS, getFeatureState, setFeature, setMaster, s
 import { getMainCategories, setMainCategories, DEFAULT_MAIN_CATEGORIES } from '@/lib/assistant/priorities';
 import { getChannels, saveChannels, NOT_READ } from '@/lib/assistant/inbox';
 import { getPrinciples, savePrinciples, type Principle } from '@/lib/assistant/agents';
+import { restorableKinds, restoreLocalBackup, type TeamDataKind } from '@/lib/assistant/teamCloud';
 
 function useFeatures() {
   const [, force] = useState(0);
@@ -83,6 +84,10 @@ export function PrinciplesSection({ bare = false }: { bare?: boolean } = {}) {
   useAssistantFeatures();
   const [list, setList] = useState<Principle[]>(getPrinciples());
   const [saved, setSaved] = useState(false);
+  // 「团队共同记忆上云」用云端内容覆盖本机之前，会在本机留下覆盖前的版本；这里可以把它们恢复回来
+  const [restorable, setRestorable] = useState<TeamDataKind[]>(() => restorableKinds());
+  const [restoredMsg, setRestoredMsg] = useState('');
+  const KIND_NAMES: Record<TeamDataKind, string> = { principles: '团队原则', agents: '团队与模块 Agent', loop: '业务闭环' };
   return (
     <Section title="团队原则" testId="principles-section" bare={bare}>
       <div className="text-xs text-muted-foreground">所有 AI 助手自动遵守这些原则。任何个人微调都不能覆盖它们。管理员可以修改文字。</div>
@@ -93,6 +98,21 @@ export function PrinciplesSection({ bare = false }: { bare?: boolean } = {}) {
         </div>
       ))}
       <div className="flex items-center gap-2"><button className="text-xs px-3 py-1.5 rounded-lg text-white" style={{ background: '#1e40af' }} onClick={() => { savePrinciples(list); setSaved(true); setTimeout(() => setSaved(false), 1500); }}>保存</button><span className="text-xs text-muted-foreground">{isFeatureOn('teamMemory') ? '保存在团队里：所有成员重新打开应用或重新登录后看到同一份；只有管理员可以修改。' : '目前保存在本机浏览器，只对本机的 Agent 生效；要让全团队看到同一份，请在「设置 › 新功能开关」里打开「团队共同记忆上云」。'}</span>{saved && <span className="text-xs" style={{ color: '#047857' }}>已保存</span>}</div>
+      {/* 恢复之后入口会消失（已经没有可恢复的内容），但说明要留着 */}
+      {isFeatureOn('teamMemory') && (restorable.length > 0 || restoredMsg) && (
+        <div className="flex flex-wrap items-center gap-2 text-xs" data-testid="team-data-restore">
+          {restorable.length > 0 && <span className="text-muted-foreground">本机留有被云端内容覆盖之前的版本（{restorable.map(k => KIND_NAMES[k]).join('、')}）。</span>}
+          {restorable.length > 0 && <button className="text-xs px-3 py-1.5 rounded-lg border border-border hover:bg-muted" data-testid="team-data-restore-button" onClick={() => {
+            // 恢复的内容会保存到团队，所有成员重新打开应用后都会看到：先请管理员确认
+            if (!window.confirm('将把本机留存的版本恢复到本机，并保存到团队。恢复后所有成员重新打开应用或重新登录时会看到这份内容。确定恢复吗？')) return;
+            const done = restorable.filter(k => restoreLocalBackup(k));
+            setRestorable(restorableKinds());
+            setRestoredMsg(done.length ? `已恢复到上一个版本：${done.map(k => KIND_NAMES[k]).join('、')}。如果不是你要的版本，可以再点一次继续往前找。` : '没有可以恢复的内容。');
+            if (done.includes('principles')) setList(getPrinciples());
+          }}>恢复被云端覆盖的内容</button>}
+          {restoredMsg && <span className="text-xs text-muted-foreground" data-testid="team-data-restore-result">{restoredMsg}</span>}
+        </div>
+      )}
     </Section>
   );
 }

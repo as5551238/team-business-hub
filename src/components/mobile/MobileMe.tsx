@@ -14,6 +14,7 @@ import { useStore } from '@/store/useStore';
 import { getRoleLabel } from '@/lib/roleUtils';
 import { themeDisplayName, useTheme } from '@/hooks/useTheme';
 import { SeLayerSwitches } from '@/components/se2027/SeLayerSwitches';
+import { UiDensityPicker } from '@/components/UiDensityPicker';
 import { requestNotificationPermission, isNotificationSupported } from '@/lib/browserNotify';
 import { loadPolicy, savePolicy, type NotifyPolicy } from '@/lib/notificationPolicy';
 import { Target, FolderKanban, BookOpen, BarChart3, Settings, ShieldCheck, Sun, Moon, Bell, BellOff, ChevronRight, Sparkles, Workflow, Bot, Sprout, CircleHelp } from 'lucide-react';
@@ -147,6 +148,10 @@ export function MobileMe({ onNavigate, onOpenAssistant }: Props) {
             <span className="text-sm flex-1">外观</span>
             <span className="text-xs text-muted-foreground">{themeDisplayName(theme)}</span>
           </button>
+          {/* 文字大小：紧凑（默认）或舒适（2026-12-19 起） */}
+          <div className="p-3" data-testid="mobile-ui-density">
+            <UiDensityPicker />
+          </div>
           {/* 施耐德2027 的图层开关：只在选了这个主题时显示。没有选时「我的」页面与原来完全一样 */}
           {theme === 'se2027' && (
             <div className="p-3" data-testid="mobile-se27-layers">

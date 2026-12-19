@@ -47,9 +47,16 @@ export const BATCH_RESTORE_EMPTY_NOTICE = '勾选的事项里没有已完成的�
 export const BATCH_EDIT_EMPTY_NOTICE = '请至少修改一项，负责人或截止日期';
 export const BATCH_STATUS_EMPTY_NOTICE = '请选择要改成的状态';
 
-/** 一次批量操作最多涉及的事项数量。再多时逐条处理会让页面卡顿，也容易触发云端写入限流 */
-export const BATCH_MAX_ITEMS = 100;
+/**
+ * 一次批量操作最多涉及的事项数量。事项很多时分几批执行（见 BATCH_CHUNK_SIZE），每批之间让页面先刷新一次，
+ * 所以数量上限比以前高得多（2026-12-19 之前是 100 项，超过时要分几次操作）。
+ */
+export const BATCH_MAX_ITEMS = 2000;
+/** 每一批处理多少项：一批之内连续执行，批与批之间稍停一下，显示进度 */
+export const BATCH_CHUNK_SIZE = 100;
 export const BATCH_LIMIT_NOTICE = `一次最多操作 ${BATCH_MAX_ITEMS} 项，请分批操作`;
+/** 上一次操作还有几批没有执行完时，再次点操作的提示 */
+export const BATCH_BUSY_NOTICE = '上一次操作还在执行，请等它完成后再操作';
 
 /** 勾选的事项超过一次能处理的数量时，返回给使用者的提示；没有超过时返回 null */
 export function batchLimitNotice(count: number): string | null {

@@ -32,6 +32,8 @@ export interface DemoBatch<T extends DemoBatchRow> {
   rows: T[];
   /** 因为没有勾选「显示已完成」而没有显示出来的已完成事项数量 */
   hiddenDone: number;
+  /** 被「显示已完成」藏起来的已取消事项数量 */
+  hiddenCancelled: number;
   showDone: boolean;
   setShowDone: (value: boolean) => void;
   batchMode: boolean;
@@ -94,7 +96,7 @@ export function useDemoBatch<T extends DemoBatchRow>(kind: BatchKind, list: T[],
   const isSelected = useCallback((id: string) => selectedIds.has(id), [selectedIds]);
 
   return {
-    on, kind, rows: shown.visible, hiddenDone: shown.hiddenDone, showDone, setShowDone,
+    on, kind, rows: shown.visible, hiddenDone: shown.hiddenDone, hiddenCancelled: shown.hiddenCancelled, showDone, setShowDone,
     batchMode, toggleBatchMode, isSelected, toggleSelect, rowSelect, rowHandler, rowClass, members, canEdit, canDelete, slice: state, ops,
   };
 }
@@ -110,7 +112,7 @@ export function DemoBatchHead<T extends DemoBatchRow>({ batch }: { batch: DemoBa
       <BatchListControls
         showDone={batch.showDone}
         onShowDoneChange={batch.setShowDone}
-        hiddenDone={batch.hiddenDone}
+        hiddenDone={batch.hiddenDone} hiddenCancelled={batch.hiddenCancelled}
         batchMode={batch.batchMode}
         itemCount={batch.rows.length}
         allSelected={ops.allSelected}

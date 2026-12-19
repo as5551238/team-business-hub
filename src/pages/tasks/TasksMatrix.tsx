@@ -17,8 +17,9 @@ import { KEEP_DONE_MS, dueText, repeatText } from './quadMeta';
  * 开关打开时改用新样式：四个象限排成两行两列，每个象限上方是一条淡色的标题栏（罗马数字、名称、数量），
  * 象限里是任务行（左侧圆圈表示完成，右侧是名称和一行小字）。
  * - 电脑端和平板：保留卡片上原有的信息（状态、负责人、评论数）和拖动换象限（鼠标和手指都可以），不显示象限加号。
- * - 手机端「手机端快捷操作」打开时：每个象限有加号；任务行可以左右滑动（右滑完成、左滑露出「删除」）；
- *   点圆圈完成的任务留在原位约 5 秒，期间可以撤销，再点一次圆圈也可以恢复。
+ * - 手机端「手机端快捷操作」打开时：每个象限有加号；手指按住任务行约 0.2 秒后可以拖到其他象限（按住拖动，
+ *   按下后立即滑动则是滚动页面）。点左侧圆圈完成任务，完成的任务留在原位约 5 秒，期间可以撤销，再点一次圆圈也可以恢复。
+ *   2026-12-19 起取消任务行的左右滑动：删除在任务详情里进行。
  */
 export interface TaskMatrixViewProps {
   filteredTasks: Task[];
@@ -31,7 +32,7 @@ export interface TaskMatrixViewProps {
   dispatch?: React.Dispatch<Action>;
   /** 以下各项由任务中心在「四象限新样式与手机端四象限首页」「手机端快捷操作」打开时提供 */
   quadNewStyle?: boolean;
-  /** 手机宽度：任务行支持左右滑动，不启用手指拖动 */
+  /** 手机宽度：任务行紧凑显示，按住一会儿后可以拖动到其他象限 */
   quadGestures?: boolean;
   quadShowAdd?: boolean;
   quadCanEdit?: boolean;
@@ -48,196 +49,160 @@ const QUADRANTS = [
   { key: '不紧急不重要', roman: 'IV', priority: 'low' as TaskPriority, head: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-300' },
 ] as const;
 
-/** 向左滑动多少像素算一次滑动 */
-const SWIPE_DX = 44;
-/** 左滑之后任务行向左移动的距离（露出右侧的操作按钮） */
-const SWIPE_OPEN_X = -56;
-
-/** 手机端任务行上的操作（由四象限视图提供，任务行只负责识别手势） */
-export interface QuadRowActions {
-  /** 是否启用手势 */
-  enabled: boolean;
-  isOpen: boolean;
-  canComplete: boolean;
-  canDelete: boolean;
-  canEdit: boolean;
-  /** 向左滑：有删除权限时露出「删除」，否则（有编辑权限时）露出「改日期」 */
-  onSwipeLeft: () => void;
-  /** 向右滑且这一行没有滑开：完成任务 */
-  onSwipeRight: () => void;
-  /** 点圆圈：没有完成时标记完成，已完成时恢复为完成之前的状态 */
-  onComplete: () => void;
-  /** 已滑开的行再向右滑：收起 */
-  onClose: () => void;
-  /** 点「删除」：第一次是把这一行滑开，第二次才确认删除 */
-  onDelete: () => void;
-  /** 点「改日期」：打开这条任务的详情，在里面改日期 */
-  onEditDate: () => void;
-}
+/** 手机端：手指按下后按住这么久（期间没有移动）就开始拖动，之后跟着手指移动 */
+export const HOLD_TO_DRAG_MS = 220;
+/** 手机端：按下后移动超过这么多像素算作滚动页面，不再开始拖动 */
+export const DRAG_SLOP_PX = 10;
 
 /** 新样式里的一行任务 */
-function QuadTaskRow({ task, batchProps, onOpen, onToggle, actions, touchDrag, leaderName, commentCount, todayISO }: {
+function QuadTaskRow({ task, batchProps, onOpen, onToggle, onToggleDone, canComplete, compact, touchDrag, holdDrag, onBeginDrag, onDragMove, onDragEnd, leaderName, commentCount, todayISO }: {
   task: Task;
   batchProps: BatchProps;
   onOpen: () => void;
   onToggle?: () => void;
-  /** 手机端的手势操作；不传时任务行不响应手势 */
-  actions?: QuadRowActions;
-  /** 电脑端和平板：按住这一行拖到其他象限（鼠标），或手指按住拖动（触摸），与原来的拖动一致 */
+  /** 点圆圈：完成这一条，或把刚完成的恢复 */
+  onToggleDone?: () => void;
+  /** 有编辑权限时才能点圆圈完成 */
+  canComplete: boolean;
+  /** 手机宽度：不显示状态和评论数，给名称留出位置 */
+  compact: boolean;
+  /** 电脑端和平板：按下这一行即开始拖动（鼠标或手指），与原来的拖动一致 */
   touchDrag?: (event: React.MouseEvent<HTMLElement> | React.TouchEvent<HTMLElement>) => void;
+  /** 手机端：手指按住这一行一会儿后开始拖动 */
+  holdDrag?: boolean;
+  onBeginDrag?: (element: HTMLElement) => void;
+  /** 拖动中手指的位置（用来高亮所在的象限） */
+  onDragMove?: (x: number, y: number) => void;
+  onDragEnd?: () => void;
   leaderName: string;
   commentCount: number;
   todayISO: string;
 }) {
   const innerRef = useRef<HTMLDivElement | null>(null);
-  const start = useRef<{ x: number; y: number } | null>(null);
+  const hold = useRef<{ timer: number; x: number; y: number } | null>(null);
+  const dragging = useRef(false);
   const row = batchRowState(batchProps, task.id);
-  const gestures = !!actions?.enabled;
-  const isOpen = !!actions?.isOpen;
   const done = task.status === 'done';
-  // 能否完成只看编辑权限，电脑端和手机端一样可以点圆圈
-  const canComplete = !!actions?.canComplete;
-  const showDelete = !!actions?.canDelete;
-  const showDate = !actions?.canDelete && !!actions?.canEdit;
-  // 手势触发了操作之后，浏览器如果紧接着补发一次点击，把它拦住（否则会打开任务详情）
+  // 拖动之后，浏览器如果紧接着补发一次点击，把它拦住（否则会打开任务详情）
   const swallowClick = useRef(false);
-
-  const resetTransform = () => { if (innerRef.current) innerRef.current.style.transform = ''; };
   // 这一行自己带有按钮角色：判断是否点在行里的操作元素上时，不能把行自己算进去
   const onControl = (target: Element) => target !== innerRef.current && isControlElement(target);
-  const onPointerDown = (event: React.PointerEvent) => {
-    if (!gestures || event.pointerType === 'mouse' || batchProps.batchMode) return;
-    if (onControl(event.target as Element)) return;
-    // 新的一次按下：之前拦截补发点击的标记复位（浏览器没有补发点击时，下一次点击照常生效）
-    swallowClick.current = false;
-    start.current = { x: event.clientX, y: event.clientY };
-  };
-  // 浏览器接管了这次触摸（例如从屏幕边缘开始的系统手势）：只复位，不触发任何操作
-  const onPointerCancel = () => { start.current = null; resetTransform(); };
-  const onPointerMove = (event: React.PointerEvent) => {
-    const s = start.current;
-    if (!s || !innerRef.current) return;
-    const dx = event.clientX - s.x;
-    const dy = event.clientY - s.y;
-    // 竖向滚动：不当作滑动
-    if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { start.current = null; resetTransform(); return; }
-    const base = isOpen ? SWIPE_OPEN_X : 0;
-    const x = Math.max(SWIPE_OPEN_X - 12, Math.min(0, base + dx));
-    innerRef.current.style.transform = `translateX(${x}px)`;
-  };
-  const onPointerEnd = (event: React.PointerEvent) => {
-    const s = start.current;
-    if (!s || !actions) return;
-    start.current = null;
-    const dx = event.clientX - s.x;
-    resetTransform();
-    if (Math.abs(dx) < SWIPE_DX) return;
+
+  const cancelHold = () => { const h = hold.current; hold.current = null; if (h) window.clearTimeout(h.timer); };
+  const beginDrag = () => {
+    if (!innerRef.current) return;
+    dragging.current = true;
     swallowClick.current = true;
-    if (dx < 0 && !isOpen) actions.onSwipeLeft();
-    else if (dx > 0 && isOpen) actions.onClose();
-    else if (dx > 0 && !isOpen) actions.onSwipeRight();
+    innerRef.current.setAttribute('data-dragging', 'true');
+    onBeginDrag?.(innerRef.current);
+  };
+
+  // 按住拖动期间：不让页面跟着手指滚动（否则浏览器一接管滚动就取消这次触摸）；拖动结束后也不补发点击
+  useEffect(() => {
+    const el = innerRef.current;
+    if (!el || !holdDrag) return;
+    const keepTouch = (event: TouchEvent) => { if (dragging.current) event.preventDefault(); };
+    el.addEventListener('touchmove', keepTouch, { passive: false });
+    el.addEventListener('touchend', keepTouch, { passive: false });
+    return () => { el.removeEventListener('touchmove', keepTouch); el.removeEventListener('touchend', keepTouch); };
+  }, [holdDrag]);
+
+  const onPointerDown = (event: React.PointerEvent) => {
+    if (!holdDrag || event.pointerType === 'mouse' || batchProps.batchMode) return;
+    if (onControl(event.target as Element)) return;
+    swallowClick.current = false;
+    cancelHold();
+    hold.current = { x: event.clientX, y: event.clientY, timer: window.setTimeout(() => { hold.current = null; beginDrag(); }, HOLD_TO_DRAG_MS) };
+  };
+  const onPointerMove = (event: React.PointerEvent) => {
+    if (dragging.current) { onDragMove?.(event.clientX, event.clientY); return; }
+    const h = hold.current;
+    if (!h) return;
+    // 按下后手指很快移动：这是在滚动页面，不开始拖动
+    if (Math.abs(event.clientX - h.x) > DRAG_SLOP_PX || Math.abs(event.clientY - h.y) > DRAG_SLOP_PX) cancelHold();
+  };
+  const endPointer = () => {
+    cancelHold();
+    if (dragging.current) {
+      dragging.current = false;
+      innerRef.current?.removeAttribute('data-dragging');
+      onDragEnd?.();
+    }
   };
 
   const due = dueText(task, todayISO);
   const repeat = repeatText(task.repeatCycle);
   const subtasks = Array.isArray(task.subtasks) ? task.subtasks.length : 0;
-  const narrow = !!actions?.enabled; // 手机宽度（启用手势）不显示状态、评论数，留出空间给名称
 
   return (
-    <div className="relative overflow-hidden border-b border-border/60 last:border-b-0">
-      {gestures && !batchProps.batchMode && (showDelete || showDate) && (
-        <div className={cn('absolute inset-y-0 right-0 flex items-center justify-center', showDelete ? 'w-11 bg-destructive' : 'w-14 bg-primary')}>
-          {showDelete ? (
-            <button
-              type="button"
-              data-testid={`quad-swipe-delete-${task.id}`}
-              aria-label={`删除任务「${task.title}」`}
-              aria-hidden={!isOpen}
-              tabIndex={isOpen ? 0 : -1}
-              onClick={() => actions && actions.onDelete()}
-              className="w-full h-full text-destructive-foreground text-xs font-medium cursor-pointer"
-            >删除</button>
-          ) : (
-            <button
-              type="button"
-              data-testid={`quad-swipe-date-${task.id}`}
-              aria-label={`修改任务「${task.title}」的日期`}
-              aria-hidden={!isOpen}
-              tabIndex={isOpen ? 0 : -1}
-              onClick={() => actions && actions.onEditDate()}
-              className="w-full h-full text-primary-foreground text-xs font-medium cursor-pointer"
-            >改日期</button>
-          )}
+    <div
+      ref={innerRef}
+      data-testid={`quad-row-${task.id}`}
+      // 行的编号标记放在这一行上（而不是外面的包裹层）：长按、划选都按这一行的范围计算
+      data-batch-row-id={task.id}
+      data-batch-selected={row.active && row.selected || undefined}
+      role="button"
+      tabIndex={0}
+      aria-label={batchProps.batchMode ? `批量模式：点击选中任务「${task.title}」` : holdDrag ? `任务「${task.title}」，点击查看详情，按住可以拖到其他象限` : `任务「${task.title}」，点击查看详情`}
+      className={cn('relative bg-card flex items-start gap-2 px-2 py-1.5 min-h-[56px] transition-transform duration-150 select-none cursor-pointer', row.className)}
+      style={{ touchAction: holdDrag ? 'pan-y' : undefined, WebkitTouchCallout: 'none' }}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endPointer}
+      onPointerCancel={endPointer}
+      // 长按不弹出系统的文字选择菜单
+      onContextMenu={holdDrag ? event => event.preventDefault() : undefined}
+      // 电脑端：按下即开始拖动。手机上浏览器在轻点之后补发的鼠标事件不启动拖动
+      onMouseDown={touchDrag && !holdDrag && !batchProps.batchMode ? event => { if (onControl(event.target as Element)) return; touchDrag(event); } : undefined}
+      onTouchStart={touchDrag && !holdDrag && !batchProps.batchMode ? event => { if (onControl(event.target as Element)) return; touchDrag(event); } : undefined}
+      onClick={event => {
+        if (swallowClick.current) { swallowClick.current = false; event.preventDefault(); event.stopPropagation(); return; }
+        if (batchProps.batchMode) { if (!onControl(event.target as Element) && onToggle) onToggle(); return; }
+        if (!onControl(event.target as Element)) onOpen();
+      }}
+      onKeyDown={event => {
+        if (event.key !== 'Enter' && event.key !== ' ') return;
+        if (onControl(event.target as Element)) return;
+        event.preventDefault();
+        if (batchProps.batchMode) { if (onToggle) onToggle(); } else onOpen();
+      }}
+    >
+      {batchProps.batchMode ? (
+        <div className="pt-1" onClick={e => e.stopPropagation()}>
+          <BatchRowHitArea onHit={() => onToggle && onToggle()}>
+            <input type="checkbox" checked={batchProps.selectedIds.has(task.id)} aria-label={batchRowAriaLabel(task.title)} className="rounded" onChange={() => onToggle && onToggle()} />
+          </BatchRowHitArea>
         </div>
+      ) : (
+        <button
+          type="button"
+          data-testid={`quad-ring-${task.id}`}
+          aria-label={done ? `恢复任务「${task.title}」` : `完成任务「${task.title}」`}
+          aria-pressed={done}
+          aria-disabled={!canComplete}
+          onClick={e => { e.stopPropagation(); if (canComplete && onToggleDone) onToggleDone(); }}
+          // 可点范围不小于 44 × 44 像素（用像素值，界面密度调成紧凑后也不变小），圆圈的图形是 22 像素
+          className="min-w-[44px] min-h-[44px] -ml-2.5 -my-2 flex-shrink-0 inline-flex items-center justify-center rounded-full cursor-pointer"
+        >
+          <span className={cn('w-[22px] h-[22px] rounded-full border-2 border-amber-500 inline-flex items-center justify-center text-white', done && 'bg-amber-500', !canComplete && 'opacity-50')}>
+            {done && (
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M5 12.5l4.5 4.5L19 7" />
+              </svg>
+            )}
+          </span>
+        </button>
       )}
-      <div
-        ref={innerRef}
-        data-testid={`quad-row-${task.id}`}
-        // 行的编号标记放在这一行上（而不是外面的包裹层）：长按、划选都按这一行的范围计算
-        data-batch-row-id={task.id}
-        data-batch-selected={row.active && row.selected || undefined}
-        data-swipe-open={isOpen || undefined}
-        role="button"
-        tabIndex={0}
-        aria-label={batchProps.batchMode ? `批量模式：点击选中任务「${task.title}」` : `任务「${task.title}」，点击查看详情`}
-        className={cn('relative bg-card flex items-start gap-2 px-2 py-1.5 min-h-[56px] transition-transform duration-150 select-none cursor-pointer', row.className)}
-        style={{ touchAction: gestures ? 'pan-y' : undefined }}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerEnd}
-        onPointerCancel={onPointerCancel}
-        // 手机宽度（启用手势）时不响应鼠标按下：避免轻点之后浏览器补发的鼠标事件启动拖动
-        onMouseDown={touchDrag && !gestures && !batchProps.batchMode ? event => { if (onControl(event.target as Element)) return; touchDrag(event); } : undefined}
-        onTouchStart={touchDrag && !gestures && !batchProps.batchMode ? event => { if (onControl(event.target as Element)) return; touchDrag(event); } : undefined}
-        onClick={event => {
-          if (swallowClick.current) { swallowClick.current = false; event.preventDefault(); event.stopPropagation(); return; }
-          if (batchProps.batchMode) { if (!onControl(event.target as Element) && onToggle) onToggle(); return; }
-          if (!onControl(event.target as Element)) onOpen();
-        }}
-        onKeyDown={event => {
-          if (event.key !== 'Enter' && event.key !== ' ') return;
-          if (onControl(event.target as Element)) return;
-          event.preventDefault();
-          if (batchProps.batchMode) { if (onToggle) onToggle(); } else onOpen();
-        }}
-      >
-        {batchProps.batchMode ? (
-          <div className="pt-1" onClick={e => e.stopPropagation()}>
-            <BatchRowHitArea onHit={() => onToggle && onToggle()}>
-              <input type="checkbox" checked={batchProps.selectedIds.has(task.id)} aria-label={batchRowAriaLabel(task.title)} className="rounded" onChange={() => onToggle && onToggle()} />
-            </BatchRowHitArea>
-          </div>
-        ) : (
-          <button
-            type="button"
-            data-testid={`quad-ring-${task.id}`}
-            aria-label={done ? `恢复任务「${task.title}」` : `完成任务「${task.title}」`}
-            aria-pressed={done}
-            aria-disabled={!canComplete}
-            onClick={e => { e.stopPropagation(); if (actions && actions.canComplete) actions.onComplete(); }}
-            // 可点范围 44 × 44 像素，圆圈的图形是 22 像素
-            className="w-11 h-11 -ml-2.5 -my-2 flex-shrink-0 inline-flex items-center justify-center rounded-full cursor-pointer"
-          >
-            <span className={cn('w-[22px] h-[22px] rounded-full border-2 border-amber-500 inline-flex items-center justify-center text-white', done && 'bg-amber-500', !canComplete && 'opacity-50')}>
-              {done && (
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M5 12.5l4.5 4.5L19 7" />
-                </svg>
-              )}
-            </span>
-          </button>
-        )}
-        <div className="flex-1 min-w-0 py-1.5">
-          <p className={cn('text-sm leading-snug line-clamp-2', done && 'line-through text-muted-foreground')}>{task.title}</p>
-          <p className="text-xs text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-1.5" data-testid={`quad-meta-${task.id}`}>
-            {!narrow && <StatusBadge status={task.status} />}
-            {due.text && <span data-testid={`quad-due-${task.id}`} className={cn(due.tone === 'overdue' && 'text-destructive', due.tone === 'due' && 'text-orange-600 font-medium')}>{due.text}</span>}
-            {subtasks > 0 && <span>子任务 {subtasks}</span>}
-            {repeat && <span>{repeat}</span>}
-            {leaderName && <span>{leaderName}</span>}
-            {!narrow && commentCount > 0 && <span className="inline-flex items-center gap-0.5"><MessageSquare size={10} />{commentCount}</span>}
-          </p>
-        </div>
+      <div className="flex-1 min-w-0 py-1.5">
+        <p className={cn('text-sm leading-snug line-clamp-2', done && 'line-through text-muted-foreground')}>{task.title}</p>
+        <p className="text-xs text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-1.5" data-testid={`quad-meta-${task.id}`}>
+          {!compact && <StatusBadge status={task.status} />}
+          {due.text && <span data-testid={`quad-due-${task.id}`} className={cn(due.tone === 'overdue' && 'text-destructive', due.tone === 'due' && 'text-orange-600 font-medium')}>{due.text}</span>}
+          {subtasks > 0 && <span>子任务 {subtasks}</span>}
+          {repeat && <span>{repeat}</span>}
+          {leaderName && <span>{leaderName}</span>}
+          {!compact && commentCount > 0 && <span className="inline-flex items-center gap-0.5"><MessageSquare size={10} />{commentCount}</span>}
+        </p>
       </div>
     </div>
   );
@@ -258,10 +223,9 @@ export function TaskMatrixView({ filteredTasks, setDetailItem, getMemberName, ge
   // 各张卡片的显示顺序：四个象限从左上到右下，象限里的卡片从上到下
   const rowOrder = () => quadrantKeys.flatMap(key => filteredTasks.filter(t => gfq(t.priority) === key).map(t => t.id));
 
-  // ===== 新样式：完成与撤销、删除与撤销、左滑露出的操作 =====
-  /** 刚完成或刚删除的一条，留在提示里约 5 秒，期间可以撤销 */
-  const [recent, setRecent] = useState<{ kind: 'done' | 'deleted'; task: Task; prevStatus: Task['status'] } | null>(null);
-  const [openRow, setOpenRow] = useState<string | null>(null);
+  // ===== 新样式：完成与撤销 =====
+  /** 刚完成的一条，留在提示里约 5 秒，期间可以撤销 */
+  const [recent, setRecent] = useState<{ kind: 'done'; task: Task; prevStatus: Task['status'] } | null>(null);
   useEffect(() => {
     if (!recent) return;
     const timer = window.setTimeout(() => setRecent(null), KEEP_DONE_MS);
@@ -272,10 +236,9 @@ export function TaskMatrixView({ filteredTasks, setDetailItem, getMemberName, ge
 
   function toggleDone(task: Task) {
     if (!dispatch || !canEdit) return;
-    setOpenRow(null);
     if (task.status === 'done') {
       // 再点一次圆圈：恢复为完成之前的状态（不知道时恢复为待处理）
-      const prev = recent && recent.kind === 'done' && recent.task.id === task.id ? recent.prevStatus : 'todo';
+      const prev = recent && recent.task.id === task.id ? recent.prevStatus : 'todo';
       dispatch({ type: 'UPDATE_TASK', payload: { id: task.id, updates: { status: prev } } });
       if (recent && recent.task.id === task.id) setRecent(null);
       return;
@@ -286,18 +249,8 @@ export function TaskMatrixView({ filteredTasks, setDetailItem, getMemberName, ge
   }
   function undoRecent() {
     if (!dispatch || !recent) return;
-    if (recent.kind === 'done') dispatch({ type: 'UPDATE_TASK', payload: { id: recent.task.id, updates: { status: recent.prevStatus } } });
-    else dispatch({ type: 'RESTORE_TASK', payload: recent.task.id });
+    dispatch({ type: 'UPDATE_TASK', payload: { id: recent.task.id, updates: { status: recent.prevStatus } } });
     setRecent(null);
-  }
-  /** 左滑露出的「删除」：第一次点只是确认提示，取消时不删除；确认后删除，并可以撤销 */
-  function deleteTask(task: Task) {
-    if (!dispatch || !quadCanDelete) return;
-    setOpenRow(null);
-    if (window.confirm(`确定删除任务「${task.title}」？删除后进入回收站，30 天内可以恢复。`)) {
-      dispatch({ type: 'DELETE_TASK', payload: task.id });
-      setRecent({ kind: 'deleted', task, prevStatus: task.status });
-    }
   }
 
   function setHoverBox(key: string | null) {
@@ -370,11 +323,14 @@ export function TaskMatrixView({ filteredTasks, setDetailItem, getMemberName, ge
 
   // ===== 新样式 =====
   if (quadNewStyle) {
-    /** 开始拖动这一行（鼠标或手指），与原来的卡片一致 */
+    /** 开始拖动这一行（鼠标，或手机上按住之后） */
+    const beginDrag = (task: Task, el: HTMLElement) => {
+      dragRef.current = { id: task.id, el };
+      el.classList.add('opacity-30', 'scale-95');
+    };
     const startDrag = (task: Task) => (event: React.MouseEvent<HTMLElement> | React.TouchEvent<HTMLElement>) => {
       if ('button' in event && event.button !== 0) return;
-      dragRef.current = { id: task.id, el: event.currentTarget };
-      event.currentTarget.classList.add('opacity-30', 'scale-95');
+      beginDrag(task, event.currentTarget);
     };
     return (
       <div data-testid="quad-new" className="space-y-2 pb-16 md:pb-0">
@@ -382,7 +338,7 @@ export function TaskMatrixView({ filteredTasks, setDetailItem, getMemberName, ge
           {QUADRANTS.map(q => {
             const qTasks = filteredTasks.filter(t => gfq(t.priority) === q.key);
             // 刚完成的任务暂时留在原位（变灰）；勾选了「显示已完成」时它本来就在列表里，不再重复显示
-            const kept = recent && recent.kind === 'done' && gfq(recent.task.priority) === q.key && !qTasks.some(t => t.id === recent.task.id) ? [recent.task] : [];
+            const kept = recent && gfq(recent.task.priority) === q.key && !qTasks.some(t => t.id === recent.task.id) ? [recent.task] : [];
             const rows = [...qTasks, ...kept];
             return (
               <div key={q.key} data-qk={q.key} data-testid={`quad-box-${q.roman}`} ref={el => { quadrantBoxRefs.current[q.key] = el; }} className="rounded-xl border border-border overflow-hidden bg-card min-h-[160px]">
@@ -412,23 +368,15 @@ export function TaskMatrixView({ filteredTasks, setDetailItem, getMemberName, ge
                     leaderName={getMemberName(task.leaderId)}
                     commentCount={commentCounts[task.id] || 0}
                     todayISO={today}
+                    compact={!!quadGestures}
                     touchDrag={startDrag(task)}
-                    actions={{
-                      // 手势只在手机宽度启用；完成、撤销等操作电脑端和手机端都有
-                      enabled: !!quadGestures,
-                      isOpen: openRow === task.id,
-                      canComplete: canEdit,
-                      canDelete: !!dispatch && quadCanDelete,
-                      canEdit,
-                      // 既没有删除权限也没有编辑权限时，左滑不露出任何操作
-                      onSwipeLeft: () => { if (quadCanDelete || canEdit) setOpenRow(task.id); },
-                      onComplete: () => toggleDone(task),
-                      onSwipeRight: () => { if (canEdit) toggleDone(task); },
-                      onClose: () => setOpenRow(null),
-                      onDelete: () => deleteTask(task),
-                      onEditDate: () => { setOpenRow(null); setDetailItem({ type: 'task', id: task.id }); },
-                    }}
-                    onOpen={() => { setOpenRow(null); setDetailItem({ type: 'task', id: task.id }); }}
+                    holdDrag={!!quadGestures}
+                    onBeginDrag={el => beginDrag(task, el)}
+                    onDragMove={handlePointerMove}
+                    onDragEnd={handlePointerUp}
+                    canComplete={canEdit}
+                    onToggleDone={() => toggleDone(task)}
+                    onOpen={() => setDetailItem({ type: 'task', id: task.id })}
                     onToggle={() => batchProps.onToggleSelect(task.id)}
                   />
                 ))}
@@ -439,7 +387,7 @@ export function TaskMatrixView({ filteredTasks, setDetailItem, getMemberName, ge
         {recent && (
           // 提示停在滚动区域底部附近：在上方完成任务时也能看到
           <div className="sticky bottom-2 z-10 flex items-center gap-2 text-xs text-muted-foreground bg-card/95 border border-border rounded-lg px-3 py-1.5 w-fit mx-auto" data-testid="quad-undo-bar">
-            <span data-testid="quad-undo-label">{recent.kind === 'done' ? '已完成 1 项' : '已删除 1 项'}</span>
+            <span data-testid="quad-undo-label">已完成 1 项</span>
             <button type="button" data-testid="quad-undo" onClick={undoRecent} className="px-2.5 py-1 rounded bg-primary text-primary-foreground text-xs font-medium min-h-[44px] cursor-pointer">撤销</button>
           </div>
         )}

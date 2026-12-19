@@ -7,7 +7,7 @@
  * 状态保存在本机，不改动现有目标的数据结构。
  */
 import { loadJSON, saveJSON, todayISO } from './core';
-import { pushTeamData } from './teamCloud';
+import { pushTeamData, markLocalSaved } from './teamCloud';
 
 export type LoopStage = 'plan' | 'track' | 'verify' | 'improve' | 'retrack' | 'close' | 'done';
 export const LOOP_STAGES: { k: LoopStage; n: string }[] = [
@@ -61,6 +61,7 @@ export function loadLoopStore(): LoopStore {
 }
 export function saveLoopStore(s: LoopStore): void {
   saveJSON(KEY, s);
+  markLocalSaved('loop');
   void pushTeamData('loop', s);
 }
 export function getLoop(store: LoopStore, goalId: string): LoopState | undefined { return store[goalId]; }

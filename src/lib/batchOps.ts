@@ -18,7 +18,7 @@ export { BATCH_KIND_LABEL } from './batchOps/types';
 export type { BatchKind, BatchOp, BatchStateSlice, BatchItem, TrackedTask, TrackedGoal, TrackedProject, BatchSnapshot, BatchChange } from './batchOps/types';
 
 // 事项整理
-export { batchItems, isDoneItem, resolveSelection } from './batchOps/items';
+export { batchItems, isCancelledItem, isDoneItem, resolveSelection } from './batchOps/items';
 
 // 显示已完成
 export { applyShowDoneFilter, SHOW_DONE_PREF_KEY, loadShowDonePref, saveShowDonePref } from './batchOps/showDone';
@@ -26,7 +26,7 @@ export type { ShowDoneFilterOptions } from './batchOps/showDone';
 
 // 各类操作的计划，以及执行时派发的动作
 export {
-  BATCH_RESTORE_EMPTY_NOTICE, BATCH_EDIT_EMPTY_NOTICE, BATCH_STATUS_EMPTY_NOTICE, BATCH_MAX_ITEMS, BATCH_LIMIT_NOTICE, batchLimitNotice,
+  BATCH_RESTORE_EMPTY_NOTICE, BATCH_EDIT_EMPTY_NOTICE, BATCH_STATUS_EMPTY_NOTICE, BATCH_MAX_ITEMS, BATCH_LIMIT_NOTICE, BATCH_BUSY_NOTICE, batchLimitNotice, BATCH_CHUNK_SIZE,
   planComplete, planRestore, BATCH_DELETE_HINT, planDelete, BATCH_STATUS_OPTIONS, planStatus, batchEditSummary, planEdit,
   batchMoveSummary, moveDestinations, goalCategoryOptions, planMove, encodeMoveTarget, decodeMoveTarget, applyActions, deleteActions,
 } from './batchOps/plan';

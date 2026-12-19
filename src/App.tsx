@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef, useCallback, Suspense, Component, useMemo, type ReactNode, type ErrorInfo } from 'react';
 import { lazyLoad } from '@/lib/lazyLoad';
+// 界面密度（紧凑 / 舒适）：加载时就把选择写到页面根元素上
+import '@/lib/uiDensity';
 // 新增层的全局监听：按需加载，首屏只多加载功能开关
 const AssistantBridge = lazyLoad(() => import('@/components/assistant/AssistantBridge').then(m => ({ default: m.AssistantBridge })));
 import { isFeatureOn } from '@/lib/assistant/core';
@@ -7,12 +9,12 @@ import { canOpenPage } from '@/lib/assistant/scope';
 import { clearLegacyMemberViews } from '@/lib/assistant/visibility';
 import { LoadErrorNotice } from '@/components/LoadErrorNotice';
 import { AdminOnlyNotice } from '@/components/assistant/AdminOnlyNotice';
-import { KEEP_OPTIONS, readLoginState, isLoginValid, persistLogin, clearLoginState, recordLogoutReason, hasDevicePassword, verifyDevicePassword, getKeepChoice, type KeepChoice } from '@/lib/assistant/loginPrefs';
+import { KEEP_OPTIONS, readLoginState, isLoginValid, persistLogin, clearLoginState, recordLogoutReason, clearLastLogoutRecord, hasDevicePassword, verifyDevicePassword, getKeepChoice, lastLogoutNotice, noLoginStateNotice, readLastLogout, type KeepChoice } from '@/lib/assistant/loginPrefs';
 // 账号密码（所有设备一致）：规则与云端调用，以及「设置密码 / 输入密码」界面
 import { passwordRequired, fetchPasswordStatus, markPasswordChecked, PASSWORD_UNAVAILABLE_NOTICE } from '@/lib/accountPassword';
 import { PasswordStep, SessionPasswordGate, LoginNoticeBar, setLoginNotice } from '@/components/account/PasswordStep';
 // 通行凭证：登录后取得，保存在本机，之后每次请求都带上
-import { obtainTicket, loadTicket, TICKET_UNAVAILABLE_TEXT, type IssueTicketResult } from '@/lib/appTicket';
+import { obtainTicket, loadTicket, ticketSaveFailed, TICKET_UNAVAILABLE_TEXT, type IssueTicketResult } from '@/lib/appTicket';
 const BusinessLoopPage = lazyLoad(() => import('@/pages/BusinessLoopPage'));
 const AgentHubPage = lazyLoad(() => import('@/pages/AgentHubPage'));
 // 「伙伴」页面只在优化布局下进入；按需加载，现有布局不会加载它的代码
@@ -67,6 +69,22 @@ type Page = 'dashboard' | 'goals' | 'projects' | 'tasks' | 'insight' | 'knowledg
 
 const LOGIN_KEY = 'tbh-current-user';
 const TEAM_KEY = 'tbh-current-team';
+/** 登录状态或通行凭证没有保存成功、但仍按原方式进入应用时的提示（原文照抄，测试会核对） */
+const LOGIN_STATE_SAVE_FAILED_NOTICE = '这台设备的浏览器没有保存登录状态（存储空间已满、隐私模式或禁止了网站数据），下次打开需要重新登录';
+/** 登录状态和凭证都有效、却停在登录页：只可能是本机的成员名单还没有取回来（名单为空时先不清除登录状态） */
+const PENDING_MEMBERS_NOTICE = '正在读取成员名单，稍后会自动进入。如果一直停在这一页，可能是网络没有连上，或者这台设备保存的数据不完整（通常是存储空间不足）。可以检查网络后再打开，或在下面重新登录。';
+function loginPageNotice(): string | null {
+  try {
+    // 登录状态和凭证都有效、却停在登录页：只可能是本机的成员名单还没有取回来，直接这样说明
+    // （不看上一次回到登录页的记录：那可能是以前留下的，与这次无关）
+    const st = readLoginState();
+    if (st && isLoginValid(st, isFeatureOn('login')) && loadTicket()) return PENDING_MEMBERS_NOTICE;
+  } catch { /* 读取失败时按没有登录状态处理 */ }
+  // 有回到登录页的记录：按记录说明（本人主动退出的不显示）
+  if (readLastLogout()) return lastLogoutNotice();
+  // 没有回到登录页的记录，也没有有效的登录状态：这台设备之前用过的话，说明登录状态没有被保留下来
+  return noLoginStateNotice();
+}
 import { genId } from '@/store/utils';
 
 /**
@@ -129,6 +147,12 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string, passwordHandled?: 
   // 登录页的默认选项沿用这位成员上次的选择
   const [keepOn, setKeepOn] = useState(() => getKeepChoice() !== 'none');
   const [keepChoice, setKeepChoice] = useState<KeepChoice>(() => { const k = getKeepChoice(); return k === 'none' ? '7' : k; });
+  // 登录页上的一句说明：上一次为什么回到登录页（只读本机已有的记录，不改变登录行为）。
+  // 原因是在登录页显示之后才记下的，所以记下之后让登录页重新渲染一次
+  const [noticeTick, setNoticeTick] = useState(0);
+  const logoutNotice = loginPageNotice();
+  // 自动登录只做一次；之后成员名单再变化也不再重复
+  const autoLoginDoneRef = useRef(false);
 
   useEffect(() => {
     try {
@@ -139,26 +163,43 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string, passwordHandled?: 
         recordLogoutReason('restore_invalid');
         clearLoginState();
         try { localStorage.removeItem('tbh-login-attempts'); } catch {}
-        return;
-      }
-      const saved = st ? st.userId : null;
-      if (saved && state.members.find(m => m.id === saved)) {
-        const member = state.members.find(m => m.id === saved);
-        if (member && member.role === 'member') { dispatch({ type: 'SET_VIEWING_MEMBER', payload: saved }); }
-        else { dispatch({ type: 'SET_VIEWING_MEMBER', payload: null }); }
-        // 同步内存里的当前登录人：保存的数据里可能没有它（例如被另一个没有登录的标签页覆盖过）。
-        // 不同步的话，应用启动时会因为内存里没有登录人而清掉登录标识，下次打开就回到了登录页。
-        dispatch({ type: 'SET_CURRENT_USER', payload: saved });
-        onLogin(saved);
-      } else if (saved) {
-        // 登录状态指向的成员已经不在名单里：按已退出登录处理，否则每次打开都会再记一次
-        recordLogoutReason('user_missing');
-        clearLoginState();
+        setNoticeTick(v => v + 1);
       }
     } catch (e) {
       console.error('[App] failed to restore login state:', e);
     }
   }, []);
+
+  useEffect(() => {
+    if (autoLoginDoneRef.current) return;
+    try {
+      const st = readLoginState();
+      // 自动登录仍然要求登录状态和通行凭证都有效
+      if (!st || !isLoginValid(st, isFeatureOn('login')) || !loadTicket()) return;
+      const saved = st.userId;
+      const member = state.members.find(m => m.id === saved);
+      if (member) {
+        autoLoginDoneRef.current = true;
+        if (member.role === 'member') { dispatch({ type: 'SET_VIEWING_MEMBER', payload: saved }); }
+        else { dispatch({ type: 'SET_VIEWING_MEMBER', payload: null }); }
+        // 同步内存里的当前登录人：保存的数据里可能没有它（例如被另一个没有登录的标签页覆盖过）。
+        // 不同步的话，应用启动时会因为内存里没有登录人而清掉登录标识，下次打开就回到了登录页。
+        dispatch({ type: 'SET_CURRENT_USER', payload: saved });
+        onLogin(saved);
+      } else if (saved && state.members.length > 0) {
+        // 名单里已经有成员、却没有这位：登录状态指向的成员已经不在名单里，按已退出登录处理，否则每次打开都会再记一次
+        autoLoginDoneRef.current = true;
+        recordLogoutReason('user_missing');
+        clearLoginState();
+        setNoticeTick(v => v + 1);
+      }
+      // 名单还是空的（本机数据副本还没取回来、或者上次没有保存成功）：先保留登录状态，等名单到达后再判断一次。
+      // 以前在这里直接清除登录状态，结果副本写入失败的设备每次刷新都要重新登录。
+    } catch (e) {
+      console.error('[App] failed to restore login state:', e);
+    }
+  }, [state.members]);
+
 
   useEffect(() => {
     const interval = setInterval(() => {
@@ -468,10 +509,15 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string, passwordHandled?: 
   function completeLogin(userId: string, teamId: string) {
     acctPassword.current = ''; // 登录完成，不再保留输入过的密码
     dispatch({ type: 'SET_CURRENT_USER', payload: userId });
+    // 登录状态是否保存成功：保存不上时这次登录照常有效，但要告诉本人下次打开需要重新登录
+    let loginStateSaved = false;
     try {
-      if (isFeatureOn('login')) persistLogin(userId, teamId, keepOn ? keepChoice : 'none');
-      else { localStorage.setItem(LOGIN_KEY, userId); localStorage.setItem('tbh-login-time', String(Date.now())); localStorage.setItem(TEAM_KEY, teamId); }
+      if (isFeatureOn('login')) loginStateSaved = persistLogin(userId, teamId, keepOn ? keepChoice : 'none');
+      else { localStorage.setItem(LOGIN_KEY, userId); localStorage.setItem('tbh-login-time', String(Date.now())); localStorage.setItem(TEAM_KEY, teamId); loginStateSaved = true; }
     } catch {}
+    if (!loginStateSaved || ticketSaveFailed()) setLoginNotice(LOGIN_STATE_SAVE_FAILED_NOTICE);
+    // 登录成功：上一次回到登录页的记录不再需要（留着的话，下次停在登录页时会显示与当时无关的旧原因）
+    clearLastLogoutRecord();
     const member = state.members.find(m => m.id === userId);
     dispatch({ type: 'SET_CURRENT_TEAM', payload: teamId });
     setCurrentTeamId(teamId);
@@ -635,6 +681,7 @@ function LoginScreen({ onLogin }: { onLogin: (userId: string, passwordHandled?: 
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-primary text-primary-foreground text-2xl font-bold mb-4 shadow-lg">TB</div>
           <h1 className="text-2xl font-bold text-foreground">团队业务中台</h1>
           <p className="text-sm text-muted-foreground mt-1">Team Business Hub</p>
+          {logoutNotice && <p data-testid="login-logout-reason" className="text-xs text-muted-foreground mt-2 text-left leading-relaxed">{logoutNotice}</p>}
         </div>
         <div className="bg-card rounded-2xl shadow-xl border border-border p-6 space-y-5">
           <div className="flex bg-muted rounded-lg p-0.5">
@@ -1021,6 +1068,13 @@ function AppShell() {
   useEffect(() => startThemeRootSync(), []);
   // 以前「管理员查看成员界面」留在本机的记录已经不再需要，打开应用时清除
   useEffect(() => { clearLegacyMemberViews(); }, []);
+  // 向浏览器申请「持久存储」：Chromium 内核的浏览器会因此不在磁盘空间紧张时自动清理本机存储（登录状态、设置都保存在这里）。
+  // Safari 等不支持的浏览器没有影响。
+  useEffect(() => {
+    try {
+      void Promise.resolve().then(() => navigator.storage.persist()).catch(() => { /* 不支持或被拒绝时忽略 */ });
+    } catch { /* 不支持时忽略 */ }
+  }, []);
   const [loggedIn, setLoggedIn] = useState<string | null>(() => { try { return isFeatureOn('login') ? (readLoginState()?.userId ?? null) : localStorage.getItem(LOGIN_KEY); } catch { return null; } });
   // 成长值、待处理清单等个人数据按账号保存：登录、切换用户、退出登录时更新归属。
   // 在渲染时直接设置，不放进副作用：这样同一次渲染里读取个人数据的面板就能读到本人名下的数据，

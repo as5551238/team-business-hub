@@ -223,6 +223,13 @@ export function saveLocalStateImmediate(state: AppState) {
     if (state.currentUser?.id) { try { localStorage.setItem(CURRENT_USER_KEY, state.currentUser.id); } catch { /* 存储不可用时忽略 */ } }
   } catch (e) {
     console.error('[saveLocalState] localStorage write failed (possibly full):', e);
+    // 本机数据副本没有保存成功时告诉本人（同样节流，避免反复弹出）。
+    // 副本写不进去时，刷新后可能因为副本里没有登录人而回到登录页；不提示的话本人看不出原因。
+    const now = Date.now();
+    if (now - _lastStorageWarnAt > STORAGE_WARN_INTERVAL_MS) {
+      _lastStorageWarnAt = now;
+      _onWriteError?.('本机数据没有保存成功（存储空间可能已满）。刷新或重新打开应用后可能需要重新登录，重要内容请先备份。');
+    }
   }
 }
 

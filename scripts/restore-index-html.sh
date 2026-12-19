@@ -11,7 +11,7 @@ else
   # Fallback: write the default dev version
   cat > "$PROJ_ROOT/index.html" << 'HTMLEOF'
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-density="compact">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='28' font-size='28'>TB</text></svg>" />
