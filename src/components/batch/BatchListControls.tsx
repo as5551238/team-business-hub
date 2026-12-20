@@ -26,7 +26,7 @@ export function BatchListControls({ showDone, onShowDoneChange, hiddenDone, hidd
   const prominent = isFeatureOn('batchEntry');
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs sm:text-sm text-muted-foreground">
-      <label className="inline-flex items-center gap-1.5 cursor-pointer min-h-[36px] -my-2" data-testid="batch-show-done">
+      <label className="inline-flex items-center gap-1.5 cursor-pointer min-h-[44px] -my-3" data-testid="batch-show-done">
         <input type="checkbox" checked={showDone} onChange={e => onShowDoneChange(e.target.checked)} className="w-4 h-4 rounded" />
         {/* 勾选后已完成和已取消的事项都显示；有已取消的事项被藏起来时，在文字里说明 */}
         <span>显示已完成{hiddenCancelled > 0 ? '和已取消' : ''}（{hiddenDone + hiddenCancelled}）</span>

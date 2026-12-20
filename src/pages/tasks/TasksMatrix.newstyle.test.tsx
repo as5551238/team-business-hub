@@ -108,7 +108,8 @@ describe('四象限视图', () => {
       fireEvent.click(screen.getByTestId('quad-ring-a'));
       expect(screen.getByTestId('quad-undo-bar').textContent).toContain('已完成 1 项');
       expect(screen.getByTestId('quad-row-a').textContent).toContain('任务a');
-      expect(screen.getByTestId('quad-row-a').querySelector('p')?.className).toContain('line-through');
+      // 手机端按演示的样式：删除线由样式表按「已完成」的标记画出来
+      expect(screen.getByTestId('quad-row-a').className).toContain('tq-done');
       expect(screen.getByTestId('quad-count-III').textContent).toBe('1 项');
       act(() => { vi.advanceTimersByTime(KEEP_DONE_MS + 10); });
       expect(screen.queryByTestId('quad-undo-bar')).toBeNull();
@@ -138,7 +139,8 @@ describe('四象限视图', () => {
     setup([task('a')], phone, { showDone: true });
     fireEvent.click(screen.getByTestId('quad-ring-a'));
     expect(screen.getAllByTestId('quad-row-a')).toHaveLength(1);
-    expect(screen.getByTestId('quad-row-a').querySelector('p')?.className).toContain('line-through');
+      // 手机端按演示的样式：删除线由样式表按「已完成」的标记画出来
+      expect(screen.getByTestId('quad-row-a').className).toContain('tq-done');
   });
 
   it('电脑端（不启用手势）：圆圈同样可以点，点后任务留在原位、可以撤销', () => {

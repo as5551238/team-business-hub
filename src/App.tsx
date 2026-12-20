@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback, Suspense, Component, useMemo, type ReactNode, type ErrorInfo } from 'react';
 import { lazyLoad } from '@/lib/lazyLoad';
+import { rememberNotifyLanding } from '@/lib/landing';
 // 界面密度（紧凑 / 舒适）：加载时就把选择写到页面根元素上
 import '@/lib/uiDensity';
 // 新增层的全局监听：按需加载，首屏只多加载功能开关
@@ -93,7 +94,7 @@ import { genId } from '@/store/utils';
  * 例外：从系统通知点进来时还没有登录，通知要求打开的页面要先记住，登录后仍然进入那个页面。
  */
 let notifyTargetHash: string | null = null;
-function rememberNotifyTarget(hash: string): void { notifyTargetHash = hash; }
+function rememberNotifyTarget(hash: string): void { notifyTargetHash = hash; rememberNotifyLanding(hash.replace(/^#\//, '')); }
 /** 取出通知要求打开的页面（取过即清除，所以只对紧接着的那次登录有效） */
 export function takeNotifyTarget(): string | null { const target = notifyTargetHash; notifyTargetHash = null; return target; }
 /** 一次新的登录成功后，地址栏应该是哪个页面：通知要求打开的页面保留，其余一律回到工作台 */

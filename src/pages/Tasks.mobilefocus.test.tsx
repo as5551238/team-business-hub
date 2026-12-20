@@ -3,7 +3,7 @@
  * 页面上只有四象限；显示已完成、智能匹配、搜索这些次要操作由壳层顶栏的菜单通过事件指令交给任务页。
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { AppState, Member } from '@/types';
 import { ensureAppStateDefaults } from '@/store/types';
 import { setFeature, setMaster } from '@/lib/assistant/core';
@@ -50,15 +50,15 @@ async function openPage() {
 const emit = (type: string, detail?: unknown) => act(() => { window.dispatchEvent(new CustomEvent(type, { detail })); });
 
 describe('任务中心的手机端专注样式', () => {
-  it('顶栏菜单里的「显示已完成和已取消」：打开后已完成、已取消的任务都显示，并记住选择', async () => {
+  it('页面顶部那一行里的「显示已完成」：勾选后已完成、已取消的任务都显示，并记住选择', async () => {
     await openPage();
     expect(screen.queryByTestId('quad-row-b')).toBeNull();
     expect(screen.queryByTestId('quad-row-c')).toBeNull();
-    emit('tbh-set-show-done', true);
+    fireEvent.click(within(screen.getByTestId('mobile-focus-tools')).getByTestId('batch-show-done').querySelector('input') as HTMLElement);
     expect(screen.getByTestId('quad-row-b')).toBeTruthy();
     expect(screen.getByTestId('quad-row-c')).toBeTruthy();
     expect(localStorage.getItem(SHOW_DONE_PREF_KEY.task)).toBe('1');
-    emit('tbh-set-show-done', false);
+    fireEvent.click(within(screen.getByTestId('mobile-focus-tools')).getByTestId('batch-show-done').querySelector('input') as HTMLElement);
     expect(screen.queryByTestId('quad-row-b')).toBeNull();
     expect(screen.queryByTestId('quad-row-c')).toBeNull();
   });
@@ -93,6 +93,16 @@ describe('任务中心的手机端专注样式', () => {
     await screen.findByRole('button', { name: '清单' });
     expect(screen.getByRole('heading', { name: '任务中心' })).toBeTruthy();
     expect(document.querySelector('[data-search-input]')).toBeTruthy();
+  });
+
+  it('页面顶部那一行的「批量操作」：进入和退出批量模式', async () => {
+    await openPage();
+    fireEvent.click(screen.getByTestId('mobile-focus-batch-toggle'));
+    expect(screen.getByTestId('batch-bar')).toBeTruthy();
+    expect(screen.getByTestId('mobile-focus-batch-toggle').textContent).toBe('退出批量');
+    fireEvent.click(screen.getByTestId('mobile-focus-batch-toggle'));
+    expect(screen.queryByTestId('batch-bar')).toBeNull();
+    expect(screen.getByTestId('mobile-focus-batch-toggle').textContent).toBe('批量操作');
   });
 
   it('关闭「列表批量操作」开关时：专注样式下进入批量模式，仍然有原来的批量操作栏（删除、改状态、分配）', async () => {

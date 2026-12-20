@@ -72,7 +72,11 @@ describe('任务中心：手机上的四象限', () => {
     expect(names).toEqual([]);
     expect(screen.queryByTestId('quad-range')).toBeNull();
     expect(screen.queryByTestId('data-search-input')).toBeNull();
-    expect(screen.queryByRole('button', { name: '批量操作' })).toBeNull();
+    // 与演示相同：页面顶部有「显示已完成」「批量操作」一行
+    expect(screen.getByRole('button', { name: '批量操作' })).toBeTruthy();
+    expect(screen.getByTestId('mobile-focus-tools').textContent).toContain('显示已完成');
+    expect(screen.queryByRole('button', { name: '四象限' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '清单' })).toBeNull();
     expect(document.querySelector('[data-search-input]')).toBeNull();
     // 页面上没有重复的标题和外部信息连接条
     expect(screen.queryByRole('heading', { name: '任务中心' })).toBeNull();
@@ -184,7 +188,7 @@ describe('任务中心：长按一条任务进入批量操作', () => {
       act(() => { window.dispatchEvent(new CustomEvent('tbh-toggle-batch')); });
       expect(screen.getByTestId('batch-bar')).toBeTruthy();
       // 批量模式下页面上有「显示已完成」和「全选」
-      expect(screen.getByTestId('mobile-focus-batch-controls')).toBeTruthy();
+      expect(screen.getByTestId('mobile-focus-tools').textContent).toContain('全选');
       expect(screen.getByTestId('batch-select-all')).toBeTruthy();
       fireEvent.click(screen.getByTestId('batch-select-all'));
       // 今天到期和没有截止日期的两条（以后到期的那条不在「今天」的范围里）

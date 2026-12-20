@@ -19,8 +19,8 @@ import { LoadErrorNotice } from '@/components/LoadErrorNotice';
 import { ReminderSection } from '@/components/ReminderSection';
 import { isFeatureOn, useAssistantFeatures } from '@/lib/assistant/core';
 import { QUAD_RANGES, loadQuadRange, saveQuadRange, type QuadRange } from '@/lib/quadrantRange';
-import { loadShowDonePref } from '@/lib/batchOps';
 import { mobileTasksView, useIsPhoneWidth } from '@/lib/mobileTasksView';
+import { consumeNotifyLanding, isNotifyLandingPage, shouldLandOnTasks } from '@/lib/landing';
 import { cn } from '@/lib/utils';
 import { isHelpFeedbackNotice } from '@/lib/helpFeedback';
 import { DataRangeSwitch } from '@/components/assistant/DataRangeSwitch';
@@ -93,12 +93,22 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
   const activeTab: ShellTab = isTasks ? 'tasks' : subPage ? 'me' : tab;
 
   // 「四象限新样式与手机端四象限首页」打开时：每次打开应用都先进入「任务」页，显示四象限（见 lib/mobileTasksView）。
-  // 以前用会话存储记下「已经跳转过」，有些手机从桌面图标打开时会话存储一直不清，结果没有进入四象限。
-  // 进入之后在壳层内部切换「今日 / 助手 / 我的」不受影响；子页面（例如从通知点进来的详情、从「我的」进入的页面）不跳转
+  // 从桌面图标打开时，地址可能还是添加图标时所在的页面（例如知识库），所以不管打开时是哪个页面都进入任务页，
+  // 只有提醒通知指定要打开的页面例外（见 lib/landing）。
+  // 进入之后在壳层内部切换页面不受影响；从后台切回应用时保持原来的页面（用户确认：只在打开时进入）
+  const notifyKeptRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!notifyKeptRef.current || notifyKeptRef.current === currentPage) return;
+    notifyKeptRef.current = null;
+    consumeNotifyLanding();
+  }, [currentPage]);
   useEffect(() => {
     if (landedThisRun) return;
     landedThisRun = true;
-    if (!isFeatureOn('qHome') || currentPage !== 'dashboard') return;
+    // 因为提醒通知而保留的页面：标记先留着（从云端恢复设置后页面会重新加载，重新加载后还要认得这次是通知带进来的），离开这个页面时再清除
+    if (currentPage !== 'tasks' && isNotifyLandingPage(currentPage)) { notifyKeptRef.current = currentPage; return; }
+    consumeNotifyLanding();
+    if (!isFeatureOn('qHome') || !shouldLandOnTasks(currentPage)) return;
     onPageChange('tasks');
     // 只在打开时执行一次
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -184,11 +194,32 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
   // 范围和「显示已完成」以本机保存的为准（任务页在清单视图、批量模式里也会改它们），每次显示时重新读取
   const [, setHeaderTick] = useState(0);
   const quadRange: QuadRange = loadQuadRange();
-  const menuShowDone = loadShowDonePref('task');
   // 目标、项目这两个列表页：标题行、视图切换、搜索筛选默认收起，从顶栏的菜单里打开；批量模式下展开
-  const listSubPage = subPage && (currentPage === 'goals' || currentPage === 'projects');
+  // 所有子页面：标题行、视图切换、搜索筛选这些次要操作默认收起（页面里用 .page-chrome 标记），
+  // 从顶栏的「更多操作」菜单里打开；进入批量模式时展开，保证「全选」等操作可见（2026-12-19 用户确认：手机上所有页面都减负）
+  const listSubPage = subPage;
+  const [pageHasChrome, setPageHasChrome] = useState(false);
+  const [pageHasSearch, setPageHasSearch] = useState(false);
+  // 目标、项目、任务这几个列表页支持批量操作
+  const pageHasBatch = currentPage === 'goals' || currentPage === 'projects';
+  const pageMenuItems = (pageHasChrome ? 1 : 0) + (pageHasSearch ? 1 : 0) + (pageHasBatch ? 1 : 0);
   const chromeCollapsed = useChromeCollapsed();
-  const chromeHidden = listSubPage && chromeCollapsed && !batchActive;
+  const chromeHidden = listSubPage && pageHasChrome && chromeCollapsed && !batchActive;
+  // 页面是按需加载的：刚切换过去时内容可能还没显示出来。除了在切换页面时检查，还监听内容区的变化，内容出现后再检查一次
+  useEffect(() => {
+    const main = document.getElementById('main-content');
+    if (!main) return;
+    const check = () => {
+      setPageHasChrome(!!main.querySelector('.page-chrome'));
+      setPageHasSearch(!!main.querySelector('input[data-search-input]'));
+    };
+    check();
+    if (typeof MutationObserver === 'undefined') return;
+    const observer = new MutationObserver(check);
+    observer.observe(main, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [currentPage, chromeCollapsed, batchActive]);
+
   const closeMenus = () => { setRangeMenuOpen(false); setMoreMenuOpen(false); };
   // 离开任务页或进入批量模式时收起菜单；按 Esc 也可以关闭
   useEffect(() => { closeMenus(); }, [currentPage, batchActive]);
@@ -204,7 +235,7 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
   };
   const menuItemClass = 'w-full flex items-center justify-between min-h-[44px] px-3 rounded-lg text-sm text-left cursor-pointer hover:bg-muted';
   const bellButton = (
-    <button onClick={() => setNotifOpen(true)} className="relative p-1.5 -mr-1.5 rounded-md hover:bg-muted" aria-label={`通知${unread ? `，${unread} 条未读` : ''}`}>
+    <button onClick={() => setNotifOpen(true)} className="relative w-[44px] h-[44px] -my-[13px] -mr-1.5 flex items-center justify-center rounded-md hover:bg-muted cursor-pointer" aria-label={`通知${unread ? `，${unread} 条未读` : ''}`}>
       <Bell size={18} />
       {unread > 0 && <span className="absolute top-0 right-0 min-w-[14px] h-[14px] flex items-center justify-center text-[9px] font-bold text-white bg-destructive rounded-full px-0.5">{unread > 9 ? '9+' : unread}</span>}
     </button>
@@ -224,7 +255,7 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
             <span data-testid="tab-badge-tasks" className="absolute -top-1 -right-2 min-w-[14px] h-[14px] flex items-center justify-center text-[9px] font-bold text-white bg-destructive rounded-full px-0.5">{taskNavBadge > 9 ? '9+' : taskNavBadge}</span>
           )}
         </span>
-        <span className="text-[10px] mt-0.5">{label}</span>
+        <span className="text-[12px] mt-0.5">{label}</span>
       </button>
     );
   };
@@ -232,38 +263,29 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
   return (
     <div className="shell-viewport flex flex-col bg-background">
       {/* Header */}
-      <header className="relative flex-shrink-0 px-4 pb-2 border-b border-border flex items-center justify-between gap-2" style={{ paddingTop: 'max(env(safe-area-inset-top, 0px), 0.75rem)' }} role="banner">
+      <header className="relative flex-shrink-0 px-3 pb-1 border-b border-border flex items-center justify-between gap-2" style={{ paddingTop: tasksFocus ? 'max(env(safe-area-inset-top, 0px), 0.25rem)' : 'max(env(safe-area-inset-top, 0px), 0.5rem)' }} role="banner">
         {subPage ? (
-          <button onClick={goBack} className="flex items-center gap-1 text-sm text-primary -ml-1 py-1" aria-label="返回">
+          <button onClick={goBack} className="flex items-center gap-1 text-sm text-primary -ml-1 min-h-[44px] -my-2" aria-label="返回">
             <ChevronLeft size={20} /> 返回
           </button>
         ) : tasksFocus ? (
           <>
-            {/* 左边留出与右边相同的宽度，让中间的标题居中 */}
-            <div className="flex-1 min-w-0" aria-hidden="true" />
             <button
               type="button"
               data-testid="quad-range-button"
               aria-haspopup="menu"
               aria-expanded={rangeMenuOpen}
               onClick={() => { setMoreMenuOpen(false); setRangeMenuOpen(v => !v); }}
-              className="inline-flex items-center gap-1 min-h-[44px] px-2 -mx-2 rounded-lg text-base font-semibold cursor-pointer active:bg-muted"
+              className="inline-flex items-center gap-1 min-h-[44px] px-2 -mx-2 rounded-lg text-lg font-semibold cursor-pointer active:bg-muted"
             >
               四象限 · {QUAD_RANGES.find(r => r.key === quadRange)?.label}
-              <ChevronDown size={16} className={cn('text-muted-foreground transition-transform', rangeMenuOpen && 'rotate-180')} />
+              <ChevronDown size={12} className="text-muted-foreground" />
             </button>
-            <div className="flex-1 flex items-center justify-end">
-              {bellButton}
-              <button
-                type="button"
-                data-testid="mobile-tasks-menu-button"
-                aria-label="更多操作"
-                aria-haspopup="menu"
-                aria-expanded={moreMenuOpen}
-                onClick={() => { setRangeMenuOpen(false); setMoreMenuOpen(v => !v); }}
-                className="relative p-1.5 -mr-1.5 rounded-md hover:bg-muted cursor-pointer"
-              >
-                <MoreHorizontal size={20} />
+            <div className="flex items-center">
+              {/* 按演示：标题在左边，铃铛在右边（有未读时带红点，不显示数字） */}
+              <button onClick={() => setNotifOpen(true)} className="relative w-[44px] h-[44px] -my-[13px] -mr-1.5 flex items-center justify-center rounded-md hover:bg-muted cursor-pointer" aria-label={`通知${unread ? '，有未读' : ''}`} data-testid="mobile-tasks-bell">
+                <Bell size={20} />
+                {unread > 0 && <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-destructive" aria-hidden="true" />}
               </button>
             </div>
           </>
@@ -272,7 +294,7 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
         )}
         {!subPage && !tasksFocus && layersOn && currentPage === 'tasks' && <DataRangeSwitch />}
         {subPage && <span className="text-sm font-medium absolute left-1/2 -translate-x-1/2 pointer-events-none">{headerTitle}</span>}
-        {listSubPage ? (
+        {listSubPage && pageMenuItems > 0 ? (
           <div className="flex items-center">
             {bellButton}
             <button
@@ -282,25 +304,27 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
               aria-haspopup="menu"
               aria-expanded={moreMenuOpen}
               onClick={() => { setRangeMenuOpen(false); setMoreMenuOpen(v => !v); }}
-              className="relative p-1.5 -mr-1.5 rounded-md hover:bg-muted cursor-pointer"
+              className="relative w-[44px] h-[44px] -my-[13px] -mr-1.5 flex items-center justify-center rounded-md hover:bg-muted cursor-pointer"
             >
               <MoreHorizontal size={20} />
             </button>
           </div>
         ) : (!tasksFocus && bellButton)}
         {/* 菜单打开时，点菜单以外的位置关闭菜单 */}
-        {(tasksFocus || listSubPage) && (rangeMenuOpen || moreMenuOpen) && <div className="fixed inset-0 z-40" onClick={closeMenus} data-testid="mobile-tasks-menu-overlay" />}
+        {(tasksFocus ? rangeMenuOpen : (listSubPage && pageMenuItems > 0 && moreMenuOpen)) && <div className="fixed inset-0 z-40" onClick={closeMenus} data-testid="mobile-tasks-menu-overlay" />}
         {listSubPage && moreMenuOpen && (
           <div role="menu" aria-label="更多操作" data-testid="mobile-subpage-menu" className="absolute right-2 top-full mt-1 z-50 w-[232px] rounded-xl border border-border bg-card shadow-lg p-1.5">
-            <button type="button" role="menuitem" data-testid="mobile-subpage-chrome" onClick={() => { setChromeCollapsed(!chromeCollapsed); closeMenus(); }} className={menuItemClass}>
-              {chromeCollapsed ? '展开筛选和工具栏' : '收起筛选和工具栏'}
-            </button>
-            <button type="button" role="menuitem" data-testid="mobile-subpage-batch" onClick={() => { window.dispatchEvent(new CustomEvent('tbh-toggle-batch')); closeMenus(); }} className={menuItemClass}>批量操作（多选）</button>
-            <button type="button" role="menuitem" data-testid="mobile-subpage-search" onClick={() => { setChromeCollapsed(false); window.setTimeout(() => window.dispatchEvent(new CustomEvent('tbh-focus-filter')), 120); closeMenus(); }} className={menuItemClass}>搜索与筛选</button>
+            {pageHasChrome && (
+              <button type="button" role="menuitem" data-testid="mobile-subpage-chrome" onClick={() => { setChromeCollapsed(!chromeCollapsed); closeMenus(); }} className={menuItemClass}>
+                {chromeCollapsed ? '展开筛选和工具栏' : '收起筛选和工具栏'}
+              </button>
+            )}
+            {pageHasBatch && <button type="button" role="menuitem" data-testid="mobile-subpage-batch" onClick={() => { window.dispatchEvent(new CustomEvent('tbh-toggle-batch')); closeMenus(); }} className={menuItemClass}>批量操作（多选）</button>}
+            {pageHasSearch && <button type="button" role="menuitem" data-testid="mobile-subpage-search" onClick={() => { setChromeCollapsed(false); window.setTimeout(() => window.dispatchEvent(new CustomEvent('tbh-focus-filter')), 120); closeMenus(); }} className={menuItemClass}>搜索</button>}
           </div>
         )}
         {tasksFocus && rangeMenuOpen && (
-          <div role="menu" aria-label="显示范围" data-testid="quad-range-menu" className="absolute left-1/2 -translate-x-1/2 top-full mt-1 z-50 w-[208px] rounded-xl border border-border bg-card shadow-lg p-1.5">
+          <div role="menu" aria-label="显示范围与更多操作" data-testid="quad-range-menu" className="absolute left-1/2 -translate-x-1/2 top-full mt-1 z-50 w-[232px] rounded-xl border border-border bg-card shadow-lg p-1.5">
             {QUAD_RANGES.map(r => (
               <button
                 type="button"
@@ -318,31 +342,15 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
             <div className="h-px bg-border my-1" aria-hidden="true" />
             <button type="button" role="menuitem" data-testid="quad-view-list" onClick={() => switchTasksView('list')} className={menuItemClass}>清单视图</button>
             <button type="button" role="menuitem" data-testid="quad-view-board" onClick={() => switchTasksView('board')} className={menuItemClass}>看板视图</button>
-          </div>
-        )}
-        {tasksFocus && moreMenuOpen && (
-          <div role="menu" aria-label="更多操作" data-testid="mobile-tasks-menu" className="absolute right-2 top-full mt-1 z-50 w-[248px] rounded-xl border border-border bg-card shadow-lg p-1.5">
-            {/* 「界面分层」打开时的「团队整体 / 我的 / 成员」切换：专注样式下顶栏放不下，放在这个菜单里 */}
+            <div className="h-px bg-border my-1" aria-hidden="true" />
+            <button type="button" role="menuitem" data-testid="mobile-tasks-search" onClick={() => { switchTasksView('list'); window.setTimeout(() => window.dispatchEvent(new CustomEvent('tbh-focus-filter')), 120); }} className={menuItemClass}>搜索与筛选（切到清单视图）</button>
+            <button type="button" role="menuitem" data-testid="mobile-tasks-match" onClick={() => { window.dispatchEvent(new CustomEvent('tbh-open-match')); closeMenus(); }} className={menuItemClass}>智能匹配</button>
+            {/* 「界面分层」打开时的「团队整体 / 我的 / 成员」切换：这一组不是菜单项，读屏软件按「查看范围」一组控件来读 */}
             {layersOn && (
-              // 这一组切换不是菜单项：放在菜单项的列表之外，读屏软件按「查看范围」一组控件来读
-              <div role="group" aria-label="查看范围" className="px-1 pb-2 mb-1 border-b border-border" data-testid="mobile-tasks-data-range">
+              <div role="group" aria-label="查看范围" className="px-1 pt-1 mt-1 border-t border-border" data-testid="mobile-tasks-data-range">
                 <DataRangeSwitch />
               </div>
             )}
-            <button
-              type="button"
-              role="menuitemcheckbox"
-              aria-checked={menuShowDone}
-              data-testid="mobile-tasks-show-done"
-              onClick={() => { const next = !menuShowDone; window.dispatchEvent(new CustomEvent('tbh-set-show-done', { detail: next })); setHeaderTick(v => v + 1); closeMenus(); }}
-              className={menuItemClass}
-            >
-              显示已完成和已取消
-              {menuShowDone && <Check size={16} />}
-            </button>
-            <button type="button" role="menuitem" data-testid="mobile-tasks-batch" onClick={() => { window.dispatchEvent(new CustomEvent('tbh-toggle-batch')); closeMenus(); }} className={menuItemClass}>批量操作（多选）</button>
-            <button type="button" role="menuitem" data-testid="mobile-tasks-search" onClick={() => { switchTasksView('list'); window.setTimeout(() => window.dispatchEvent(new CustomEvent('tbh-focus-filter')), 120); }} className={menuItemClass}>搜索与筛选（切到清单视图）</button>
-            <button type="button" role="menuitem" data-testid="mobile-tasks-match" onClick={() => { window.dispatchEvent(new CustomEvent('tbh-open-match')); closeMenus(); }} className={menuItemClass}>智能匹配</button>
           </div>
         )}
       </header>
@@ -390,7 +398,8 @@ export function MobileShell({ currentPage, onPageChange, children }: MobileShell
       </nav>
 
       {/* 悬浮的新建按钮（「手机端快捷操作与任务数量」打开时）：在今日、任务、助手、我的和各子页面都显示；批量模式下隐藏，避免挡住操作栏 */}
-      {fabOn && !batchActive && !quickOpen && !fabChooserOpen && (
+      {/* 助手页有自己的新建入口（输入框旁的「更多」菜单），知识库页面有自己的新建按钮：这两处不显示壳层的悬浮按钮 */ }
+      {fabOn && !batchActive && !quickOpen && !fabChooserOpen && activeTab !== 'assistant' && currentPage !== 'knowledge' && (
         <button
           type="button"
           data-testid="mobile-fab"

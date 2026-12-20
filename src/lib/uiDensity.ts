@@ -6,6 +6,7 @@
  * 这个模块被应用入口引用，加载时就把选择写到页面根元素上（data-density），样式见 index.css。
  */
 import { useSyncExternalStore } from 'react';
+import { schedulePrefsPush } from '@/lib/assistant/prefsCloud';
 
 export type UiDensity = 'compact' | 'comfortable';
 export const UI_DENSITY_KEY = 'tbh-ui-density';
@@ -27,6 +28,7 @@ export function uiDensityLabel(density: UiDensity): string { return LABELS[densi
 export function setUiDensity(density: UiDensity): void {
   current = density;
   try { localStorage.setItem(UI_DENSITY_KEY, density); } catch { /* 浏览器不允许写入时只在本次打开期间有效 */ }
+  schedulePrefsPush();
   apply(density);
   listeners.forEach(l => { try { l(); } catch { /* 单个监听出错不影响其他 */ } });
 }

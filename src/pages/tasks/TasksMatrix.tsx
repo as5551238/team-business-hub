@@ -8,7 +8,7 @@ import { StatusBadge } from './TasksComponents';
 import { getQuadrantForPriority, getTouchPos, type BatchProps } from './constants';
 import { batchRowAriaLabel, batchRowHandler, batchRowState, isControlElement } from '@/components/batch/batchRow';
 import { BatchRowHitArea } from '@/components/batch/BatchRowHitArea';
-import { KEEP_DONE_MS, dueText, repeatText } from './quadMeta';
+import { KEEP_DONE_MS, dueText, dueTextShort, repeatText } from './quadMeta';
 
 /**
  * 四象限视图。
@@ -133,6 +133,8 @@ function QuadTaskRow({ task, batchProps, onOpen, onToggle, onToggleDone, canComp
   const due = dueText(task, todayISO);
   const repeat = repeatText(task.repeatCycle);
   const subtasks = Array.isArray(task.subtasks) ? task.subtasks.length : 0;
+  // 手机端按演示的样式显示（颜色、间距、标签都与演示一致）
+  const demo = !!holdDrag;
 
   return (
     <div
@@ -144,7 +146,7 @@ function QuadTaskRow({ task, batchProps, onOpen, onToggle, onToggleDone, canComp
       role="button"
       tabIndex={0}
       aria-label={batchProps.batchMode ? `批量模式：点击选中任务「${task.title}」` : holdDrag ? `任务「${task.title}」，点击查看详情，按住可以拖到其他象限` : `任务「${task.title}」，点击查看详情`}
-      className={cn('relative bg-card flex items-start gap-2 px-2 py-1.5 min-h-[56px] transition-transform duration-150 select-none cursor-pointer', row.className)}
+      className={cn(demo ? 'tq-row tq-flex relative transition-transform duration-150 select-none cursor-pointer' : 'relative bg-card flex items-start gap-2 px-2 py-1.5 min-h-[56px] transition-transform duration-150 select-none cursor-pointer', demo && done && 'tq-done', row.className)}
       style={{ touchAction: holdDrag ? 'pan-y' : undefined, WebkitTouchCallout: 'none' }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -182,9 +184,9 @@ function QuadTaskRow({ task, batchProps, onOpen, onToggle, onToggleDone, canComp
           aria-disabled={!canComplete}
           onClick={e => { e.stopPropagation(); if (canComplete && onToggleDone) onToggleDone(); }}
           // 可点范围不小于 44 × 44 像素（用像素值，界面密度调成紧凑后也不变小），圆圈的图形是 22 像素
-          className="min-w-[44px] min-h-[44px] -ml-2.5 -my-2 flex-shrink-0 inline-flex items-center justify-center rounded-full cursor-pointer"
+          className={demo ? 'tq-ring' : 'min-w-[44px] min-h-[44px] -ml-2.5 -my-2 flex-shrink-0 inline-flex items-center justify-center rounded-full cursor-pointer'}
         >
-          <span className={cn('w-[22px] h-[22px] rounded-full border-2 border-amber-500 inline-flex items-center justify-center text-white', done && 'bg-amber-500', !canComplete && 'opacity-50')}>
+          <span className={demo ? cn('tq-ringd', !canComplete && 'opacity-50') : cn('w-[22px] h-[22px] rounded-full border-2 border-amber-500 inline-flex items-center justify-center text-white', done && 'bg-amber-500', !canComplete && 'opacity-50')}>
             {done && (
               <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <path d="M5 12.5l4.5 4.5L19 7" />
@@ -194,7 +196,17 @@ function QuadTaskRow({ task, batchProps, onOpen, onToggle, onToggleDone, canComp
         </button>
       )}
       <div className="flex-1 min-w-0 py-1.5">
-        <p className={cn('text-sm leading-snug line-clamp-2', done && 'line-through text-muted-foreground')}>{task.title}</p>
+        <p className={demo ? 'tq-title' : cn('text-sm leading-snug line-clamp-2', done && 'line-through text-muted-foreground')}>{task.title}</p>
+        {demo ? (
+          <p className="tq-meta" data-testid={`quad-meta-${task.id}`}>
+            {due.text && (due.tone === 'overdue'
+              ? <span className="tq-tag tq-tag-od" data-testid={`quad-due-${task.id}`}>{dueTextShort(task, todayISO)}</span>
+              : <span data-testid={`quad-due-${task.id}`}>{dueTextShort(task, todayISO)}</span>)}
+            {subtasks > 0 && <span className="tq-tag">子任务 {subtasks}</span>}
+            {repeat && <span className="tq-tag">{repeat}</span>}
+            {leaderName && <span>{leaderName}</span>}
+          </p>
+        ) : (
         <p className="text-xs text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-1.5" data-testid={`quad-meta-${task.id}`}>
           {!compact && <StatusBadge status={task.status} />}
           {due.text && <span data-testid={`quad-due-${task.id}`} className={cn(due.tone === 'overdue' && 'text-destructive', due.tone === 'due' && 'text-orange-600 font-medium')}>{due.text}</span>}
@@ -203,6 +215,7 @@ function QuadTaskRow({ task, batchProps, onOpen, onToggle, onToggleDone, canComp
           {leaderName && <span>{leaderName}</span>}
           {!compact && commentCount > 0 && <span className="inline-flex items-center gap-0.5"><MessageSquare size={10} />{commentCount}</span>}
         </p>
+        )}
       </div>
     </div>
   );
@@ -333,18 +346,18 @@ export function TaskMatrixView({ filteredTasks, setDetailItem, getMemberName, ge
       beginDrag(task, event.currentTarget);
     };
     return (
-      <div data-testid="quad-new" className="space-y-2 pb-16 md:pb-0">
-        <div className="grid grid-cols-2 md:gap-3 gap-2">
+      <div data-testid="quad-new" className={quadGestures ? 'tq' : 'space-y-2 pb-16 md:pb-0'}>
+        <div className={quadGestures ? 'tq-grid' : 'grid grid-cols-2 md:gap-3 gap-2'}>
           {QUADRANTS.map(q => {
             const qTasks = filteredTasks.filter(t => gfq(t.priority) === q.key);
             // 刚完成的任务暂时留在原位（变灰）；勾选了「显示已完成」时它本来就在列表里，不再重复显示
             const kept = recent && gfq(recent.task.priority) === q.key && !qTasks.some(t => t.id === recent.task.id) ? [recent.task] : [];
             const rows = [...qTasks, ...kept];
             return (
-              <div key={q.key} data-qk={q.key} data-testid={`quad-box-${q.roman}`} ref={el => { quadrantBoxRefs.current[q.key] = el; }} className="rounded-xl border border-border overflow-hidden bg-card min-h-[160px]">
-                <div className={cn('flex items-center gap-1.5 px-2 md:px-3 h-11', q.head)} data-testid={`quad-head-${q.roman}`}>
-                  <span className="font-serif text-base leading-none" aria-hidden="true">{q.roman}</span>
-                  <span className="text-sm font-semibold flex-1 truncate">{q.key}</span>
+              <div key={q.key} data-qk={q.key} data-testid={`quad-box-${q.roman}`} ref={el => { quadrantBoxRefs.current[q.key] = el; }} className={quadGestures ? `tq-box ${q.key === '紧急重要' ? 'i' : q.key === '重要不紧急' ? 'ii' : q.key === '紧急不重要' ? 'iii' : 'iv'}` : 'rounded-xl border border-border overflow-hidden bg-card min-h-[160px]'}>
+                <div className={quadGestures ? 'tq-head' : cn('flex items-center gap-1.5 px-2 md:px-3 h-11', q.head)} data-testid={`quad-head-${q.roman}`}>
+                  <span className={quadGestures ? 'tq-rn' : 'font-serif text-base leading-none'} aria-hidden="true">{q.roman}</span>
+                  <span className={quadGestures ? 'tq-nm' : 'text-sm font-semibold flex-1 truncate'}>{q.key}</span>
                   {/* 手机上每一列较窄：数量不显示，给象限名称留出位置 */}
                   <span className="hidden sm:inline text-xs font-normal opacity-80" data-testid={`quad-count-${q.roman}`}>{rows.length} 项</span>
                   {quadShowAdd && onAddToQuadrant && (
@@ -353,13 +366,13 @@ export function TaskMatrixView({ filteredTasks, setDetailItem, getMemberName, ge
                       data-testid={`quad-add-${q.roman}`}
                       aria-label={`在「${q.key}」里新建任务`}
                       onClick={() => onAddToQuadrant(q.priority)}
-                      className="w-11 h-11 -my-2 flex-shrink-0 inline-flex items-center justify-center rounded-lg hover:bg-black/5 cursor-pointer"
+                      className={quadGestures ? 'tq-add' : 'w-11 h-11 -my-2 flex-shrink-0 inline-flex items-center justify-center rounded-lg hover:bg-black/5 cursor-pointer'}
                     >
                       <Plus size={22} />
                     </button>
                   )}
                 </div>
-                {rows.length === 0 && <p className="text-xs text-muted-foreground text-center py-6">暂无任务</p>}
+                {rows.length === 0 && <p className={quadGestures ? 'tq-empty' : 'text-xs text-muted-foreground text-center py-6'}>暂无任务</p>}
                 {rows.map(task => (
                   <QuadTaskRow
                     key={task.id}

@@ -25,6 +25,7 @@ vi.mock('@/components/QuickCreateModal', () => ({
 }));
 
 import { MobileShell, resetLandingForTest } from './MobileShell';
+import { isNotifyLandingPage, rememberNotifyLanding, resetNotifyLandingForTest, shouldLandOnTasks } from '@/lib/landing';
 
 const MEMBER: Member = {
   id: 'li', name: '李聪', nickname: '', wechatId: '', phone: '', email: '', role: 'admin', department: '', avatar: '李',
@@ -50,6 +51,7 @@ beforeEach(() => {
   setFeature('mGest', true);
   setBatchModeActive(false);
   resetLandingForTest();
+  resetNotifyLandingForTest();
   mockState = ensureAppStateDefaults({
     members: [MEMBER], currentUser: MEMBER, viewingMemberId: 'li', currentTeamId: '__default__',
     tasks: [task('a', { dueDate: new Date().toLocaleDateString('sv-SE') }), task('b', { dueDate: null }), task('c', { dueDate: null })],
@@ -72,12 +74,25 @@ describe('手机端壳层：默认进入任务', () => {
     render(<MobileShell currentPage="dashboard" onPageChange={onPageChange}>内容</MobileShell>);
     expect(onPageChange).toHaveBeenCalledWith('tasks');
     expect(onPageChange).toHaveBeenCalledTimes(1);
-    // 从「我的」进入的子页面不跳转
+    // 打开时地址停在子页面（例如桌面图标记住了知识库页）：同样进入任务页
     cleanup();
     resetLandingForTest();
     onPageChange.mockClear();
-    render(<MobileShell currentPage="goals" onPageChange={onPageChange}>内容</MobileShell>);
+    render(<MobileShell currentPage="knowledge" onPageChange={onPageChange}>内容</MobileShell>);
+    expect(onPageChange).toHaveBeenCalledWith('tasks');
+  });
+
+  it('这次打开应用是由提醒通知带进来的：保留通知指定的页面，不跳转到任务页', () => {
+    resetNotifyLandingForTest();
+    rememberNotifyLanding('goals');
+    const onPageChange = vi.fn();
+    const { rerender } = render(<MobileShell currentPage="goals" onPageChange={onPageChange}>内容</MobileShell>);
     expect(onPageChange).not.toHaveBeenCalled();
+    // 停在这个页面期间标记保留（从云端恢复设置后重新加载，仍然认得这次是通知带进来的）
+    expect(isNotifyLandingPage('goals')).toBe(true);
+    // 离开这个页面之后清除
+    rerender(<MobileShell currentPage="dashboard" onPageChange={onPageChange}>内容</MobileShell>);
+    expect(isNotifyLandingPage('goals')).toBe(false);
   });
 
   it('同一次打开期间，窗口宽度跨过手机与电脑的分界线让壳层重新挂载时，不再跳转', () => {
@@ -156,7 +171,7 @@ function act_setBatch(active: boolean) { act(() => setBatchModeActive(active)); 
 describe('任务页的专注样式：范围菜单与更多操作菜单（2026-12-19）', () => {
   const mountTasks = () => render(<MobileShell currentPage="tasks" onPageChange={vi.fn()}>任务页</MobileShell>);
 
-  it('顶栏中间是「四象限 · 今天」，点开是范围菜单（今天、近 7 天、全部）和视图切换', () => {
+  it('顶部左边是「四象限 · 今天」，点开是范围菜单（今天、近 7 天、全部）、视图切换和其他操作', () => {
     mountTasks();
     const button = screen.getByTestId('quad-range-button');
     expect(button.textContent).toContain('四象限 · 今天');
@@ -182,43 +197,32 @@ describe('任务页的专注样式：范围菜单与更多操作菜单（2026-12
     window.removeEventListener('tbh-switch-view', onView);
   });
 
-  it('右上角的「更多操作」菜单：显示已完成和已取消、批量操作、搜索与筛选、智能匹配；点了以后发出指令并关闭菜单', () => {
+  it('按演示：右上角只有铃铛（有未读时带红点），没有「更多操作」按钮；搜索与筛选、智能匹配在标题的菜单里', () => {
     mountTasks();
+    expect(screen.queryByTestId('mobile-tasks-menu-button')).toBeNull();
+    expect(screen.getByTestId('mobile-tasks-bell')).toBeTruthy();
     const received: { type: string; detail: unknown }[] = [];
     const record = (type: string) => (event: Event) => received.push({ type, detail: (event as CustomEvent).detail });
-    const handlers = { 'tbh-set-show-done': record('tbh-set-show-done'), 'tbh-toggle-batch': record('tbh-toggle-batch'), 'tbh-open-match': record('tbh-open-match'), 'tbh-switch-view': record('tbh-switch-view') };
+    const handlers = { 'tbh-open-match': record('tbh-open-match'), 'tbh-switch-view': record('tbh-switch-view') };
     for (const [type, handler] of Object.entries(handlers)) window.addEventListener(type, handler);
-    // 没有打开时，页面上没有这些次要按钮
-    expect(screen.queryByTestId('mobile-tasks-menu')).toBeNull();
-    fireEvent.click(screen.getByTestId('mobile-tasks-menu-button'));
-    const menu = screen.getByTestId('mobile-tasks-menu');
-    expect(menu.textContent).toContain('显示已完成和已取消');
-    expect(menu.textContent).toContain('批量操作');
+    // 没有打开菜单时，这些操作不在页面上
+    expect(screen.queryByTestId('quad-range-menu')).toBeNull();
+    fireEvent.click(screen.getByTestId('quad-range-button'));
+    const menu = screen.getByTestId('quad-range-menu');
     expect(menu.textContent).toContain('搜索与筛选');
     expect(menu.textContent).toContain('智能匹配');
-
-    fireEvent.click(screen.getByTestId('mobile-tasks-show-done'));
-    expect(received).toEqual([{ type: 'tbh-set-show-done', detail: true }]);
-    expect(screen.queryByTestId('mobile-tasks-menu')).toBeNull();
-    fireEvent.click(screen.getByTestId('mobile-tasks-menu-button'));
-    fireEvent.click(screen.getByTestId('mobile-tasks-batch'));
-    expect(received[1]).toEqual({ type: 'tbh-toggle-batch', detail: null });
-    // 搜索与筛选：切到清单视图，然后把光标放到搜索框里
-    fireEvent.click(screen.getByTestId('mobile-tasks-menu-button'));
-    fireEvent.click(screen.getByTestId('mobile-tasks-search'));
-    expect(received[2]).toEqual({ type: 'tbh-switch-view', detail: 'list' });
-    fireEvent.click(screen.getByTestId('mobile-tasks-menu-button'));
+    expect(screen.getByTestId('mobile-tasks-data-range')).toBeTruthy();
     fireEvent.click(screen.getByTestId('mobile-tasks-match'));
-    expect(received[3]).toEqual({ type: 'tbh-open-match', detail: null });
+    expect(received[0]).toEqual({ type: 'tbh-open-match', detail: null });
+    expect(screen.queryByTestId('quad-range-menu')).toBeNull();
+    fireEvent.click(screen.getByTestId('quad-range-button'));
+    fireEvent.click(screen.getByTestId('mobile-tasks-search'));
+    expect(received[1]).toEqual({ type: 'tbh-switch-view', detail: 'list' });
     for (const [type, handler] of Object.entries(handlers)) window.removeEventListener(type, handler);
   });
 
-  it('按 Esc 关闭菜单；「界面分层」打开时，菜单里有「团队整体 / 我的」的切换', () => {
+  it('按 Esc 关闭标题菜单', () => {
     mountTasks();
-    fireEvent.click(screen.getByTestId('mobile-tasks-menu-button'));
-    expect(screen.getByTestId('mobile-tasks-data-range')).toBeTruthy();
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(screen.queryByTestId('mobile-tasks-menu')).toBeNull();
     fireEvent.click(screen.getByTestId('quad-range-button'));
     expect(screen.getByTestId('quad-range-menu')).toBeTruthy();
     fireEvent.keyDown(window, { key: 'Escape' });
@@ -227,10 +231,10 @@ describe('任务页的专注样式：范围菜单与更多操作菜单（2026-12
 
   it('点菜单以外的位置关闭菜单', () => {
     mountTasks();
-    fireEvent.click(screen.getByTestId('mobile-tasks-menu-button'));
-    expect(screen.getByTestId('mobile-tasks-menu')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('quad-range-button'));
+    expect(screen.getByTestId('quad-range-menu')).toBeTruthy();
     fireEvent.click(screen.getByTestId('mobile-tasks-menu-overlay'));
-    expect(screen.queryByTestId('mobile-tasks-menu')).toBeNull();
+    expect(screen.queryByTestId('quad-range-menu')).toBeNull();
   });
 
   it('手机横屏（宽度超过 768 像素）时不使用专注样式：顶栏是普通标题，与任务页一致', () => {
@@ -252,7 +256,9 @@ describe('目标、项目列表页：筛选和工具栏默认收起（2026-12-19
   afterEach(() => setChromeCollapsed(true));
 
   it('顶栏有「更多操作」菜单：可以展开或收起筛选和工具栏，进入批量操作；批量模式下工具栏自动展开', () => {
-    const { rerender } = render(<MobileShell currentPage="goals" onPageChange={vi.fn()}>目标页</MobileShell>);
+    // 页面里的工具栏用 .page-chrome 标记，默认收起
+    const page = <div><div className="page-chrome">工具栏</div>内容</div>;
+    const { rerender } = render(<MobileShell currentPage="goals" onPageChange={vi.fn()}>{page}</MobileShell>);
     expect(document.getElementById('main-content')?.getAttribute('data-mobile-chrome')).toBe('collapsed');
     // 批量模式下强制展开（要能看到「全选」）
     act(() => { setBatchModeActive(true); });
@@ -274,7 +280,7 @@ describe('目标、项目列表页：筛选和工具栏默认收起（2026-12-19
     expect(document.getElementById('main-content')?.getAttribute('data-mobile-chrome')).toBe('collapsed');
 
     // 项目页同样有这个菜单；其他子页面没有
-    rerender(<MobileShell currentPage="projects" onPageChange={vi.fn()}>项目页</MobileShell>);
+    rerender(<MobileShell currentPage="projects" onPageChange={vi.fn()}>{page}</MobileShell>);
     expect(screen.getByTestId('mobile-subpage-menu-button')).toBeTruthy();
     rerender(<MobileShell currentPage="help" onPageChange={vi.fn()}>帮助</MobileShell>);
     expect(screen.queryByTestId('mobile-subpage-menu-button')).toBeNull();

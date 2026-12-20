@@ -189,16 +189,14 @@ export default function Tasks() {
 
   useEffect(() => { const h = (e: Event) => { const d = (e as CustomEvent).detail; if (d && d.itemType === 'task') setDetailItem({ type: 'task', id: d.itemId }); }; window.addEventListener('tbh-open-detail', h); openPendingDetail('task', id => setDetailItem({ type: 'task', id })); return () => window.removeEventListener('tbh-open-detail', h); }, []);
   useEffect(() => { const h = (e: Event) => { const d = (e as CustomEvent).detail; if (!d || d.page !== 'tasks') return; if (d.statuses) setSelectedStatuses(new Set(d.statuses as string[])); if (d.timeFilter) setTimeFilter(d.timeFilter as string); if (d.persons) setSelectedPersons(new Set(d.persons as string[])); }; window.addEventListener('tbh-nav-filter', h); return () => window.removeEventListener('tbh-nav-filter', h); }, []);
-  // 手机端顶栏（范围菜单、更多操作菜单）发来的指令
+  // 手机端顶栏标题菜单发来的指令（范围、智能匹配）
   useEffect(() => {
     const onRange = (e: Event) => { const d = (e as CustomEvent).detail; if (d === 'today' || d === 'week' || d === 'all') setQuadRangeState(d); };
-    const onShowDone = (e: Event) => { setShowDone((e as CustomEvent).detail === true); };
     const onMatch = () => setShowMatchPanel(true);
     window.addEventListener('tbh-quad-range', onRange);
-    window.addEventListener('tbh-set-show-done', onShowDone);
     window.addEventListener('tbh-open-match', onMatch);
-    return () => { window.removeEventListener('tbh-quad-range', onRange); window.removeEventListener('tbh-set-show-done', onShowDone); window.removeEventListener('tbh-open-match', onMatch); };
-  }, [setShowDone]);
+    return () => { window.removeEventListener('tbh-quad-range', onRange); window.removeEventListener('tbh-open-match', onMatch); };
+  }, []);
   // Keyboard event handlers for j/k/e/d/x navigation
   useEffect(() => {
     const getFilteredIds = () => filteredTasks.map(t => t.id);
@@ -377,19 +375,23 @@ export default function Tasks() {
   return (
     <div className="h-full flex flex-col" ref={longPressRef}>
       <div className="flex-1 overflow-y-auto">
-         <div className={cn(mobileFocus ? 'px-3 pt-2 pb-3 space-y-2' : 'p-4 sm:p-6 space-y-4')}>
+         <div className={cn(mobileFocus ? 'p-0 space-y-0' : 'p-4 sm:p-6 space-y-4')}>
           {/* 手机端的专注样式下，这些内容收进顶栏的菜单；批量模式下保留「显示已完成」和「全选」 */}
           {!mobileFocus && <ExternalBar tasksMode />}
           {mobileFocus && legacyBatchBar && (
             <div className="px-1" data-testid="mobile-focus-legacy-batch-bar">{legacyBatchBar}</div>
           )}
-          {mobileFocus && batchMode && batchOn && (
-            <div className="flex items-center min-h-[44px] px-1" data-testid="mobile-focus-batch-controls">
+          {mobileFocus && batchOn && (
+            // 与演示相同的一行：左边是「显示已完成」（批量模式下还有「全选」），右边是「批量操作」
+            <div className="tq-tools" data-testid="mobile-focus-tools">
               <BatchListControls
                 showDone={showDone} onShowDoneChange={setShowDone} hiddenDone={shownTasks.hiddenDone} hiddenCancelled={shownTasks.hiddenCancelled}
                 batchMode={batchMode} itemCount={filteredTasks.length}
                 allSelected={batchOps.allSelected} someSelected={batchOps.someSelected} onSelectAll={batchOps.selectAll}
               />
+              <button type="button" className="tq-btn" data-testid="mobile-focus-batch-toggle" onClick={() => window.dispatchEvent(new CustomEvent('tbh-toggle-batch'))}>
+                {batchMode ? '退出批量' : '批量操作'}
+              </button>
             </div>
           )}
           {!mobileFocus && (

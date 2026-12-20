@@ -593,3 +593,35 @@
 :root[data-density='comfortable'] { font-size: 100%; }
 /* 手机端壳层里，目标、项目列表页的标题行、视图切换、搜索筛选默认收起，从顶栏的菜单里打开 */
 [data-mobile-chrome='collapsed'] .page-chrome { display: none !important; }
+
+/* ===== 手机端任务四象限：与演示一致的样式（2026-12-19 用户确认 100% 按演示） ===== */
+/* 颜色跟随主题：默认主题、深色主题、施耐德风格主题各一套；尺寸按演示的像素值 */
+.tq, .tq-tools { --tq-ink:#1f2937; --tq-mut:#64748b; --tq-line:#e5e7eb; --tq-bg:#f3f4f6; --tq-card:#fff; --tq-q1:#b91c1c; --tq-q1b:#fdeaea; --tq-q2:#b45309; --tq-q2b:#fdf1df; --tq-q3:#1d4ed8; --tq-q3b:#e8effd; --tq-q4:#475569; --tq-q4b:#eef2f7; --tq-ring:#f59e0b; --tq-time:#ea580c; }
+.dark .tq, .dark .tq-tools { --tq-ink:#e5e7eb; --tq-mut:#94a3b8; --tq-line:#334155; --tq-bg:#0b1220; --tq-card:#1e293b; --tq-q1:#f87171; --tq-q1b:#451a1a; --tq-q2:#fbbf24; --tq-q2b:#451a03; --tq-q3:#60a5fa; --tq-q3b:#172554; --tq-q4:#94a3b8; --tq-q4b:#1e293b; --tq-ring:#f59e0b; --tq-time:#fb923c; }
+[data-theme="schneider"] .tq, [data-theme="se2027"] .tq, [data-theme="schneider"] .tq-tools, [data-theme="se2027"] .tq-tools { --tq-ink:#14261d; --tq-mut:#56695f; --tq-line:#d5e3da; --tq-bg:#f2f7f3; --tq-card:#fff; --tq-q1:#c92a2a; --tq-q1b:#fdeaea; --tq-q2:#b5650a; --tq-q2b:#fdf1df; --tq-q3:#12864a; --tq-q3b:#e4f5ea; --tq-q4:#56695f; --tq-q4b:#edf2ee; --tq-ring:#f08c00; }
+.tq-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; padding:8px 8px 150px; background:var(--tq-bg); min-height:100%; }
+.tq-box { border:1px solid var(--tq-line); border-radius:12px; overflow:hidden; display:flex; flex-direction:column; min-height:196px; background:var(--tq-card); }
+.tq-box.i { --qc:var(--tq-q1); --qb:var(--tq-q1b); }
+.tq-box.ii { --qc:var(--tq-q2); --qb:var(--tq-q2b); }
+.tq-box.iii { --qc:var(--tq-q3); --qb:var(--tq-q3b); }
+.tq-box.iv { --qc:var(--tq-q4); --qb:var(--tq-q4b); }
+.tq-head { display:flex; align-items:center; gap:4px; padding:4px 4px 4px 8px; color:var(--qc); background:var(--qb); font-weight:600; font-size:14px; }
+.tq-head .tq-rn { font-family:Georgia,"Times New Roman",serif; font-size:15px; min-width:18px; text-align:center; }
+.tq-head .tq-nm { flex:1; min-width:0; line-height:36px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.tq-head .tq-add { width:44px; height:44px; border:0; background:none; color:inherit; display:flex; align-items:center; justify-content:center; flex:none; cursor:pointer; }
+.tq-empty { padding:12px 8px; font-size:12px; color:var(--tq-mut); text-align:center; }
+.tq-row { border-bottom:1px solid var(--tq-line); }
+.tq-row:last-child { border-bottom:0; }
+.tq-row.tq-flex { display:flex; align-items:flex-start; gap:6px; padding:4px 8px 4px 12px; min-height:56px; background:var(--tq-card); }
+.tq-ring { width:44px; height:44px; flex:none; margin:0 -6px 0 -12px; border:0; background:none; display:flex; align-items:center; justify-content:center; cursor:pointer; }
+.tq-ringd { width:22px; height:22px; border-radius:50%; border:2px solid var(--tq-ring); display:inline-flex; align-items:center; justify-content:center; color:#fff; flex:none; }
+.tq-row.tq-done .tq-ringd { background:var(--tq-ring); }
+.tq-title { font-size:14px; line-height:1.35; color:var(--tq-ink); display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+.tq-row.tq-done .tq-title { color:var(--tq-mut); text-decoration:line-through; }
+.tq-meta { font-size:12px; color:var(--tq-mut); margin-top:2px; display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
+.tq-time { color:var(--tq-time); font-weight:600; }
+.tq-tag { display:inline-block; font-size:11px; line-height:16px; padding:0 5px; border-radius:4px; background:var(--tq-bg); color:var(--tq-mut); }
+.tq-tag-od { background:var(--tq-q1b); color:var(--tq-q1); }
+/* 页面顶部的一行：显示已完成、批量操作（与演示相同） */
+.tq-tools { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:4px 8px 4px 12px; background:var(--tq-card); border-bottom:1px solid var(--tq-line); min-height:48px; }
+.tq-btn { border:1px solid var(--tq-line); background:var(--tq-card); color:var(--tq-ink); border-radius:8px; min-height:44px; padding:0 12px; font-size:13px; display:inline-flex; align-items:center; gap:4px; cursor:pointer; }

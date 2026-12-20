@@ -66,17 +66,20 @@ describe('帮助与更新说明：开关', () => {
 });
 
 describe('帮助与更新说明：更新说明与上手指南', () => {
-  it('显示五次更新，最新的在最上面；每条都有日期、影响对象、改了什么和上手指南', () => {
+  it('显示六次更新，最新的在最上面；每条都有日期、影响对象、改了什么和上手指南', () => {
     render(<HelpPage />);
     const items = screen.getAllByTestId('update-item');
-    expect(items).toHaveLength(5);
-    const [newest, prev, latest, second, earlier] = items;
-    expect(within(newest).getByText('登录更稳定、手机四象限可以拖动、界面更紧凑')).toBeTruthy();
-    expect(within(newest).getByText('2026-12-19')).toBeTruthy();
+    expect(items).toHaveLength(6);
+    const [second19, first19, newest, latest, second, earlier] = items;
+    expect(within(second19).getByText('设置跟随账号、打开即进入四象限、手机界面减负')).toBeTruthy();
+    expect(within(second19).getByText('2026-12-19')).toBeTruthy();
+    expect(within(second19).getByText('影响：全体成员')).toBeTruthy();
+    expect(within(first19).getByText('登录更稳定、手机四象限可以拖动、界面更紧凑')).toBeTruthy();
+    expect(within(first19).getByText('2026-12-19')).toBeTruthy();
+    expect(within(first19).getByText('影响：全体成员')).toBeTruthy();
+    expect(within(newest).getByText('手机端四象限首页、批量操作更好找、版本号')).toBeTruthy();
+    expect(within(newest).getByText('2026-12-18')).toBeTruthy();
     expect(within(newest).getByText('影响：全体成员')).toBeTruthy();
-    expect(within(prev).getByText('手机端四象限首页、批量操作更好找、版本号')).toBeTruthy();
-    expect(within(prev).getByText('2026-12-18')).toBeTruthy();
-    expect(within(prev).getByText('影响：全体成员')).toBeTruthy();
     expect(within(latest).getByText('第二轮优化：提醒、批量操作、工作台、密码登录')).toBeTruthy();
     expect(within(latest).getByText('2026-12-11')).toBeTruthy();
     expect(within(latest).getByText('影响：全体成员')).toBeTruthy();
