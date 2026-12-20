@@ -25,6 +25,9 @@ import type { Note } from '@/types';
 import { canSeeAllNotes } from '@/lib/assistant/scope';
 import { useAssistantFeatures } from '@/lib/assistant/core';
 import { ordinaryNotes } from '@/lib/noteList';
+import NotesPhoneEditor from './NotesPhoneEditor';
+import { KnowledgeFab, PhoneTools } from './mobileSlimUi';
+import { PHONE_BUTTON, PHONE_SELECT, pickFolder, useFocusSearchOnRequest, useKnowledgePhone } from './mobileSlim';
 
 /**
  * 统一笔记面板（Phase1-P1 合并 NotesView/NotesTab，消除~95%重复代码）
@@ -39,8 +42,16 @@ import { ordinaryNotes } from '@/lib/noteList';
  * - P1-6 搜索升级：纯文本匹配+命中高亮（不再误命中HTML标签）
  * - P2-8 版本历史：5分钟节流快照 + 一键恢复
  * - P2-11 大纲导航：标题结构跳转（编辑器内分节折叠的轻量对应物）
+ *
+ * 2026-12-19 手机端减负：手机宽度下（见 mobileSlim.ts）搜索、筛选和次要操作放进默认收起的工具栏块，
+ * 新建笔记在右下角的悬浮按钮上，笔记编辑器占满整个屏幕（NotesPhoneEditor）；电脑宽度下与原来相同。
  */
-export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
+export function NotesPane({ isAdmin = false, folderFilter: phoneFolderFilter, onFolderFilterChange }: {
+  isAdmin?: boolean;
+  /** 手机上：文件夹筛选显示在知识库页面顶部的下拉里，由页面传入（见 Knowledge.tsx） */
+  folderFilter?: string;
+  onFolderFilterChange?: (folder: string) => void;
+} = {}) {
   const { state, dispatch } = useStore();
   const currentUser = state.currentUser;
   const members = state.members;
@@ -56,7 +67,11 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
   const notes = ordinaryNotes(rawNotes.notes, qualityCaseOn);
   const visibleNotes = ordinaryNotes(rawNotes.visibleNotes, qualityCaseOn);
   const trashNotes = ordinaryNotes(rawNotes.trashNotes, qualityCaseOn);
-  const [folderFilter, setFolderFilter] = useState('全部');
+  // 手机上文件夹筛选由知识库页面持有（显示在页面顶部的下拉里）；电脑上由本面板自己持有
+  const [ownFolderFilter, setOwnFolderFilter] = useState('全部');
+  const folderFilter = phoneFolderFilter ?? ownFolderFilter;
+  const setFolderFilter = onFolderFilterChange ?? setOwnFolderFilter;
+  const isPhone = useKnowledgePhone();
   const [noteSearch, setNoteSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('全部分类');
   const [markOnly, setMarkOnly] = useState(false);
@@ -126,6 +141,18 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // 手机上点悬浮按钮新建笔记后直接进入编辑器：新建的笔记排在最后一条，显示出来以后选中它
+  const openNewestRef = useRef(false);
+  useEffect(() => {
+    if (!openNewestRef.current) return;
+    openNewestRef.current = false;
+    const created = visibleNotes[visibleNotes.length - 1];
+    if (created) setSelectedNoteId(created.id);
+  }, [visibleNotes]);
+
+  // 壳层顶栏菜单里的「搜索」：正在编辑笔记时先回到列表，再把焦点放进搜索框
+  useFocusSearchOnRequest(isPhone, () => { if (selectedNoteId) setSelectedNoteId(null); });
+
   useEffect(() => { if (selectedNote) { setEditingTitle(selectedNote.title); setEditingContent(selectedNote.content); latestContentRef.current = selectedNote.content; editorEditRef.current = false; setEditingColor(selectedNote.color); setEditingCategory(selectedNote.category || ''); currentMentionsRef.current = []; mentionHistoryRef.current[selectedNote.id] = new Set(); setAiResult(null); setShowOutline(false); setShowHistory(false); } }, [selectedNote?.id]);
   function handleMentionsChange(ids: string[]) { currentMentionsRef.current = ids; }
   function dispatchMentionNotifications(noteId: string, noteTitle: string) {
@@ -162,7 +189,7 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
   }
   useEffect(() => { return () => { if (debounceRef.current) clearTimeout(debounceRef.current); }; }, []);
 
-  function handleNewNote(template?: NoteTemplate) {
+  function handleNewNote(template?: NoteTemplate, openAfter = false) {
     // 保存到哪个文件夹：选中了具体文件夹就进这个文件夹；选中「全部」时，从模板新建的用模板自带的文件夹，普通新建的放进「工作」
     const folder = resolveNewNoteFolder(folderFilter, template);
     const memberId = currentUser?.id || '';
@@ -174,6 +201,8 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
       tags: [], linkedItemId: null, linkedItemType: null,
       createdBy: memberId, updatedBy: memberId,
     });
+    // 手机上：新建后直接打开这篇笔记
+    openNewestRef.current = openAfter;
     setShowTplMenu(false);
     if (viewMode === 'trash') setViewMode('notes');
   }
@@ -190,7 +219,13 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
     if (selectedNoteId === id) setSelectedNoteId(null);
   }
   function togglePin(id: string, current: boolean) { updateNote(id, { isPinned: !current }); }
-  function handleFolderSelect(val: string) { if (val === '__new__') { const name = prompt('输入新文件夹名称：'); if (name && name.trim()) { setFolderFilter(name.trim()); } return; } setFolderFilter(val); setSelectedNoteId(null); }
+  /** 文件夹下拉：「+ 新建文件夹」时先弹出输入框；切换后不再选中笔记 */
+  function handleFolderSelect(val: string) {
+    const next = pickFolder(val);
+    if (!next) return;
+    setFolderFilter(next);
+    setSelectedNoteId(null);
+  }
 
   // P0-3 AI 三件套
   async function handleAiRun(mode: 'full' | 'actions') {
@@ -348,8 +383,9 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
         >
           <div className="flex items-center gap-1.5 mb-0.5">
             {hasChildren ? (
-              <button className="text-muted-foreground flex-shrink-0 p-0.5" onClick={e => { e.stopPropagation(); toggleParent(note.id); }} title={expanded ? '折叠子笔记' : '展开子笔记'}>
-                {expanded ? <ChevronDown size={11} /> : <ChevronRight size={11} />}
+              // 手机上可点区域不小于 44×44 像素：按钮向外扩大，占位与原来相同
+              <button className={cn('text-muted-foreground flex-shrink-0', isPhone ? '-my-3 -ml-2 flex min-h-[44px] min-w-[44px] items-center justify-center' : 'p-0.5')} onClick={e => { e.stopPropagation(); toggleParent(note.id); }} title={expanded ? '折叠子笔记' : '展开子笔记'}>
+                {expanded ? <ChevronDown size={isPhone ? 14 : 11} /> : <ChevronRight size={isPhone ? 14 : 11} />}
               </button>
             ) : depth > 0 ? <CornerDownRight size={11} className="text-muted-foreground flex-shrink-0" /> : null}
             <div className="w-3 h-3 rounded flex-shrink-0 border border-gray-200" style={{ backgroundColor: note.color === '#ffffff' ? '#fff' : note.color }} />
@@ -359,7 +395,7 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
           <div className="text-xs text-muted-foreground truncate">
             {snippet ? <>{snippet.before}<mark className="bg-yellow-200 rounded px-0.5">{snippet.hit}</mark>{snippet.after}</> : (htmlToText(note.content).slice(0, 30) || '空内容')}
           </div>
-          <div className="flex items-center gap-2 mt-1 text-[10px] text-muted-foreground">
+          <div className={cn('flex items-center gap-2 mt-1 text-muted-foreground', isPhone ? 'text-[12px]' : 'text-[10px]')}>
             {note.category && <span className="px-1 py-0.5 bg-primary/10 text-primary rounded">{note.category}</span>}
             <span className="px-1 py-0.5 bg-muted rounded">{note.folder}</span>
             <span>{formatTime(note.updatedAt)}</span>
@@ -374,7 +410,7 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
     if (viewMode === 'trash') {
       return (
         <div className="w-full sm:w-[240px] border-r border-border overflow-y-auto flex-shrink-0">
-          <div className="px-3 py-2 text-xs font-semibold text-muted-foreground border-b border-border bg-muted/20 sticky top-0 flex items-center gap-2">
+          <div className={cn('px-3 text-xs font-semibold text-muted-foreground border-b border-border bg-muted/20 sticky top-0 flex items-center gap-2', isPhone ? 'min-h-[44px]' : 'py-2')}>
             <span className="flex-1">回收站（{trashNotes.length}）· 30天后自动清理</span>
             {/* 「批量操作入口改进」打开时，可以一键恢复回收站里的全部笔记 */}
             {features.master && features.on.batchEntry && trashNotes.length > 0 && (
@@ -394,8 +430,8 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
               <div className="text-sm truncate font-medium opacity-70">{note.title || '无标题'}</div>
               <div className="text-xs text-muted-foreground truncate">{htmlToText(note.content).slice(0, 26) || '空内容'}</div>
               <div className="flex items-center gap-1 mt-1.5">
-                <button className="flex items-center gap-1 px-2 py-1 text-[11px] rounded bg-primary/10 text-primary hover:bg-primary/20" onClick={() => handleRestoreNote(note.id)}><RotateCcw size={11} />恢复</button>
-                <button className="flex items-center gap-1 px-2 py-1 text-[11px] rounded bg-red-50 text-red-600 hover:bg-red-100" onClick={() => handlePurgeNote(note.id, note.title)}><Trash2 size={11} />彻底删除</button>
+                <button className={cn('flex items-center gap-1 rounded bg-primary/10 text-primary hover:bg-primary/20', isPhone ? 'min-h-[44px] px-3 text-[12px]' : 'px-2 py-1 text-[11px]')} onClick={() => handleRestoreNote(note.id)}><RotateCcw size={11} />恢复</button>
+                <button className={cn('flex items-center gap-1 rounded bg-red-50 text-red-600 hover:bg-red-100', isPhone ? 'min-h-[44px] px-3 text-[12px]' : 'px-2 py-1 text-[11px]')} onClick={() => handlePurgeNote(note.id, note.title)}><Trash2 size={11} />彻底删除</button>
               </div>
             </div>
           ))}
@@ -415,26 +451,89 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
               onDragOver={e => e.preventDefault()}
               onDrop={e => handleDropOnFolder(e, folder)}
             >
-              <div className="flex items-center gap-1 px-3 py-2 text-xs font-semibold text-muted-foreground bg-muted/20 border-b border-border cursor-pointer select-none hover:bg-muted/40" onClick={() => toggleFolder(folder)}>
-                {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+              <div className={cn('flex items-center gap-1 px-3 text-xs font-semibold text-muted-foreground bg-muted/20 border-b border-border cursor-pointer select-none hover:bg-muted/40', isPhone && 'min-h-[44px]')} onClick={() => toggleFolder(folder)}>
+                {expanded ? <ChevronDown size={isPhone ? 14 : 12} /> : <ChevronRight size={isPhone ? 14 : 12} />}
                 <span className="flex-1 truncate">{folder}</span>
-                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-primary/10 text-primary">{folderNotes.length}</span>
+                <span className={cn('px-1.5 py-0.5 rounded-full bg-primary/10 text-primary', isPhone ? 'text-[12px]' : 'text-[10px]')}>{folderNotes.length}</span>
               </div>
               {expanded && (folderNotes.length === 0
-                ? <div className="px-3 py-1.5 text-[11px] text-muted-foreground/60 border-b border-border/30">（空，可拖拽笔记到此分区）</div>
+                ? <div className={cn('px-3 py-1.5 text-muted-foreground/60 border-b border-border/30', isPhone ? 'min-h-[44px] text-[12px]' : 'text-[11px]')}>（空，可拖拽笔记到此分区）</div>
                 : folderNotes.map(note => <NoteRow key={note.id} note={note} />))}
             </div>
           );
         })}
         {topLevel.filter(n => !sectionFolders.includes(n.folder)).length > 0 && (
           <>
-            <div className="px-3 py-2 text-xs font-semibold text-muted-foreground bg-muted/20 border-b border-border">未分区</div>
+            <div className={cn('px-3 text-xs font-semibold text-muted-foreground bg-muted/20 border-b border-border', isPhone ? 'min-h-[44px] flex items-center' : 'py-2')}>未分区</div>
             {topLevel.filter(n => !sectionFolders.includes(n.folder)).map(note => <NoteRow key={note.id} note={note} />)}
           </>
         )}
       </div>
     );
   }
+
+  /** 从模板新建的菜单：电脑端在工具行里，手机端在默认收起的工具栏块里 */
+  const tplMenuItems = showTplMenu && (
+    <>
+      <div className="fixed inset-0 z-40" onClick={() => setShowTplMenu(false)} />
+      <div className="absolute right-0 top-full mt-1 bg-card border border-border rounded-lg shadow-lg py-1 z-50 min-w-[240px]">
+        <div className={cn('px-3 py-1.5 text-muted-foreground border-b border-border/50', isPhone ? 'text-[12px]' : 'text-[10px]')}>质量场景模板（预置）</div>
+        {templates.map(t => (
+          <button type="button" key={t.id} className={cn('w-full text-left px-3 py-2 text-sm hover:bg-muted flex flex-col', isPhone && 'min-h-[44px]')} onClick={() => handleNewNote(t, isPhone)}>
+            <span className="font-medium">{t.title}</span>
+            <span className={cn('text-muted-foreground', isPhone ? 'text-[12px]' : 'text-[11px]')}>{t.description}</span>
+          </button>
+        ))}
+        {selectedNote && <button type="button" className={cn('w-full text-left px-3 py-2 text-sm hover:bg-muted border-t border-border/50 text-primary', isPhone && 'min-h-[44px]')} onClick={() => { handleSaveAsTemplate(); setShowTplMenu(false); }}><Sparkles size={12} className="inline mr-1" />把当前笔记另存为模板</button>}
+      </div>
+    </>
+  );
+
+  /** AI 分析结果面板：电脑端显示在笔记头部下方，手机端显示在编辑器顶栏下方 */
+  const aiPanel = aiResult && (
+    <div data-k-chrome="AI 分析结果" className={cn('border-b border-border/40 bg-primary/5 px-4 py-3 flex-shrink-0 relative', isPhone && 'max-h-[40vh] overflow-y-auto')}>
+      <button type="button" aria-label="关闭 AI 分析结果" className={cn('absolute rounded hover:bg-muted text-muted-foreground', isPhone ? 'right-1 top-1 min-h-[44px] min-w-[44px] p-2.5' : 'right-2 top-2 p-1')} onClick={() => setAiResult(null)}><X size={13} /></button>
+      <div className="flex items-center gap-2 mb-2 text-xs font-semibold text-primary"><Sparkles size={13} />AI 分析结果（{aiResult.source === 'ai' ? 'AI' : '本地抽取'}）</div>
+      {aiResult.summary && <p className="text-sm mb-2 leading-relaxed">{aiResult.summary}</p>}
+      {aiResult.keyPoints.length > 0 && (
+        <ul className="text-xs text-muted-foreground list-disc pl-5 mb-2 space-y-0.5">
+          {aiResult.keyPoints.map((k, i) => <li key={i}>{k}</li>)}
+        </ul>
+      )}
+      {aiResult.actionItems.length > 0 && (
+        <div>
+          <div className={cn('font-semibold text-orange-600 mb-1', isPhone ? 'text-[12px]' : 'text-[11px]')}>行动项（可一键转任务）：</div>
+          <div className="flex flex-col gap-1">
+            {aiResult.actionItems.map((a, i) => (
+              <div key={i} className="flex items-center gap-2 text-xs bg-card border border-border/60 rounded px-2 py-1.5">
+                <span className="flex-1">{a}</span>
+                <button type="button" className={cn('rounded bg-primary text-primary-foreground hover:bg-primary/90 whitespace-nowrap', isPhone ? 'min-h-[44px] px-3 text-[12px]' : 'px-2 py-0.5 text-[11px]')} onClick={() => handleActionToTask(a)}>转任务</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {aiResult.actionItems.length === 0 && aiResult.keyPoints.length === 0 && !aiResult.summary && <div className="text-xs text-muted-foreground">未发现行动项</div>}
+    </div>
+  );
+
+  /** 笔记正文：只读预览或编辑器。hideToolbar 为 true 时不显示编辑器自带的格式工具栏（手机上默认收起，由编辑器顶栏的「格式」展开） */
+  const renderEditorBody = (hideToolbar: boolean) => (showPreview ? (
+    <div className="flex-1 w-full p-4 text-sm overflow-y-auto prose prose-sm max-w-none" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(editingContent) }} />
+  ) : (
+    <div className={`flex flex-1 flex-col min-h-0 ${foldedView ? 'note-folded-view' : ''}`}>
+      <RichTextEditor
+        key={`${selectedNoteId}-${editorRemountTick}`}
+        initialContent={selectedNote?.content ?? ''}
+        onChange={(html) => { latestContentRef.current = html; if (html !== selectedNote?.content) editorEditRef.current = true; setEditingContent(html); handleNoteSave(); }}
+        onMentionsChange={handleMentionsChange}
+        members={members}
+        placeholder="开始书写..."
+        hideToolbar={hideToolbar}
+        touch={isPhone}
+      />
+    </div>
+  ));
 
   return (
     <div className="flex flex-1 flex-col min-h-0">
@@ -445,7 +544,56 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
         .note-folded-view .tiptap hr { display: none; }
         .note-folded-view .tiptap h1, .note-folded-view .tiptap h2, .note-folded-view .tiptap h3 { margin: 0.35rem 0; }
       `}</style>
-      {/* ===== 顶部工具行（列表搜索/筛选）——移动端打开笔记后列表已隐藏，此行同步隐藏，把竖向空间还给正文 ===== */}
+      {isPhone ? (
+        <>
+          {/* ===== 手机上：搜索、分类、标记、回收站、从模板新建都在默认收起的工具栏块里（页面右上角的「筛选和工具」或壳层菜单里展开）。
+              文件夹切换在知识库页面顶部的下拉里（页面传入 folderFilter）；没有传入时显示在这里 ===== */}
+          <PhoneTools testId="notes-tools">
+            <div className="space-y-2">
+              <div className="relative">
+                <Search size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  data-search-input={isPhone || undefined}
+                  className="h-[44px] w-full rounded-lg border border-border bg-card pl-9 pr-3 text-base text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  placeholder="搜索笔记（标题+正文）..."
+                  title="已优化中文分词与HTML误命中过滤"
+                  value={noteSearch}
+                  onChange={e => setNoteSearch(e.target.value)}
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {!onFolderFilterChange && (
+                  <select data-testid="note-folder-filter" aria-label="按文件夹筛选" className={PHONE_SELECT} value={folderFilter} onChange={e => handleFolderSelect(e.target.value)}>
+                    {FOLDERS.map(f => <option key={f} value={f}>{f}</option>)}<option value="__new__">+ 新建文件夹</option>
+                  </select>
+                )}
+                <select aria-label="按分类筛选" className={PHONE_SELECT} value={categoryFilter} onChange={e => setCategoryFilter(e.target.value)}>
+                  <option value="全部分类">全部分类</option>{noteCategories.map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+                <button type="button" aria-pressed={markOnly} className={cn(PHONE_BUTTON, markOnly && 'border-primary bg-primary/10 text-primary')} onClick={() => setMarkOnly(v => !v)} title="只看有标记（重要/问题/待办）的笔记">标记</button>
+                <button type="button" aria-pressed={viewMode === 'trash'} className={cn(PHONE_BUTTON, viewMode === 'trash' && 'border-primary bg-primary/10 text-primary')} onClick={() => { setViewMode(v => v === 'trash' ? 'notes' : 'trash'); setSelectedNoteId(null); }} title="回收站（软删除，30天可恢复）">
+                  <Trash2 size={14} />回收站{trashNotes.length > 0 && <span className="rounded-full bg-red-100 px-1.5 text-xs text-red-600">{trashNotes.length}</span>}
+                </button>
+                {viewMode === 'notes' && (
+                  <div className="relative">
+                    <button type="button" data-testid="new-note-from-template" className={cn(PHONE_BUTTON, 'w-full')} onClick={() => setShowTplMenu(v => !v)} title="从模板新建"><FileText size={14} /> 从模板新建</button>
+                    {tplMenuItems}
+                  </div>
+                )}
+              </div>
+              {tplStatus && <span className="block text-xs text-primary">{tplStatus}</span>}
+            </div>
+          </PhoneTools>
+          {/* 列表占满宽度（原来左边文件夹一栏占 40%） */}
+          <div className="flex flex-1 min-h-0">{renderLeftPanel()}</div>
+          {/* 手机上唯一的主动作：新建笔记（右下角的悬浮按钮，不滚动就能点到）。新建后直接进入编辑器 */}
+          {viewMode === 'notes' && !selectedNote && (
+            <KnowledgeFab label="新建笔记" icon={<StickyNote size={18} />} testId="new-note" onClick={() => handleNewNote(undefined, true)} />
+          )}
+        </>
+      ) : (
+      <>
+      {/* ===== 顶部工具行（列表搜索/筛选）——电脑端一直显示 ===== */}
       <div className={`${selectedNoteId ? 'hidden sm:flex' : 'flex'} flex-wrap items-center gap-2 px-4 py-3 border-b border-border flex-shrink-0`}>
         <div className="relative flex-1 min-w-[150px] max-w-xs">
           <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
@@ -463,21 +611,7 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
               <button onClick={() => handleNewNote()} data-testid="new-note" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90"><Plus size={14} /> 新建笔记</button>
               <button onClick={() => setShowTplMenu(v => !v)} data-testid="new-note-from-template" className="inline-flex items-center px-2 py-1.5 rounded-lg text-sm border border-border text-muted-foreground hover:bg-muted" title="从模板新建"><FileText size={14} /></button>
             </div>
-            {showTplMenu && (
-              <>
-                <div className="fixed inset-0 z-40" onClick={() => setShowTplMenu(false)} />
-                <div className="absolute right-0 top-full mt-1 bg-card border border-border rounded-lg shadow-lg py-1 z-50 min-w-[240px]">
-                  <div className="px-3 py-1.5 text-[10px] text-muted-foreground border-b border-border/50">质量场景模板（预置）</div>
-                  {templates.map(t => (
-                    <button key={t.id} className="w-full text-left px-3 py-2 text-sm hover:bg-muted flex flex-col" onClick={() => handleNewNote(t)}>
-                      <span className="font-medium">{t.title}</span>
-                      <span className="text-[11px] text-muted-foreground">{t.description}</span>
-                    </button>
-                  ))}
-                  {selectedNote && <button className="w-full text-left px-3 py-2 text-sm hover:bg-muted border-t border-border/50 text-primary" onClick={() => { handleSaveAsTemplate(); setShowTplMenu(false); }}><Sparkles size={12} className="inline mr-1" />把当前笔记另存为模板</button>}
-                </div>
-              </>
-            )}
+            {tplMenuItems}
           </div>
         )}
         {tplStatus && <span className="text-xs text-primary">{tplStatus}</span>}
@@ -567,52 +701,15 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
                 );
               })()}
 
-              {/* P0-3 AI 结果面板 */}
-              {aiResult && (
-                <div className="border-b border-border/40 bg-primary/5 px-4 py-3 flex-shrink-0 relative">
-                  <button className="absolute right-2 top-2 p-1 rounded hover:bg-muted text-muted-foreground" onClick={() => setAiResult(null)}><X size={13} /></button>
-                  <div className="flex items-center gap-2 mb-2 text-xs font-semibold text-primary"><Sparkles size={13} />AI 分析结果（{aiResult.source === 'ai' ? 'AI' : '本地抽取'}）</div>
-                  {aiResult.summary && <p className="text-sm mb-2 leading-relaxed">{aiResult.summary}</p>}
-                  {aiResult.keyPoints.length > 0 && (
-                    <ul className="text-xs text-muted-foreground list-disc pl-5 mb-2 space-y-0.5">
-                      {aiResult.keyPoints.map((k, i) => <li key={i}>{k}</li>)}
-                    </ul>
-                  )}
-                  {aiResult.actionItems.length > 0 && (
-                    <div>
-                      <div className="text-[11px] font-semibold text-orange-600 mb-1">行动项（可一键转任务）：</div>
-                      <div className="flex flex-col gap-1">
-                        {aiResult.actionItems.map((a, i) => (
-                          <div key={i} className="flex items-center gap-2 text-xs bg-card border border-border/60 rounded px-2 py-1.5">
-                            <span className="flex-1">{a}</span>
-                            <button className="px-2 py-0.5 text-[11px] rounded bg-primary text-primary-foreground hover:bg-primary/90 whitespace-nowrap" onClick={() => handleActionToTask(a)}>转任务</button>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                  {aiResult.actionItems.length === 0 && aiResult.keyPoints.length === 0 && !aiResult.summary && <div className="text-xs text-muted-foreground">未发现行动项</div>}
-                </div>
-              )}
+              {/* P0-3 AI 结果面板：电脑端和手机端共用 */}
+              {aiPanel}
 
               <div className="flex items-center gap-1.5 px-3 py-2 border-b border-border/50 flex-shrink-0 overflow-x-auto flex-nowrap md:flex-wrap md:overflow-visible [&>*]:shrink-0">
                 <Palette size={13} className="text-muted-foreground" />{NOTE_COLORS.map(c => <button key={c} aria-label={`笔记颜色 ${c}`} className={cn('w-5 h-5 shrink-0 rounded-full border-2 transition-transform hover:scale-110', editingColor === c ? 'border-primary ring-2 ring-primary/30 scale-110' : 'border-gray-300')} style={{ backgroundColor: c }} onClick={() => { setEditingColor(c); updateNote(selectedNote.id, { color: c }); }} />)}<span className="mx-1 text-border">|</span>
                 <Tag size={12} className="text-muted-foreground flex-shrink-0" /><input className="text-xs border border-border rounded px-1.5 py-0.5 w-20 focus:outline-none focus:ring-1 focus:ring-primary/20" placeholder="分类" value={editingCategory} onChange={e => { setEditingCategory(e.target.value); handleNoteSave(); }} onBlur={handleNoteSave} />
               </div>
-              {showPreview ? (
-                <div className="flex-1 w-full p-4 text-sm overflow-y-auto prose prose-sm max-w-none" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(editingContent) }} />
-              ) : (
-                <div className={`flex flex-1 flex-col min-h-0 ${foldedView ? 'note-folded-view' : ''}`}>
-                  <RichTextEditor
-                    key={`${selectedNoteId}-${editorRemountTick}`}
-                    initialContent={selectedNote?.content ?? ''}
-                    onChange={(html) => { latestContentRef.current = html; if (html !== selectedNote?.content) editorEditRef.current = true; setEditingContent(html); handleNoteSave(); }}
-                    onMentionsChange={handleMentionsChange}
-                    members={members}
-                    placeholder="开始书写..."
-                  />
-                </div>
-              )}
+              {/* 正文：只读预览或编辑器 */}
+              {renderEditorBody(false)}
             </>
           ) : (
             /* 移动端空状态：当列表为空时在右侧区域提示；列表有内容但未选中时在桌面端显示空状态 */
@@ -625,6 +722,44 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
           )}
         </div>
       </div>
+      </>
+      )}
+
+      {/* ===== 手机上的笔记编辑器：占满整个屏幕，只留一条顶栏（返回、标题、格式、更多）。
+          从「更多」里打开浮动窗口时，全屏编辑器先让位（浮动窗口盖在列表上，与电脑端相同），关闭浮动窗口后回来 ===== */}
+      {isPhone && selectedNote && !overlayOpen && (
+        <NotesPhoneEditor
+          title={editingTitle}
+          onTitleChange={t => { setEditingTitle(t); handleNoteSave(); }}
+          onBack={() => setSelectedNoteId(null)}
+          renderBody={renderEditorBody}
+          showPreview={showPreview}
+          onTogglePreview={() => setShowPreview(v => !v)}
+          folded={foldedView}
+          onToggleFolded={() => setFoldedView(v => !v)}
+          outline={outline}
+          onOutlineJump={handleOutlineJump}
+          versions={versions}
+          onRestoreVersion={handleRestoreVersion}
+          aiLoading={aiLoading}
+          onAiRun={() => handleAiRun('full')}
+          aiPanel={aiPanel}
+          isPinned={!!selectedNote.isPinned}
+          onTogglePin={() => togglePin(selectedNote.id, selectedNote.isPinned)}
+          onSaveAsTemplate={handleSaveAsTemplate}
+          onShareNative={handleShareNative}
+          onShareEmail={handleShareEmail}
+          onShareWechat={handleShareWechat}
+          onCopyShare={copyShareFallback}
+          shareStatus={shareStatus}
+          onOpenOverlay={() => setOverlayOpen(true)}
+          onDelete={() => handleDeleteNote(selectedNote.id, selectedNote.title)}
+          color={editingColor}
+          onColorChange={c => { setEditingColor(c); updateNote(selectedNote.id, { color: c }); }}
+          category={editingCategory}
+          onCategoryChange={c => { setEditingCategory(c); handleNoteSave(); }}
+        />
+      )}
 
       {/* 浮动/全屏笔记覆盖层 */}
       {selectedNote && (
@@ -636,15 +771,15 @@ export function NotesPane({ isAdmin = false }: { isAdmin?: boolean }) {
           accentColor={editingColor !== '#ffffff' ? editingColor : undefined}
           toolbarExtras={
             <>
-              <button className={`p-1 rounded hover:bg-muted ${showPreview ? 'text-primary bg-primary/10' : 'text-muted-foreground'}`} onClick={() => setShowPreview(!showPreview)} title={showPreview ? '编辑模式' : '只读预览'}><Eye size={14} /></button>
-              <button className="p-1 rounded-lg hover:bg-muted" onClick={() => togglePin(selectedNote.id, selectedNote.isPinned)}>{selectedNote.isPinned ? <PinOff size={14} className="text-primary" /> : <Pin size={14} className="text-muted-foreground" />}</button>
+              <button className={cn('inline-flex items-center justify-center rounded hover:bg-muted', showPreview ? 'text-primary bg-primary/10' : 'text-muted-foreground', isPhone ? 'min-h-[44px] min-w-[44px]' : 'p-1')} onClick={() => setShowPreview(!showPreview)} title={showPreview ? '编辑模式' : '只读预览'}><Eye size={14} /></button>
+              <button className={cn('inline-flex items-center justify-center rounded-lg hover:bg-muted', isPhone && 'min-h-[44px] min-w-[44px]', !isPhone && 'p-1')} onClick={() => togglePin(selectedNote.id, selectedNote.isPinned)}>{selectedNote.isPinned ? <PinOff size={14} className="text-primary" /> : <Pin size={14} className="text-muted-foreground" />}</button>
             </>
           }
         >
           <div className="flex flex-col h-full">
-            <div className="flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-border/50 flex-shrink-0">
-              <Palette size={13} className="text-muted-foreground" />{NOTE_COLORS.map(c => <button key={c} className={cn('w-5 h-5 rounded-full border-2 transition-transform hover:scale-110', editingColor === c ? 'border-primary ring-2 ring-primary/30 scale-110' : 'border-gray-300')} style={{ backgroundColor: c }} onClick={() => { setEditingColor(c); updateNote(selectedNote.id, { color: c }); }} />)}<span className="mx-1 text-border">|</span>
-              <Tag size={12} className="text-muted-foreground flex-shrink-0" /><input className="text-xs border border-border rounded px-1.5 py-0.5 w-20 focus:outline-none focus:ring-1 focus:ring-primary/20" placeholder="分类" value={editingCategory} onChange={e => { setEditingCategory(e.target.value); handleNoteSave(); }} onBlur={handleNoteSave} />
+            <div className={cn('flex flex-wrap items-center gap-1.5 px-3 py-2 border-b border-border/50 flex-shrink-0', isPhone && 'min-h-[44px]')}>
+              <Palette size={13} className="text-muted-foreground" />{NOTE_COLORS.map(c => <button key={c} aria-label={`笔记颜色 ${c}`} className={cn(isPhone ? 'w-9 h-9' : 'w-5 h-5', 'rounded-full border-2 transition-transform hover:scale-110', editingColor === c ? 'border-primary ring-2 ring-primary/30 scale-110' : 'border-gray-300')} style={{ backgroundColor: c }} onClick={() => { setEditingColor(c); updateNote(selectedNote.id, { color: c }); }} />)}<span className="mx-1 text-border">|</span>
+              <Tag size={12} className="text-muted-foreground flex-shrink-0" /><input className={cn('text-xs border border-border rounded px-1.5 py-0.5 w-20 focus:outline-none focus:ring-1 focus:ring-primary/20', isPhone && 'min-h-[44px] w-28')} placeholder="分类" value={editingCategory} onChange={e => { setEditingCategory(e.target.value); handleNoteSave(); }} onBlur={handleNoteSave} />
             </div>
             {showPreview ? (
               <div className="flex-1 w-full p-4 text-sm overflow-y-auto prose prose-sm max-w-none" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(editingContent) }} />

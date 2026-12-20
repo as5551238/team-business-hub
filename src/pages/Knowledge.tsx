@@ -12,7 +12,7 @@ import DOMPurify from 'dompurify';
 import { renderMarkdown } from '@/pages/admin/MarkdownDocTab';
 import { NotesPane } from '@/pages/knowledge/NotesPane';
 import NoteOverlay from '@/components/NoteOverlay';
-import { NOTE_COLORS } from './admin/constants';
+import { FOLDERS, NOTE_COLORS } from './admin/constants';
 import { cn } from '@/lib/utils';
 import ViewModeSwitch from '@/components/ViewModeSwitch';
 import { LayoutGrid, List, Table2, Columns3, Sparkles, Check, Share2, Image as ImageIcon, Folder, MessageCircle, Loader2, AlertTriangle } from 'lucide-react';
@@ -22,7 +22,10 @@ import QualityCasePane from '@/pages/knowledge/QualityCasePane';
 import TemplatePane from '@/pages/knowledge/TemplatePane';
 import { isFeatureOn, useAssistantFeatures } from '@/lib/assistant/core';
 import { itemsVisibleTo } from '@/lib/assistant/scope';
-import { LayoutTemplate } from 'lucide-react';
+import { LayoutTemplate, ChevronDown, SlidersHorizontal } from 'lucide-react';
+import { setChromeCollapsed, useChromeCollapsed } from '@/lib/mobileUiState';
+import { KnowledgeFab, PhoneTools } from './knowledge/mobileSlimUi';
+import { PHONE_BUTTON, PHONE_SELECT, pickFolder, useKnowledgePhone, usePhoneChromeClass } from './knowledge/mobileSlim';
 
 export default function KnowledgePage() {
   const [activeTab, setActiveTab] = useState<'entries' | 'notes' | 'qcase' | 'tpl'>('notes');
@@ -37,22 +40,102 @@ export default function KnowledgePage() {
     ...(qcaseOn ? [{ value: 'qcase', label: '质量问题库', icon: AlertTriangle }] : []),
     ...(tplOn ? [{ value: 'tpl', label: '模版', icon: LayoutTemplate }] : []),
   ];
+  // ===== 手机端减负（2026-12-19，见 knowledge/mobileSlim.ts）=====
+  // 页签和文件夹切换收成页面顶部的一行；外部信息连接和各页签的搜索、筛选放进默认收起的工具栏块（右上角的「筛选和工具」按钮，
+  // 或壳层顶栏的「更多操作」菜单里展开）；新建是右下角的悬浮按钮。电脑宽度下界面与原来相同。
+  const isPhone = useKnowledgePhone();
+  const phoneChromeClass = usePhoneChromeClass();
+  const chromeCollapsed = useChromeCollapsed();
+  // 手机上笔记的文件夹筛选显示在页面顶部的下拉里，由这里持有
+  const { state } = useStore();
+  const [phoneFolder, setPhoneFolder] = useState('全部');
+  // 本次新建、还没有笔记的文件夹：下拉框里也要有这一项，选中新文件夹后下拉框才显示它的名称
+  const [newFolders, setNewFolders] = useState<string[]>([]);
+  // 取消「新建文件夹」的输入框时让下拉框重新显示原来的文件夹
+  const [phoneFolderKey, setPhoneFolderKey] = useState(0);
+  // 下拉框的选项：预置文件夹，加上笔记里出现过的新建文件夹
+  const phoneFolders = useMemo(() => {
+    const extra = new Set<string>();
+    for (const n of state.notes ?? []) if (n.folder && !FOLDERS.includes(n.folder)) extra.add(n.folder);
+    for (const f of newFolders) extra.add(f);
+    return [...FOLDERS, ...Array.from(extra).sort()];
+  }, [state.notes, newFolders]);
+  function handlePhoneFolder(value: string) {
+    const next = pickFolder(value);
+    if (next) { setPhoneFolder(next); if (!FOLDERS.includes(next)) setNewFolders(list => (list.includes(next) ? list : [...list, next])); }
+    else setPhoneFolderKey(k => k + 1);
+  }
+  const showExternalBar = !isPhone || isFeatureOn('ext');
+
   return (
     <div className="h-full flex flex-col animate-fade-in">
-      {/* 页头：移动端压缩为单行（壳层顶部已显示"知识库"标题，此处不再重复），桌面端保留原标题+副标题 */}
-      <div className="flex items-center justify-between gap-3 px-4 sm:px-6 pt-2 pb-2 sm:pt-6 sm:pb-4 sm:flex-col sm:flex-row flex-shrink-0">
-        <div className="hidden sm:block">
-          <h1 className="text-xl font-bold flex items-center gap-2"><BookOpen size={20} /> 知识库</h1>
-          <EmptyState title="条目与笔记统一管理，可关联事项" compact />
+      {/* 页头：电脑端是标题+副标题+页签切换；手机端不显示（壳层顶部已显示"知识库"标题，页签在下面的一行里） */}
+      {!isPhone && (
+        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 pt-2 pb-2 sm:pt-6 sm:pb-4 sm:flex-col sm:flex-row flex-shrink-0">
+          <div className="hidden sm:block">
+            <h1 className="text-xl font-bold flex items-center gap-2"><BookOpen size={20} /> 知识库</h1>
+            <EmptyState title="条目与笔记统一管理，可关联事项" compact />
+          </div>
+          <div className="flex items-center gap-1">
+            <ViewModeSwitch items={tabs} value={activeTab} onChange={v => setActiveTab(v as 'entries' | 'notes' | 'qcase' | 'tpl')} />
+          </div>
         </div>
-        <div className="flex items-center gap-1">
-          <ViewModeSwitch items={tabs} value={activeTab} onChange={v => setActiveTab(v as 'entries' | 'notes' | 'qcase' | 'tpl')} />
+      )}
+      {/* 外部信息连接（导入文件、粘贴内容）：电脑端一直在标题下方；手机上收进默认收起的工具栏块 */}
+      {showExternalBar && (
+        <div className={isPhone ? cn(phoneChromeClass, 'px-3 pt-2') : 'px-4 sm:px-6'} {...(isPhone ? { 'data-k-chrome': '外部信息连接' } : {})}>
+          <ExternalBar />
         </div>
-      </div>
-      <div className="px-4 sm:px-6"><ExternalBar /></div>
-      <div className="flex-1 min-h-0 px-3 sm:px-6 pb-3 sm:pb-6">
+      )}
+      <div className={cn('flex-1 min-h-0', isPhone ? 'px-2 pb-2' : 'px-3 sm:px-6 pb-3 sm:pb-6')}>
         <div className="bg-card rounded-xl border border-border shadow-sm h-full flex flex-col">
-          {activeTab === 'entries' ? <EntriesView /> : activeTab === 'qcase' && qcaseOn ? <QualityCasePane /> : activeTab === 'tpl' && tplOn ? <TemplatePane onOpenNotes={() => setActiveTab('notes')} /> : <NotesPane />}
+          {isPhone && (
+            /* 手机上顶部只有这一行（44 像素高）：左边切换页签，笔记页签时右边是文件夹下拉，最右是「筛选和工具」 */
+            <div className="flex items-center gap-2 px-2 py-0.5 border-b border-border flex-shrink-0 min-w-0" data-testid="k-compact-bar" data-k-chrome="页签与文件夹切换">
+              <span className="relative min-w-0">
+                <select
+                  data-testid="k-tab-select"
+                  aria-label="切换页签"
+                  title="切换页签"
+                  value={activeTab}
+                  onChange={e => setActiveTab(e.target.value as 'entries' | 'notes' | 'qcase' | 'tpl')}
+                  className={cn(PHONE_SELECT, 'w-auto min-w-0 max-w-[52vw] font-medium')}
+                >
+                  {tabs.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
+                </select>
+                <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              </span>
+              {activeTab === 'notes' && (
+                <span className="relative min-w-0">
+                  <select
+                    data-testid="note-folder-filter"
+                    key={phoneFolderKey}
+                    aria-label="文件夹"
+                    title="切换文件夹"
+                    value={phoneFolder}
+                    onChange={e => handlePhoneFolder(e.target.value)}
+                    className={cn(PHONE_SELECT, 'w-auto min-w-0 max-w-[38vw]')}
+                  >
+                    {phoneFolders.map(f => <option key={f} value={f}>{f}</option>)}
+                    <option value="__new__">+ 新建文件夹</option>
+                  </select>
+                  <ChevronDown size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                </span>
+              )}
+              <button
+                type="button"
+                data-testid="k-tools-toggle"
+                aria-label={chromeCollapsed ? '展开筛选和工具栏' : '收起筛选和工具栏'}
+                title={chromeCollapsed ? '展开筛选和工具栏' : '收起筛选和工具栏'}
+                aria-expanded={!chromeCollapsed}
+                onClick={() => setChromeCollapsed(!chromeCollapsed)}
+                className={cn('ml-auto inline-flex min-h-[44px] min-w-[44px] flex-shrink-0 items-center justify-center rounded-lg cursor-pointer', chromeCollapsed ? 'text-muted-foreground hover:bg-muted' : 'bg-primary/10 text-primary')}
+              >
+                <SlidersHorizontal size={18} />
+              </button>
+            </div>
+          )}
+          {activeTab === 'entries' ? <EntriesView /> : activeTab === 'qcase' && qcaseOn ? <QualityCasePane /> : activeTab === 'tpl' && tplOn ? <TemplatePane onOpenNotes={() => setActiveTab('notes')} /> : <NotesPane folderFilter={isPhone ? phoneFolder : undefined} onFolderFilterChange={isPhone ? setPhoneFolder : undefined} />}
         </div>
       </div>
     </div>
@@ -89,6 +172,7 @@ function EntriesView() {
   const [qaQuery, setQaQuery] = useState('');
   const [qaAnswer, setQaAnswer] = useState('');
   const [qaLoading, setQaLoading] = useState(false);
+  const isPhone = useKnowledgePhone();
 
   const myKnowledge = useMemo(() => {
     if (!currentUser) return [];
@@ -319,6 +403,48 @@ function EntriesView() {
 
       {/* 右侧内容 */}
       <div className="flex-1 flex flex-col min-w-0">
+        {isPhone ? (
+          /* 手机上：搜索、状态、视图、标签和分类筛选、AI 问答都在默认收起的工具栏块里；新建条目在右下角的悬浮按钮上 */
+          <PhoneTools testId="entries-tools">
+            <div className="space-y-2">
+              <div className="relative">
+                <Search size={16} className={cn('pointer-events-none absolute left-3 top-1/2 -translate-y-1/2', isSearchStale ? 'text-primary animate-pulse' : 'text-muted-foreground')} />
+                <input
+                  data-search-input={isPhone || undefined}
+                  className="h-[44px] w-full rounded-lg border border-border bg-card pl-9 pr-9 text-base text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20"
+                  placeholder="搜索知识条目..."
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                />
+                {isSearchStale && <span className="absolute right-3 top-1/2 -translate-y-1/2 w-3 h-3 border-2 border-primary border-t-transparent rounded-full animate-spin" />}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <select aria-label="按状态筛选" className={PHONE_SELECT} value={filterStatus} onChange={e => setFilterStatus(e.target.value as KnowledgeStatus | 'all')}>
+                  <option value="all">全部状态</option>
+                  {KNOWLEDGE_STATUSES.map(st => <option key={st.value} value={st.value}>{st.label}</option>)}
+                </select>
+                <select aria-label="切换视图" className={PHONE_SELECT} value={viewMode} onChange={e => setViewMode(e.target.value as typeof viewMode)}>
+                  <option value="card">卡片</option>
+                  <option value="gallery">画廊</option>
+                  <option value="list">列表</option>
+                  <option value="table">表格</option>
+                  <option value="kanban">看板</option>
+                  <option value="graph">图谱</option>
+                </select>
+                {/* 电脑上这两项在左侧的标签、分类一栏里（手机上原来没有入口），手机上放在这里 */}
+                <select aria-label="按标签筛选" className={PHONE_SELECT} value={filterTag ?? ''} onChange={e => setFilterTag(e.target.value || null)}>
+                  <option value="">全部标签</option>
+                  {allTags.map(tag => <option key={tag} value={tag}>{tag}</option>)}
+                </select>
+                <select aria-label="按分类筛选" className={PHONE_SELECT} value={filterCategory ?? ''} onChange={e => setFilterCategory(e.target.value || null)}>
+                  <option value="">全部分类</option>
+                  {allCategories.map(cat => <option key={cat} value={cat}>{cat}</option>)}
+                </select>
+              </div>
+              <button type="button" className={cn(PHONE_BUTTON, 'w-full')} onClick={() => setQaOpen(true)} title="AI问答 - 基于知识库内容智能回答"><MessageCircle size={14} /> AI问答</button>
+            </div>
+          </PhoneTools>
+        ) : (
         <div className="flex flex-wrap items-center gap-2 p-3 sm:p-4 border-b border-border flex-shrink-0">
           <div className="relative flex-1 min-w-[120px]">
             <Search size={14} className={cn('absolute left-3 top-1/2 -translate-y-1/2', isSearchStale ? 'text-primary animate-pulse' : 'text-muted-foreground')} />
@@ -341,20 +467,23 @@ function EntriesView() {
             <button onClick={startCreate} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90 flex-shrink-0"><Plus size={14} /> 新建条目</button>
           </div>
         </div>
+        )}
+        {/* 手机上唯一的主动作：新建条目（右下角的悬浮按钮） */}
+        {isPhone && !showEditor && <KnowledgeFab label="新建条目" icon={<Plus size={18} />} testId="k-entry-new" onClick={startCreate} />}
 
         {showEditor ? (
-          <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          <div className={cn('flex-1 overflow-y-auto p-4 space-y-4', isPhone && '[&_input]:min-h-[44px] [&_select]:min-h-[44px] [&_textarea]:min-h-[44px]')}>
             <div>
               <div className="flex items-center gap-2 mb-1">
                 <label className="text-sm font-medium flex-shrink-0">标题</label>
-                <button className="p-1 rounded hover:bg-muted text-muted-foreground" onClick={() => setEntryOverlayOpen(true)} title="展开到浮动窗口"><Maximize2 size={14} /></button>
+                <button className={cn('rounded hover:bg-muted text-muted-foreground', isPhone ? 'min-h-[44px] min-w-[44px] p-2.5' : 'p-1')} onClick={() => setEntryOverlayOpen(true)} title="展开到浮动窗口" aria-label="展开到浮动窗口"><Maximize2 size={14} /></button>
               </div>
               <input className="w-full border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" placeholder="知识条目标题" value={editTitle} onChange={e => setEditTitle(e.target.value)} maxLength={200} />
             </div>
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-sm font-medium">正文（支持Markdown）</label>
-                <button className={`p-1 rounded hover:bg-muted ${markdownPreview ? 'text-primary bg-primary/10' : 'text-muted-foreground'}`} onClick={() => setMarkdownPreview(!markdownPreview)} title={markdownPreview ? '编辑模式' : 'Markdown预览'}>{markdownPreview ? <Edit3 size={14} /> : <Eye size={14} />}</button>
+                <button className={cn('rounded hover:bg-muted', markdownPreview ? 'text-primary bg-primary/10' : 'text-muted-foreground', isPhone ? 'min-h-[44px] min-w-[44px] p-2.5' : 'p-1')} onClick={() => setMarkdownPreview(!markdownPreview)} title={markdownPreview ? '编辑模式' : 'Markdown预览'}>{markdownPreview ? <Edit3 size={14} /> : <Eye size={14} />}</button>
               </div>
               {markdownPreview ? (
                 <div className="w-full border border-border rounded-lg px-3 py-2 min-h-[200px] max-h-[400px] overflow-y-auto text-sm prose prose-sm max-w-none" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(renderMarkdown(editContent)) }} />
@@ -366,7 +495,7 @@ function EntriesView() {
               <label className="block text-sm font-medium mb-1">标签（逗号分隔）</label>
               <div className="flex gap-2">
                 <input className="flex-1 border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" placeholder="标签1, 标签2" value={editTags} onChange={e => setEditTags(e.target.value)} />
-                <button onClick={() => { const s = analyzeKnowledge(editTitle, editContent); setAiSuggestion(s); if (shouldAutoApply(s)) { if (s.tags.length) { const existing = editTags.split(/[,，]/).map(t => t.trim()).filter(Boolean); const merged = [...new Set([...existing, ...s.tags])]; setEditTags(merged.join(', ')); } if (s.category) setEditCategory(s.category); if (s.priority) setEditPriority(s.priority); } }} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-sm font-medium border border-primary/30 text-primary hover:bg-primary/5 whitespace-nowrap" title="AI智能分析标签/分类/优先级"><Sparkles size={14} /> AI标记</button>
+                <button onClick={() => { const s = analyzeKnowledge(editTitle, editContent); setAiSuggestion(s); if (shouldAutoApply(s)) { if (s.tags.length) { const existing = editTags.split(/[,，]/).map(t => t.trim()).filter(Boolean); const merged = [...new Set([...existing, ...s.tags])]; setEditTags(merged.join(', ')); } if (s.category) setEditCategory(s.category); if (s.priority) setEditPriority(s.priority); } }} className={cn('inline-flex items-center gap-1 px-3 py-2 rounded-lg text-sm font-medium border border-primary/30 text-primary hover:bg-primary/5 whitespace-nowrap', isPhone && 'min-h-[44px]')} title="AI智能分析标签/分类/优先级"><Sparkles size={14} /> AI标记</button>
               </div>
               {aiSuggestion && aiSuggestion.confidence > 0 && !shouldAutoApply(aiSuggestion) && (
                 <div className="mt-2 p-2.5 rounded-lg bg-amber-50 border border-amber-200 space-y-1.5">
@@ -422,10 +551,10 @@ function EntriesView() {
             </div>
             <div>
               <label className="block text-sm font-medium mb-1">颜色标记</label>
-              <div className="flex items-center gap-2">
+              <div className={cn('flex items-center gap-2', isPhone && 'flex-wrap')}>
                 <Palette size={14} className="text-muted-foreground" />
                 {NOTE_COLORS.map(c => (
-                  <button key={c} className={cn('w-6 h-6 rounded-full border-2 transition-transform hover:scale-110', editColor === c ? 'border-primary scale-110' : 'border-gray-200')} style={{ backgroundColor: c }} onClick={() => setEditColor(c)} />
+                  <button key={c} aria-label={`颜色 ${c}`} className={cn(isPhone ? 'w-[44px] h-[44px]' : 'w-6 h-6', 'rounded-full border-2 transition-transform hover:scale-110', editColor === c ? 'border-primary scale-110' : 'border-gray-200')} style={{ backgroundColor: c }} onClick={() => setEditColor(c)} />
                 ))}
               </div>
             </div>
@@ -457,8 +586,8 @@ function EntriesView() {
               </div>
             </div>
             <div className="flex items-center gap-2 pt-2">
-              <button onClick={handleSave} className="px-4 py-2 rounded-lg text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90">保存</button>
-              <button onClick={() => { setShowEditor(false); setSelectedId(null); }} className="px-4 py-2 rounded-lg text-sm font-medium border border-border hover:bg-muted">取消</button>
+              <button onClick={handleSave} className={cn('px-4 py-2 rounded-lg text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90', isPhone && 'min-h-[44px]')}>保存</button>
+              <button onClick={() => { setShowEditor(false); setSelectedId(null); }} className={cn('px-4 py-2 rounded-lg text-sm font-medium border border-border hover:bg-muted', isPhone && 'min-h-[44px]')}>取消</button>
             </div>
           </div>
         ) : viewMode === 'graph' ? (
@@ -515,22 +644,22 @@ function EntriesView() {
                         <KnowledgeStatusBadge status={k.status} />
                       </div>
                       {k.visibility === 'personal' && (
-                        <span className="absolute top-2 left-2 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-black/30 text-white backdrop-blur-sm"><Lock size={8} /></span>
+                        <span className="absolute top-2 left-2 inline-flex items-center px-1.5 py-0.5 rounded text-[12px] md:text-[10px] font-medium bg-black/30 text-white backdrop-blur-sm"><Lock size={8} /></span>
                       )}
                     </div>
                     <div className="p-3 space-y-1.5">
                       <h3 className="text-sm font-medium truncate">{k.title}</h3>
                       <p className="text-xs text-muted-foreground line-clamp-2">{k.content || '暂无内容'}</p>
                       <div className="flex items-center gap-1 flex-wrap pt-1">
-                        {k.category && <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] bg-blue-50 text-blue-600 dark:bg-blue-950 dark:text-blue-400"><Folder size={8} /> {k.category}</span>}
+                        {k.category && <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[12px] md:text-[10px] bg-blue-50 text-blue-600 dark:bg-blue-950 dark:text-blue-400"><Folder size={8} /> {k.category}</span>}
                         {(k.tags ?? []).slice(0, 2).map(tag => (
-                          <span key={tag} className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] bg-primary/10 text-primary"><Tag size={8} /> {tag}</span>
+                          <span key={tag} className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[12px] md:text-[10px] bg-primary/10 text-primary"><Tag size={8} /> {tag}</span>
                         ))}
                       </div>
                       <div className="flex items-center justify-between pt-1 border-t border-border/50">
-                        <span className="text-[10px] text-muted-foreground/60">{formatTime(k.updatedAt)}</span>
+                        <span className="text-[12px] md:text-[10px] text-muted-foreground/60">{formatTime(k.updatedAt)}</span>
                         {k.priority && k.priority !== 'medium' && (
-                          <span className={`inline-flex items-center gap-0.5 text-[10px] ${(KNOWLEDGE_PRIORITIES.find(p => p.value === k.priority) || KNOWLEDGE_PRIORITIES[1]).cls}`}>
+                          <span className={`inline-flex items-center gap-0.5 text-[12px] md:text-[10px] ${(KNOWLEDGE_PRIORITIES.find(p => p.value === k.priority) || KNOWLEDGE_PRIORITIES[1]).cls}`}>
                             <Flag size={8} /> {(KNOWLEDGE_PRIORITIES.find(p => p.value === k.priority) || KNOWLEDGE_PRIORITIES[1]).label}
                           </span>
                         )}
@@ -557,9 +686,9 @@ function EntriesView() {
                       <h3 className="text-sm font-medium truncate flex-1">{k.title}</h3>
                       <div className="flex items-center gap-1.5 flex-shrink-0">
                         <KnowledgeStatusBadge status={k.status} />
-                        {k.visibility === 'personal' && <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium bg-purple-50 text-purple-600"><Lock size={8} /> 个人</span>}
+                        {k.visibility === 'personal' && <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[12px] md:text-[10px] font-medium bg-purple-50 text-purple-600"><Lock size={8} /> 个人</span>}
                         {k.priority && k.priority !== 'medium' && (
-                          <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium ${(KNOWLEDGE_PRIORITIES.find(p => p.value === k.priority) || KNOWLEDGE_PRIORITIES[1]).cls}`}>
+                          <span className={`inline-flex items-center px-1.5 py-0.5 rounded text-[12px] md:text-[10px] font-medium ${(KNOWLEDGE_PRIORITIES.find(p => p.value === k.priority) || KNOWLEDGE_PRIORITIES[1]).cls}`}>
                             <Flag size={8} /> {(KNOWLEDGE_PRIORITIES.find(p => p.value === k.priority) || KNOWLEDGE_PRIORITIES[1]).label}
                           </span>
                         )}
@@ -567,26 +696,26 @@ function EntriesView() {
                       </div>
                     </div>
                     <div className="flex items-center gap-1 flex-wrap mb-2">
-                      {k.category && <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] bg-blue-50 text-blue-600"><CircleDot size={8} /> {k.category}</span>}
-                      {k.assigneeId && <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] bg-muted text-muted-foreground"><User size={8} /> {state.members.find(m => m.id === k.assigneeId)?.name || '成员'}</span>}
+                      {k.category && <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[12px] md:text-[10px] bg-blue-50 text-blue-600"><CircleDot size={8} /> {k.category}</span>}
+                      {k.assigneeId && <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[12px] md:text-[10px] bg-muted text-muted-foreground"><User size={8} /> {state.members.find(m => m.id === k.assigneeId)?.name || '成员'}</span>}
                     </div>
                     <p className="text-xs text-muted-foreground line-clamp-3 mb-2 whitespace-pre-wrap">{k.content || '暂无内容'}</p>
                     <div className="flex items-center gap-1 flex-wrap mb-2">
                       {(k.tags ?? []).map(tag => (
-                        <span key={tag} className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] bg-primary/10 text-primary"><Tag size={8} /> {tag}</span>
+                        <span key={tag} className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[12px] md:text-[10px] bg-primary/10 text-primary"><Tag size={8} /> {tag}</span>
                       ))}
                     </div>
                     {(k.relatedItems || []).length > 0 && (
                       <div className="flex items-center gap-1 flex-wrap mb-2">
                         {k.relatedItems.map(r => (
-                          <span key={r.itemId} className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] bg-muted text-muted-foreground"><Link2 size={8} /> {getItemTitle(r.itemId, r.itemType)}</span>
+                          <span key={r.itemId} className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[12px] md:text-[10px] bg-muted text-muted-foreground"><Link2 size={8} /> {getItemTitle(r.itemId, r.itemType)}</span>
                         ))}
                       </div>
                     )}
                     <div className="flex items-center justify-between gap-2">
-                      <div className="text-[10px] text-muted-foreground/60">{formatTime(k.updatedAt)}</div>
+                      <div className="text-[12px] md:text-[10px] text-muted-foreground/60">{formatTime(k.updatedAt)}</div>
                       {k.dueDate && (
-                        <span className={`inline-flex items-center gap-0.5 text-[10px] ${new Date(k.dueDate).getTime() < Date.now() ? 'text-red-500' : 'text-muted-foreground/70'}`}>
+                        <span className={`inline-flex items-center gap-0.5 text-[12px] md:text-[10px] ${new Date(k.dueDate).getTime() < Date.now() ? 'text-red-500' : 'text-muted-foreground/70'}`}>
                           <CalendarClock size={9} /> {formatTime(k.dueDate)}
                         </span>
                       )}
@@ -614,7 +743,7 @@ function EntriesView() {
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-sm font-medium">正文（支持Markdown）</label>
-                <button className={`p-1 rounded hover:bg-muted ${markdownPreview ? 'text-primary bg-primary/10' : 'text-muted-foreground'}`} onClick={() => setMarkdownPreview(!markdownPreview)} title={markdownPreview ? '编辑模式' : 'Markdown预览'}>{markdownPreview ? <Edit3 size={14} /> : <Eye size={14} />}</button>
+                <button className={cn('rounded hover:bg-muted', markdownPreview ? 'text-primary bg-primary/10' : 'text-muted-foreground', isPhone ? 'min-h-[44px] min-w-[44px] p-2.5' : 'p-1')} onClick={() => setMarkdownPreview(!markdownPreview)} title={markdownPreview ? '编辑模式' : 'Markdown预览'}>{markdownPreview ? <Edit3 size={14} /> : <Eye size={14} />}</button>
               </div>
               {markdownPreview ? (
                 <div className="w-full border border-border rounded-lg px-3 py-2 min-h-[200px] max-h-[400px] overflow-y-auto text-sm prose prose-sm max-w-none" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(renderMarkdown(editContent)) }} />
@@ -626,7 +755,7 @@ function EntriesView() {
               <label className="block text-sm font-medium mb-1">标签（逗号分隔）</label>
               <div className="flex gap-2">
                 <input className="flex-1 border border-border rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary/20" placeholder="标签1, 标签2" value={editTags} onChange={e => setEditTags(e.target.value)} />
-                <button onClick={() => { const s = analyzeKnowledge(editTitle, editContent); setAiSuggestion(s); if (shouldAutoApply(s)) { if (s.tags.length) { const existing = editTags.split(/[,，]/).map(t => t.trim()).filter(Boolean); const merged = [...new Set([...existing, ...s.tags])]; setEditTags(merged.join(', ')); } if (s.category) setEditCategory(s.category); if (s.priority) setEditPriority(s.priority); } }} className="inline-flex items-center gap-1 px-3 py-2 rounded-lg text-sm font-medium border border-primary/30 text-primary hover:bg-primary/5 whitespace-nowrap" title="AI智能分析"><Sparkles size={14} /> AI标记</button>
+                <button onClick={() => { const s = analyzeKnowledge(editTitle, editContent); setAiSuggestion(s); if (shouldAutoApply(s)) { if (s.tags.length) { const existing = editTags.split(/[,，]/).map(t => t.trim()).filter(Boolean); const merged = [...new Set([...existing, ...s.tags])]; setEditTags(merged.join(', ')); } if (s.category) setEditCategory(s.category); if (s.priority) setEditPriority(s.priority); } }} className={cn('inline-flex items-center gap-1 px-3 py-2 rounded-lg text-sm font-medium border border-primary/30 text-primary hover:bg-primary/5 whitespace-nowrap', isPhone && 'min-h-[44px]')} title="AI智能分析"><Sparkles size={14} /> AI标记</button>
               </div>
             </div>
             <div className="grid grid-cols-2 gap-4">
@@ -636,8 +765,8 @@ function EntriesView() {
               <div><label className="block text-sm font-medium mb-1">可见性</label><select className="w-full border border-border rounded-lg px-3 py-2 text-sm" value={editVisibility} onChange={e => setEditVisibility(e.target.value as KnowledgeVisibility)}>{KNOWLEDGE_VISIBILITIES.map(v => <option key={v.value} value={v.value}>{v.label}</option>)}</select></div>
             </div>
             <div className="flex items-center gap-2 pt-2">
-              <button onClick={handleSave} className="px-4 py-2 rounded-lg text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90">保存</button>
-              <button onClick={() => { setEntryOverlayOpen(false); setShowEditor(false); setSelectedId(null); }} className="px-4 py-2 rounded-lg text-sm font-medium border border-border hover:bg-muted">取消</button>
+              <button onClick={handleSave} className={cn('px-4 py-2 rounded-lg text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90', isPhone && 'min-h-[44px]')}>保存</button>
+              <button onClick={() => { setEntryOverlayOpen(false); setShowEditor(false); setSelectedId(null); }} className={cn('px-4 py-2 rounded-lg text-sm font-medium border border-border hover:bg-muted', isPhone && 'min-h-[44px]')}>取消</button>
             </div>
           </div>
         </NoteOverlay>

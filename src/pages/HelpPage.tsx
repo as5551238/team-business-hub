@@ -12,13 +12,15 @@
  */
 import { Suspense, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { CircleHelp } from 'lucide-react';
+import { CircleHelp, ChevronRight } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { useAssistantFeatures } from '@/lib/assistant/core';
 import { listUpdates } from '@/lib/updates';
 import { ROLE_GUIDES, guideForRole, guideRoleFor, type GuideRole } from '@/lib/roleGuides';
 import { HELP_FEEDBACK_MAX_LENGTH, feedbackNotifications, submitHelpFeedback } from '@/lib/helpFeedback';
+import { cn } from '@/lib/utils';
 import { lazyLoad } from '@/lib/lazyLoad';
+import { useIsPhoneWidth } from '@/lib/mobileTasksView';
 
 // 引导向导按需加载：不点「重新查看新手引导」就不加载这部分代码
 const OnboardingWizard = lazyLoad(() => import('@/components/OnboardingWizard').then(m => ({ default: m.OnboardingWizard })));
@@ -43,7 +45,8 @@ function Step({ index, children }: { index: number; children: ReactNode }) {
   );
 }
 
-const BUTTON = 'inline-flex items-center justify-center min-h-9 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors';
+/** 页面上的按钮：手机上可点高度不小于 44 像素，电脑端保持原来的 36 像素 */
+const BUTTON = 'inline-flex items-center justify-center min-h-[44px] md:min-h-9 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors';
 const BUTTON_PRIMARY = `${BUTTON} bg-primary text-primary-foreground hover:bg-primary/90`;
 
 type FeedbackResult = { ok: true; total: number } | { ok: false; problem: string } | null;
@@ -70,6 +73,12 @@ function HelpContent() {
   const [draft, setDraft] = useState('');
   const [feedbackResult, setFeedbackResult] = useState<FeedbackResult>(null);
   const [wizardOpen, setWizardOpen] = useState(false);
+  // 手机上：更新说明只展开最新的一条，更早的点标题行再看（一屏能看到指南和反馈入口）；电脑端全部展开
+  const phone = useIsPhoneWidth();
+  const updates = listUpdates();
+  const [expandedUpdates, setExpandedUpdates] = useState<Set<string>>(() => new Set(updates[0] ? [updates[0].id] : []));
+  const updateOpen = (id: string) => !phone || expandedUpdates.has(id);
+  const toggleUpdate = (id: string) => setExpandedUpdates(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
 
   function submitFeedback() {
     const result = submitHelpFeedback(draft);
@@ -88,33 +97,54 @@ function HelpContent() {
   return (
     <div className="h-full overflow-y-auto" data-testid="help-page">
       <div className="mx-auto w-full max-w-3xl px-4 py-4 sm:px-6 sm:py-6 space-y-4 sm:space-y-5">
-        <header className="space-y-1">
+        {/* 标题。手机上默认收起：壳层顶栏已经写着「帮助与更新说明」 */}
+        <header className="page-chrome space-y-1" data-testid="help-header">
           <h1 className="text-xl font-bold m-0">帮助与更新说明</h1>
           <p className="text-sm text-muted-foreground m-0">每次更新的说明和按角色的上手指南；遇到问题或有建议，可以在这里提交反馈。</p>
         </header>
 
         <Card id="help-updates-title" title="更新说明">
-          {listUpdates().map(update => (
-            <article key={update.id} className="border border-border rounded-lg p-3.5 sm:p-4 space-y-3" data-testid="update-item">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+          {updates.map(update => {
+            const heading = (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 flex-1">
                 <h3 className="text-sm font-semibold m-0">{update.title}</h3>
                 <span className="text-xs text-muted-foreground">{update.date}</span>
                 <span className="text-xs px-1.5 py-0.5 rounded bg-primary/10 text-primary">影响：{update.audience}</span>
               </div>
-              <div className="space-y-1">
-                <div className="text-xs font-medium text-muted-foreground">改了什么</div>
-                <ul className="list-disc pl-5 space-y-1 text-sm m-0">
-                  {update.changes.map(change => <li key={change}>{change}</li>)}
-                </ul>
-              </div>
-              <div className="space-y-1.5">
-                <div className="text-xs font-medium text-muted-foreground">3 分钟上手指南</div>
-                <ol className="space-y-2 text-sm m-0 p-0 list-none">
-                  {update.guide.map((step, i) => <Step key={step} index={i + 1}>{step}</Step>)}
-                </ol>
-              </div>
-            </article>
-          ))}
+            );
+            return (
+              <article key={update.id} className="border border-border rounded-lg p-3.5 sm:p-4 space-y-3" data-testid="update-item">
+                {phone ? (
+                  <button
+                    type="button"
+                    aria-expanded={updateOpen(update.id)}
+                    data-testid="update-toggle"
+                    onClick={() => toggleUpdate(update.id)}
+                    className="w-full min-h-[44px] -m-2 p-2 flex items-center gap-2 text-left rounded-md active:bg-muted transition-colors"
+                  >
+                    {heading}
+                    <ChevronRight size={16} className={cn('text-muted-foreground shrink-0 transition-transform', updateOpen(update.id) && 'rotate-90')} />
+                  </button>
+                ) : heading}
+                {updateOpen(update.id) && (
+                  <>
+                <div className="space-y-1">
+                  <div className="text-xs font-medium text-muted-foreground">改了什么</div>
+                  <ul className="list-disc pl-5 space-y-1 text-sm m-0">
+                    {update.changes.map(change => <li key={change}>{change}</li>)}
+                  </ul>
+                </div>
+                <div className="space-y-1.5">
+                  <div className="text-xs font-medium text-muted-foreground">3 分钟上手指南</div>
+                  <ol className="space-y-2 text-sm m-0 p-0 list-none">
+                    {update.guide.map((step, i) => <Step key={step} index={i + 1}>{step}</Step>)}
+                  </ol>
+                </div>
+                  </>
+                )}
+              </article>
+            );
+          })}
         </Card>
 
         <Card id="help-guide-title" title="按角色的上手指南">
@@ -130,7 +160,7 @@ function HelpContent() {
                   aria-selected={selected}
                   aria-controls="help-guide-panel"
                   onClick={() => setGuideRole(item.role)}
-                  className={`inline-flex items-center justify-center min-h-9 px-3.5 py-1.5 rounded-lg text-sm font-medium border transition-colors ${selected ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:bg-muted'}`}
+                  className={`inline-flex items-center justify-center min-h-[44px] md:min-h-9 px-3.5 py-1.5 rounded-lg text-sm font-medium border transition-colors ${selected ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:bg-muted'}`}
                 >
                   {item.label}
                 </button>

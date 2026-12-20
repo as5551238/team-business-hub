@@ -72,6 +72,10 @@ interface RichTextEditorProps {
   onFocus?: () => void;
   members?: Member[];
   onMentionsChange?: (memberIds: string[]) => void;
+  /** 不显示格式工具栏（手机上默认收起，由外面决定什么时候展开）；选中文字时浮出的工具条不受影响 */
+  hideToolbar?: boolean;
+  /** 手机上的样式：工具栏和选区浮动工具条里的按钮不小于 44×44 像素，颜色面板显示在工具栏下方（不会被横向滚动的工具栏裁掉） */
+  touch?: boolean;
 }
 
 const FONT_COLORS = [
@@ -91,14 +95,14 @@ function ToolbarButton({ onClick, isActive, title, children }: { onClick: () => 
       type="button"
       onClick={onClick}
       title={title}
-      className={`p-1.5 rounded-lg transition-colors ${isActive ? 'bg-primary/10 text-primary' : 'hover:bg-muted text-muted-foreground'}`}
+      className={`rte-btn p-1.5 rounded-lg transition-colors ${isActive ? 'bg-primary/10 text-primary' : 'hover:bg-muted text-muted-foreground'}`}
     >
       {children}
     </button>
   );
 }
 
-export default function RichTextEditor({ initialContent, onChange, placeholder, className, onFocus, members, onMentionsChange }: RichTextEditorProps) {
+export default function RichTextEditor({ initialContent, onChange, placeholder, className, onFocus, members, onMentionsChange, hideToolbar = false, touch = false }: RichTextEditorProps) {
   // Debounce ref: avoid calling onChange on every keystroke
   const debounceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latestHtml = useRef<string>(initialContent);
@@ -253,13 +257,14 @@ export default function RichTextEditor({ initialContent, onChange, placeholder, 
         const box = containerRef.current?.getBoundingClientRect();
         if (!box) { setSelMenu(null); return; }
         const left = Math.min(Math.max(coords.left - box.left - 90, 8), Math.max(box.width - 248, 8));
-        const top = Math.max(coords.top - box.top - 46, 4);
+        // 浮动工具条显示在选中文字的上一行：手机上的按钮更高，留出的距离也更大
+        const top = Math.max(coords.top - box.top - (touch ? 58 : 46), 4);
         setSelMenu({ top, left });
       } catch { setSelMenu(null); }
     };
     editor.on('selectionUpdate', updateSelMenu);
     return () => { editor.off('selectionUpdate', updateSelMenu); };
-  }, [editor]);
+  }, [editor, touch]);
 
   // Immediately flush pending changes when losing focus
   const handleBlur = useCallback(() => {
@@ -291,7 +296,7 @@ export default function RichTextEditor({ initialContent, onChange, placeholder, 
   if (!editor) return null;
 
   return (
-    <div ref={containerRef} className={`relative flex flex-col min-h-0 flex-1 ${className || ''}`} onBlur={handleBlur}>
+    <div ref={containerRef} className={`relative flex flex-col min-h-0 flex-1 ${className || ''} ${touch ? 'rte-touch' : ''}`} data-testid="rte-root" data-hide-toolbar={hideToolbar ? 'true' : 'false'} onBlur={handleBlur}>
       {/* P0-4 选区浮动工具条：选中文字就地浮出，无需回滚顶部 */}
       {selMenu && editor && (
         <div
@@ -309,8 +314,10 @@ export default function RichTextEditor({ initialContent, onChange, placeholder, 
         </div>
       )}
 
-      {/* Toolbar — 移动端单行横向滚动（21 个按钮在窄屏换行会占 110px+），桌面端换行 */}
-      <div className="flex items-center gap-0.5 px-3 py-2 border-b border-border/50 flex-shrink-0 bg-muted/20 overflow-x-auto flex-nowrap md:flex-wrap md:overflow-visible [&>*]:shrink-0">
+      {/* Toolbar — 移动端单行横向滚动（21 个按钮在窄屏换行会占 110px+），桌面端换行。
+          手机上默认不显示（hideToolbar），由笔记编辑器顶栏的「格式」按钮展开 */}
+      {!hideToolbar && (
+      <div className="rte-toolbar flex items-center gap-0.5 px-3 py-2 border-b border-border/50 flex-shrink-0 bg-muted/20 overflow-x-auto flex-nowrap md:flex-wrap md:overflow-visible [&>*]:shrink-0">
         <ToolbarButton onClick={() => editor.chain().focus().toggleBold().run()} isActive={editor.isActive('bold')} title="加粗">
           <Bold size={15} />
         </ToolbarButton>
@@ -355,7 +362,8 @@ export default function RichTextEditor({ initialContent, onChange, placeholder, 
           <ToolbarButton onClick={() => setShowFontColor(v => !v)} isActive={showFontColor} title="字体颜色">
             <Palette size={15} />
           </ToolbarButton>
-          {showFontColor && (
+          {/* 电脑上：颜色面板浮在按钮下方。手机上（touch）：面板显示在工具栏下方（见下面），不会被横向滚动的工具栏裁掉 */}
+          {!touch && showFontColor && (
             <div className="absolute left-0 top-full mt-1 bg-card border border-border rounded-lg shadow-lg p-2 flex flex-wrap gap-1 z-50 w-[200px]">
               {FONT_COLORS.map(c => (
                 <button
@@ -384,7 +392,7 @@ export default function RichTextEditor({ initialContent, onChange, placeholder, 
           <ToolbarButton onClick={() => setShowBgColor(v => !v)} isActive={showBgColor} title="背景高亮">
             <Highlighter size={15} />
           </ToolbarButton>
-          {showBgColor && (
+          {!touch && showBgColor && (
             <div className="absolute left-0 top-full mt-1 bg-card border border-border rounded-lg shadow-lg p-2 flex flex-wrap gap-1 z-50 w-[200px]">
               {BG_COLORS.map(c => (
                 <button
@@ -448,6 +456,53 @@ export default function RichTextEditor({ initialContent, onChange, placeholder, 
           <Redo size={15} />
         </ToolbarButton>
       </div>
+      )}
+
+      {/* 手机上的颜色面板：显示在工具栏下方的第二行，每个色块 44×44 像素 */}
+      {touch && !hideToolbar && showFontColor && (
+        <div ref={fontColorRef} className="flex flex-wrap gap-2 border-b border-border/50 bg-muted/20 px-3 py-2 flex-shrink-0" data-testid="rte-font-colors">
+          {FONT_COLORS.map(c => (
+            <button
+              key={`fc-${c}`}
+              type="button"
+              title={c}
+              className="h-[44px] w-[44px] rounded-full border border-gray-300"
+              style={{ backgroundColor: c, color: c === '#ffffff' ? '#999' : c }}
+              onClick={() => { editor.chain().focus().setColor(c).run(); setShowFontColor(false); }}
+            />
+          ))}
+          <button
+            type="button"
+            title="重置字体颜色"
+            className="h-[44px] w-[44px] rounded-full border border-gray-300 text-xs text-muted-foreground"
+            onClick={() => { editor.chain().focus().unsetColor().run(); setShowFontColor(false); }}
+          >
+            ×
+          </button>
+        </div>
+      )}
+      {touch && !hideToolbar && showBgColor && (
+        <div ref={bgColorRef} className="flex flex-wrap gap-2 border-b border-border/50 bg-muted/20 px-3 py-2 flex-shrink-0" data-testid="rte-bg-colors">
+          {BG_COLORS.map(c => (
+            <button
+              key={`bg-${c}`}
+              type="button"
+              title={c}
+              className="h-[44px] w-[44px] rounded-full border border-gray-300"
+              style={{ backgroundColor: c }}
+              onClick={() => { editor.chain().focus().toggleHighlight({ color: c }).run(); setShowBgColor(false); }}
+            />
+          ))}
+          <button
+            type="button"
+            title="移除背景高亮"
+            className="h-[44px] w-[44px] rounded-full border border-gray-300 text-xs text-muted-foreground"
+            onClick={() => { editor.chain().focus().unsetHighlight().run(); setShowBgColor(false); }}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       {/* Editor body */}
       <div className="flex-1 overflow-y-auto min-h-0 tiptap-editor-body">
@@ -488,6 +543,8 @@ export default function RichTextEditor({ initialContent, onChange, placeholder, 
         .tiptap-editor-body .tiptap span[data-note-mark="重要"] { background: #fee2e2; border-left: 3px solid #ef4444; }
         .tiptap-editor-body .tiptap span[data-note-mark="问题"] { background: #ffedd5; border-left: 3px solid #f97316; }
         .tiptap-editor-body .tiptap span[data-note-mark="待办"] { background: #d1fae5; border-left: 3px solid #22c55e; }
+        /* 手机上（rte-touch）：工具栏和选区浮动工具条里的按钮不小于 44×44 像素 */
+        .rte-touch .rte-btn { min-width: 44px; min-height: 44px; }
       `}</style>
     </div>
   );

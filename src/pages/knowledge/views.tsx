@@ -27,15 +27,15 @@ export function KnowledgeListView({ items, members, onEdit }: { items: Knowledge
           <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: k.color || '#d4d4d8' }} />
           <div className="min-w-0 flex-1 flex items-center gap-2">
             <span className="text-sm font-medium truncate">{k.title}</span>
-            {k.category && <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] bg-blue-50 text-blue-600 flex-shrink-0"><CircleDot size={8} /> {k.category}</span>}
+            {k.category && <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[12px] md:text-[10px] bg-blue-50 text-blue-600 flex-shrink-0"><CircleDot size={8} /> {k.category}</span>}
             <KnowledgeStatusBadge status={k.status} />
             <KnowledgePriorityBadge priority={k.priority} />
           </div>
           <div className="hidden md:flex items-center gap-1 flex-shrink-0">
-            {k.assigneeId && <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] bg-muted text-muted-foreground"><User size={8} /> <MemberCount members={members} id={k.assigneeId} /></span>}
-            {k.dueDate && <span className={cn('inline-flex items-center gap-0.5 text-[10px] flex-shrink-0', new Date(k.dueDate).getTime() < Date.now() ? 'text-red-500' : 'text-muted-foreground/70')}><CalendarClock size={9} /> {formatTime(k.dueDate)}</span>}
+            {k.assigneeId && <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[12px] md:text-[10px] bg-muted text-muted-foreground"><User size={8} /> <MemberCount members={members} id={k.assigneeId} /></span>}
+            {k.dueDate && <span className={cn('inline-flex items-center gap-0.5 text-[12px] md:text-[10px] flex-shrink-0', new Date(k.dueDate).getTime() < Date.now() ? 'text-red-500' : 'text-muted-foreground/70')}><CalendarClock size={9} /> {formatTime(k.dueDate)}</span>}
           </div>
-          <span className="text-[10px] text-muted-foreground/60 flex-shrink-0">{formatTime(k.updatedAt)}</span>
+          <span className="text-[12px] md:text-[10px] text-muted-foreground/60 flex-shrink-0">{formatTime(k.updatedAt)}</span>
         </div>
       ))}
     </div>
@@ -71,9 +71,9 @@ export function KnowledgeTableView({ items, members, onEdit }: { items: Knowledg
               <td className="px-2 py-2">
                 <div className="flex items-center gap-1 flex-wrap max-w-[180px]">
                   {(k.tags ?? []).slice(0, 3).map(t => (
-                    <span key={t} className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] bg-primary/10 text-primary"><Tag size={8} /> {t}</span>
+                    <span key={t} className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[12px] md:text-[10px] bg-primary/10 text-primary"><Tag size={8} /> {t}</span>
                   ))}
-                  {(k.tags ?? []).length > 3 && <span className="text-[10px] text-muted-foreground">+{(k.tags ?? []).length - 3}</span>}
+                  {(k.tags ?? []).length > 3 && <span className="text-[12px] md:text-[10px] text-muted-foreground">+{(k.tags ?? []).length - 3}</span>}
                 </div>
               </td>
               <td className="px-2 py-2 text-xs text-muted-foreground whitespace-nowrap">{k.dueDate ? formatTime(k.dueDate) : '—'}</td>
@@ -113,9 +113,9 @@ function KanbanMiniCard({ k, members, onEdit }: { k: Knowledge; members: Knowled
       </div>
       <p className="text-[11px] text-muted-foreground line-clamp-2 mb-2 whitespace-pre-wrap">{k.content || '暂无内容'}</p>
       <div className="flex items-center gap-1 flex-wrap">
-        {k.category && <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] bg-blue-50 text-blue-600"><CircleDot size={8} /> {k.category}</span>}
-        {k.assigneeId && <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[10px] bg-muted text-muted-foreground"><User size={8} /> <MemberCount members={members} id={k.assigneeId} /></span>}
-        {k.dueDate && <span className={cn('inline-flex items-center gap-0.5 text-[10px]', new Date(k.dueDate).getTime() < Date.now() ? 'text-red-500' : 'text-muted-foreground/70')}><CalendarClock size={9} /> {formatTime(k.dueDate)}</span>}
+        {k.category && <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[12px] md:text-[10px] bg-blue-50 text-blue-600"><CircleDot size={8} /> {k.category}</span>}
+        {k.assigneeId && <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[12px] md:text-[10px] bg-muted text-muted-foreground"><User size={8} /> <MemberCount members={members} id={k.assigneeId} /></span>}
+        {k.dueDate && <span className={cn('inline-flex items-center gap-0.5 text-[12px] md:text-[10px]', new Date(k.dueDate).getTime() < Date.now() ? 'text-red-500' : 'text-muted-foreground/70')}><CalendarClock size={9} /> {formatTime(k.dueDate)}</span>}
       </div>
     </div>
   );

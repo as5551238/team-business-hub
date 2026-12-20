@@ -91,14 +91,20 @@ export default function NoteOverlay({
       el.style.width = '100dvw';
       el.style.height = '100dvh';
     } else {
-      el.style.left = `${posRef.current.left}px`;
-      el.style.top = `${posRef.current.top}px`;
-      el.style.width = `${sizeRef.current.width}px`;
-      el.style.height = `${sizeRef.current.height}px`;
+      // 窗口比面板窄时（手机上默认是 600×500、位于左上角），把面板收进屏幕内，右上角的全屏、关闭按钮才点得到；
+      // 电脑上窗口比面板宽，位置和大小与原来相同
+      const width = Math.min(sizeRef.current.width, Math.max(MIN_WIDTH, window.innerWidth - 16));
+      const height = Math.min(sizeRef.current.height, Math.max(MIN_HEIGHT, window.innerHeight - 16));
+      el.style.left = `${Math.max(0, Math.min(posRef.current.left, window.innerWidth - width - 8))}px`;
+      el.style.top = `${Math.max(0, Math.min(posRef.current.top, window.innerHeight - height - 8))}px`;
+      el.style.width = `${width}px`;
+      el.style.height = `${height}px`;
     }
   }, [mode]);
 
-  useEffect(() => { applyTransform(); }, [applyTransform]);
+  // 打开（面板第一次出现在页面里）或切换全屏/浮动时应用位置和大小。
+  // 原来只在切换全屏/浮动时应用：第一次打开时面板还没有位置和大小，显示在页面里原来的位置上
+  useEffect(() => { applyTransform(); }, [applyTransform, open]);
 
   // ESC 退出全屏
   useEffect(() => {
@@ -337,15 +343,16 @@ export default function NoteOverlay({
         />
         <div className="flex items-center gap-1 flex-shrink-0">
           {toolbarExtras}
+          {/* 全屏、关闭按钮：手机上不小于 44×44 像素，电脑上保持原来大小 */}
           <button
-            className="p-1 rounded hover:bg-muted text-muted-foreground"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded hover:bg-muted text-muted-foreground md:min-h-0 md:min-w-0 md:p-1"
             onClick={() => setMode(m => m === 'fullscreen' ? 'floating' : 'fullscreen')}
             title={mode === 'fullscreen' ? '退出全屏' : '全屏'}
           >
             {mode === 'fullscreen' ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
           </button>
           <button
-            className="p-1 rounded hover:bg-red-50 text-red-400 hover:text-red-600"
+            className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded hover:bg-red-50 text-red-400 hover:text-red-600 md:min-h-0 md:min-w-0 md:p-1"
             onClick={onClose}
             aria-label="关闭"
             title="关闭"

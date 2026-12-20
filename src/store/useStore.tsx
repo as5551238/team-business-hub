@@ -22,6 +22,7 @@ import { defaultCloudConfig } from '@/lib/cloudConfig';
 import { CURRENT_USER_KEY } from './types';
 import { generateAllData } from '@/data/dataGenerator';
 import { syncTeamData, teamCloudOn } from '@/lib/assistant/teamCloud';
+import { pullPrefs } from '@/lib/assistant/prefsCloud';
 import { startSyncPings, keepRecentTimes, isPingBurst, pingKey, PING_FETCH_COALESCE_MS, PING_BURST_COOLDOWN_MS, isSyncLive, recordSyncPoll, nextPollAction, QUICK_POLL_TABLES, type SyncPing, type SyncPingEventType } from '@/lib/syncPings';
 import { loadTicket, refreshSyncKey } from '@/lib/appTicket';
 
@@ -593,8 +594,16 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       if (team && team !== lastTeamSynced) { lastTeamSynced = team; void syncTeamData(); }
       else if (!team) lastTeamSynced = null;
     };
+    /** 个人设置跟随账号：只看凭证里的团队，不受「团队共同记忆上云」开关影响（登录或切换团队时各做一次） */
+    let lastPrefsTeam: string | null = null;
+    const followPrefs = () => {
+      const team = loadTicket()?.teamId || null;
+      if (team && team !== lastPrefsTeam) { lastPrefsTeam = team; void pullPrefs(); }
+      else if (!team) lastPrefsTeam = null;
+    };
     const followTicket = () => {
       followTeamData();
+      followPrefs();
       const syncKey = loadTicket()?.syncKey;
       if (syncKey) beginSyncPings(syncKey);
       else haltSyncPings();

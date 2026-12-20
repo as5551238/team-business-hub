@@ -359,15 +359,16 @@ export default function Insight() {
   function handleDelete(id: string) { dispatch({ type: 'DELETE_REVIEW', payload: id }); if (editingId === id) { setEditingId(null); setContent(''); } }
 
   return (
-    <div className="h-full flex flex-col animate-fade-in">
-      {/* 标题行 — 固定不滚动 */}
-      <div className="flex-shrink-0 px-4 md:px-6 pt-4 md:pt-6 pb-2">
+    <div className="h-full flex flex-col animate-fade-in pt-4 md:pt-6">
+      {/* 标题行 — 固定不滚动。手机上默认收起（壳层顶栏写着「报告」），从顶栏的「更多操作」里展开 */}
+      <div className="page-chrome flex-shrink-0 px-4 md:px-6 pb-2" data-testid="insight-header">
         <h1 className="text-xl font-bold">{teamFeatures ? '数据洞察' : '我的报告'}</h1>
         <EmptyState title={teamFeatures ? '多维度分析团队数据，驱动决策优化' : '我的任务完成情况、逾期和目标进度'} compact />
       </div>
       <ReportsAssistantCards />
 
-      <div className="flex-shrink-0 px-4 md:px-6 pb-2 flex items-center gap-2 overflow-x-auto">
+      {/* 报告的切换和导出：手机上和标题一起收起 */}
+      <div className="page-chrome flex-shrink-0 px-4 md:px-6 pb-2 flex items-center gap-2 overflow-x-auto" data-testid="insight-tabs">
         <ViewModeSwitch items={reportTabs.map(t => ({ value: t.key, label: t.label, icon: t.icon }))} value={tab} onChange={v => setTab(v as InsightTab)} />
         {/* 施耐德2027 的「报告与模版外观」图层打开时，可以把报告导出成施耐德风格的汇报文件 */}
         {se27Charts && (

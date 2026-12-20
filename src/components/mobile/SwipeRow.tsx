@@ -66,10 +66,11 @@ export function SwipeRow({ leading, children, onClick, onSnooze, snoozeLabel = '
       >
         <span className="mt-0.5 shrink-0">{leading}</span>
         <div className="flex-1 min-w-0">{children}</div>
+        {/* 可点区域用一圈看不见的边扩大到 44×44 像素，样子和原来一样 */}
         <button
           onClick={e => { e.stopPropagation(); onSnooze(); }}
           onPointerDown={e => e.stopPropagation()}
-          className="mt-0.5 shrink-0 p-1 rounded-md text-muted-foreground hover:text-primary active:bg-muted"
+          className="relative shrink-0 w-[44px] h-[44px] -my-[14px] flex items-center justify-center rounded-md text-muted-foreground hover:text-primary active:bg-muted"
           aria-label={`${snoozeLabel}：${ariaLabel}`}
         >
           <Clock3 size={16} />

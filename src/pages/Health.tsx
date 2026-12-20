@@ -195,13 +195,13 @@ export default function Health() {
   const totalProjects = state.projects.length;
 
   return (
-    <div className="min-h-screen bg-muted/30 p-4 md:p-6">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+    <div className="min-h-full md:min-h-screen bg-muted/30 p-4 md:p-6">
+      {/* Header。手机上这一行默认收起：壳层顶栏已经有「返回」和标题，页面自动刷新；要从顶栏的「更多操作」里展开 */}
+      <div className="page-chrome flex items-center justify-between mb-6" data-testid="health-header">
         <div className="flex items-center gap-3">
           <button
             onClick={() => { window.location.hash = '#/admin'; }}
-            className="p-2 rounded-lg hover:bg-muted transition-colors"
+            className="p-2 min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 flex items-center justify-center rounded-lg hover:bg-muted transition-colors"
             aria-label="返回"
           >
             <ChevronLeft size={20} />
@@ -216,7 +216,7 @@ export default function Health() {
         </div>
         <button
           onClick={refresh}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
+          className="flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] md:min-h-0 rounded-lg text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 transition-colors"
         >
           <RefreshCw size={14} />
           刷新

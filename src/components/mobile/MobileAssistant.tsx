@@ -10,6 +10,10 @@
  * - 目标进度卡增加「本周目标推进」（复用 aiWeeklyReport 本地生成）
  * - 记笔记提供「质量模板」快选：现场过程审核记录 / 供应商会议纪要 / 8D 问题报告
  *   （复用 PRESET_NOTE_TEMPLATES，两步生成结构化质量文档）
+ *
+ * 手机宽度下减负（2026-12-19）：顶部的行动条占了一行多，把它和对话区的标题、快捷提问一起
+ * 收进输入框左边的「更多」菜单；页面上只留对话，输入框和发送一眼可见。
+ * 目标进度、昨日总结改成浮在对话上方的卡片；右侧的面板改成需要时再切过去（见 ConversationalDashboard）。
  */
 import { Suspense, Component, useState, useMemo, useCallback, type ReactNode } from 'react';
 import { useStore } from '@/store/useStore';
@@ -23,6 +27,8 @@ import { PRESET_NOTE_TEMPLATES, type NoteTemplate } from '@/lib/noteTemplates';
 import { NOTE_COLORS } from '@/pages/admin/constants';
 import { QuickCreateModal } from '@/components/QuickCreateModal';
 import { CheckSquare, StickyNote, Target, History, X, FileText, Plus, ChevronUp } from 'lucide-react';
+import { useIsPhoneWidth } from '@/lib/mobileTasksView';
+import { cn } from '@/lib/utils';
 import type { Task } from '@/types';
 import { lazyLoad } from '@/lib/lazyLoad';
 import { LoadErrorNotice } from '@/components/LoadErrorNotice';
@@ -92,6 +98,9 @@ export function MobileAssistant({ onOpenDetail, onNavigate }: Props) {
     onNavigate?.('knowledge');
   }, [dispatch, state.currentUser?.id, onNavigate]);
 
+  // 手机宽度：行动条收进输入框旁的「更多」菜单，卡片浮在对话上方
+  const phone = useIsPhoneWidth();
+
   const actions = [
     { key: 'task' as const, label: '建任务', icon: <CheckSquare size={18} />, run: () => setQuickOpen('task') },
     { key: 'note' as const, label: '记笔记', icon: <StickyNote size={18} />, run: () => setNoteSheet(true) },
@@ -99,26 +108,46 @@ export function MobileAssistant({ onOpenDetail, onNavigate }: Props) {
     { key: 'yesterday' as const, label: '总结昨日', icon: <History size={18} />, run: () => setCard(c => c === 'yesterday' ? null : 'yesterday') },
   ];
 
+  /** 「更多」菜单里的四个行动：点一下先关菜单，再打开对应的内容 */
+  const toolMenu = (close: () => void) => (
+    <>
+      {actions.map(a => (
+        <button
+          key={a.key}
+          type="button"
+          role="menuitem"
+          data-testid={`assistant-tool-${a.key}`}
+          className="w-full flex items-center gap-3 min-h-[48px] px-3 py-2 rounded-lg text-sm text-left hover:bg-muted active:bg-muted transition-colors"
+          onClick={() => { close(); a.run(); }}
+        >
+          <span className="text-primary">{a.icon}</span>{a.label}
+        </button>
+      ))}
+    </>
+  );
+
+  const cardClass = cn('mx-4 mt-3 p-3 rounded-xl bg-card border border-border', phone && 'absolute left-4 right-4 top-0 z-20 mt-2 max-h-[70vh] overflow-y-auto shadow-lg');
+
   return (
-    <div className="flex flex-col h-full -mt-3 -mx-4">
-      {/* 行动条 */}
-      <div className="grid grid-cols-4 gap-2 px-4 pt-3 pb-2 border-b border-border bg-background sticky top-0 z-10" role="toolbar" aria-label="助手行动">
+    <div className={cn('flex flex-col h-full -mt-3 -mx-4', phone && 'relative')}>
+      {/* 行动条（电脑宽度；手机上在输入框旁的「更多」菜单里） */}
+      {!phone && <div className="grid grid-cols-4 gap-2 px-4 pt-3 pb-2 border-b border-border bg-background sticky top-0 z-10" role="toolbar" aria-label="助手行动">
         {actions.map(a => (
           <button key={a.key} onClick={a.run} className={`flex flex-col items-center gap-1 py-2 rounded-xl text-[11px] font-medium transition-colors ${card === a.key ? 'bg-primary/10 text-primary' : 'bg-card border border-border active:bg-muted'}`}>
             {a.icon}{a.label}
           </button>
         ))}
-      </div>
+      </div>}
 
-      {/* 目标进度 + 本周推进 */}
+      {/* 目标进度 + 本周推进（手机上是浮在对话上方的卡片，输入框仍然看得见） */}
       {card === 'goals' && (
-        <div className="mx-4 mt-3 p-3 rounded-xl bg-card border border-border" role="region" aria-label="目标进度">
+        <div className={cardClass} role="region" aria-label="目标进度">
           <div className="flex items-center justify-between mb-2">
             <p className="text-xs font-semibold">我的目标进度（最需关注在前）</p>
             <button onClick={() => setCard(null)} className="p-1 rounded hover:bg-muted" aria-label="关闭"><X size={14} /></button>
           </div>
           {goals.length === 0 ? <p className="text-xs text-muted-foreground">暂无进行中的目标</p> : goals.map(g => (
-            <button key={g.id} onClick={() => onOpenDetail?.(g.id, 'goal')} className="w-full text-left py-1.5" role="button">
+            <button key={g.id} onClick={() => onOpenDetail?.(g.id, 'goal')} className={cn('w-full text-left py-1.5', phone && 'min-h-[44px]')} role="button">
               <div className="flex items-center justify-between text-xs"><span className="truncate">{g.title}</span><span className="text-primary font-medium ml-2">{g.progress}%</span></div>
               <div className="h-1.5 bg-muted rounded-full mt-1 overflow-hidden"><div className="h-full bg-primary rounded-full" style={{ width: `${g.progress}%` }} /></div>
             </button>
@@ -138,7 +167,7 @@ export function MobileAssistant({ onOpenDetail, onNavigate }: Props) {
         </div>
       )}
       {card === 'yesterday' && (
-        <div className="mx-4 mt-3 p-3 rounded-xl bg-card border border-border text-xs" role="region" aria-label="昨日总结">
+        <div className={cardClass} role="region" aria-label="昨日总结">
           <div className="flex items-center justify-between mb-1">
             <p className="font-semibold">昨日总结</p>
             <button onClick={() => setCard(null)} className="p-1 rounded hover:bg-muted" aria-label="关闭"><X size={14} /></button>
@@ -152,7 +181,7 @@ export function MobileAssistant({ onOpenDetail, onNavigate }: Props) {
       <div className="flex-1 min-h-0">
         <AssistantBoundary>
           <Suspense fallback={<div className="flex items-center justify-center h-[50vh] text-sm text-muted-foreground">助手加载中…</div>}>
-            <ConversationalDashboard />
+            {phone ? <ConversationalDashboard phone tools={toolMenu} /> : <ConversationalDashboard />}
           </Suspense>
         </AssistantBoundary>
       </div>

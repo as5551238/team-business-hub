@@ -1,4 +1,5 @@
 import { useNavLayout, getNavLayout, inMainNav, navLabel, NAV_LAYOUT_LABELS, NAV_LAYOUT_PARALLEL_UNTIL, NAV_V2_ENABLED, type NavLayout } from '@/lib/navLayout';
+import { schedulePrefsPush } from '@/lib/assistant/prefsCloud';
 import React, { useState, useMemo, useCallback, useEffect, useRef, useSyncExternalStore, Suspense } from 'react';
 import { useStore } from '@/store/useStore';
 import { useViewingMember, useMemberLookup, useActiveMembers, usePermissions } from '@/store/hooks';
@@ -381,7 +382,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
   const toggleDensity = useCallback(() => {
     setDensity(prev => {
       const next = prev === 'comfortable' ? 'compact' : 'comfortable';
-      try { localStorage.setItem('tbh-density', next); } catch {}
+      try { localStorage.setItem('tbh-density', next); schedulePrefsPush(); } catch {}
       return next;
     });
   }, []);
@@ -573,7 +574,7 @@ function LayoutInner({ currentPage, onPageChange, children, currentUser }: Layou
   const cycleSidebarMode = useCallback(() => {
     setSidebarMode(prev => {
       const next = prev === 'wide' ? 'narrow' : prev === 'narrow' ? 'hidden' : 'wide';
-      try { localStorage.setItem('tbh-sidebar-mode', next); } catch {}
+      try { localStorage.setItem('tbh-sidebar-mode', next); schedulePrefsPush(); } catch {}
       return next;
     });
   }, []);

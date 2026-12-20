@@ -1,4 +1,5 @@
 import { useEffect, useState, useCallback, useSyncExternalStore } from 'react';
+import { schedulePrefsPush } from '@/lib/assistant/prefsCloud';
 import { subscribeThemeLayers, syncLayerAttribute } from '@/lib/themeLayers';
 
 /**
@@ -70,6 +71,7 @@ function readTheme(): Theme {
 function saveTheme(theme: Theme): void {
   try {
     localStorage.setItem(STORAGE_KEY, theme);
+    schedulePrefsPush();
     unwrittenTheme = null;
   } catch {
     // 浏览器不允许写入（隐私模式、存储已满）：这次选择仍然生效，但只在这次打开期间保留

@@ -7,6 +7,7 @@ import { isAdminRole, isManagerRole } from '@/lib/roleUtils';
 import { useNavLayout } from '@/lib/navLayout';
 import { AdminRelocationGuide } from '@/components/partner/AdminRelocationGuide';
 import { lazyLoad } from '@/lib/lazyLoad';
+import { useIsPhoneWidth } from '@/lib/mobileTasksView';
 
 const TeamTab = lazyLoad(() => import('./admin/TeamTab').then(m => ({ default: m.TeamTab })));
 const ToolboxTab = lazyLoad(() => import('./admin/ToolboxTab').then(m => ({ default: m.ToolboxTab })));
@@ -96,6 +97,8 @@ const tabVisibility: Record<AdminTab, 'admin' | 'manager' | 'member' | 'all'> = 
 
 export default function Admin({ activeTab }: { activeTab?: string }) {
   const { state } = useStore();
+  // 手机宽度下，页签改成一行的两个下拉框（见下方），不再平铺 21 个页签
+  const phone = useIsPhoneWidth();
   // 侧栏布局：优化布局下在页面最上方显示「原来管理中心的页签现在在哪里」对照表，现有布局下页面与原来完全一致
   const [layout] = useNavLayout();
   const role = state.currentUser?.role || 'member';
@@ -192,7 +195,32 @@ export default function Admin({ activeTab }: { activeTab?: string }) {
           需横滑 952px 才能到达末位功能（“看得见摸不着”）。改为内容流顶部 wrap 网格，
           全量可达零横滑。 */}
       <div className="flex-1 flex flex-col min-w-0">
-      <div className="md:hidden bg-muted/40 border-b border-border px-2 py-1.5 flex flex-wrap gap-1">
+      {phone ? (
+        /* 手机宽度：原来平铺的页签要占五六行（约 140 像素），把下面的内容挤到一屏之外。
+           改成一行的两个下拉框：左边选分组（团队运营、流程自动化……），右边选这个分组里的页面。
+           21 个页面都还在，只是换了一种切换方式；这一行固定在页面顶部，不用滚动就能点到 */
+        <div className="flex items-stretch gap-2 px-3 py-1.5 border-b border-border bg-card" role="toolbar" aria-label="管理中心页面切换" data-testid="admin-switcher">
+          <select
+            aria-label="分组"
+            data-testid="admin-switcher-group"
+            value={currentGroup?.id ?? ''}
+            onChange={e => { const group = visibleGroups.find(g => g.id === e.target.value); if (group) handleTabChange(group.tabs[0].key); }}
+            className="min-w-0 flex-1 min-h-[44px] rounded-lg border border-border bg-card px-2 text-sm text-foreground"
+          >
+            {visibleGroups.map(group => <option key={group.id} value={group.id}>{group.label}</option>)}
+          </select>
+          <select
+            aria-label="页面"
+            data-testid="admin-switcher-tab"
+            value={tab}
+            onChange={e => handleTabChange(e.target.value as AdminTab)}
+            className="min-w-0 flex-1 min-h-[44px] rounded-lg border border-border bg-card px-2 text-sm text-foreground"
+          >
+            {(currentGroup?.tabs ?? []).map(t => <option key={t.key} value={t.key}>{t.label}</option>)}
+          </select>
+        </div>
+      ) : (
+      <div className="md:hidden bg-muted/40 border-b border-border px-2 py-1.5 flex flex-wrap gap-1" data-testid="admin-tabs">
         {visibleGroups.flatMap(g => g.tabs).map(t => (
           <button key={t.key} onClick={() => handleTabChange(t.key)}
             className={`flex items-center gap-1 px-2 py-1 text-xs whitespace-nowrap rounded-md transition-colors ${tab === t.key ? 'bg-primary text-primary-foreground font-medium shadow-sm' : 'bg-card text-muted-foreground hover:bg-muted'}`}>
@@ -201,10 +229,12 @@ export default function Admin({ activeTab }: { activeTab?: string }) {
           </button>
         ))}
       </div>
+      )}
 
       {/* Main content area */}
       <div className="flex-1 min-w-0 overflow-y-auto p-4 md:p-6 md:pt-4 pb-24 md:pb-6">
-        <div className="mb-4">
+        {/* 手机上顶部的下拉框已经写着当前页面的名称，这个标题不用再显示一遍（读屏软件仍然能读到） */}
+        <div className={phone ? 'sr-only' : 'mb-4'} data-testid="admin-title">
           <h1 className="text-xl font-bold">{TAB_LABELS[tab]}</h1>
         </div>
         <div key={tab} className="animate-fade-in">

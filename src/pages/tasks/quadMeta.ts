@@ -23,6 +23,19 @@ export function dueText(task: Pick<Task, 'dueDate'>, todayISO: string): { text: 
   return { text: `${d} 天后到期`, tone: 'normal' };
 }
 
+/**
+ * 手机端四象限（与演示一致）的日期文字：没有逾期时只写「今天」「明天」「N 天后」，逾期时由调用处显示成红色标签。
+ * 没有截止日期时返回空字符串。
+ */
+export function dueTextShort(task: Pick<Task, 'dueDate'>, todayISO: string): string {
+  if (!task.dueDate) return '';
+  const d = daysBetween(todayISO, task.dueDate);
+  if (d < 0) return `已逾期 ${-d} 天`;
+  if (d === 0) return '今天';
+  if (d === 1) return '明天';
+  return `${d} 天后`;
+}
+
 /** 重复任务在任务行里的文字 */
 export function repeatText(repeatCycle: Task['repeatCycle'] | undefined): string {
   if (!repeatCycle || repeatCycle === 'none') return '';

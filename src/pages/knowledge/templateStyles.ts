@@ -1,16 +1,16 @@
 /**
  * 模版库界面共用的样式类
  * 沿用知识库现有页面的写法：圆角、边框、主色按钮；手机上输入框用 16 号字，避免聚焦时被自动放大。
- * 可点击的区域不小于 36 像素。
+ * 可点击的区域在电脑上不小于 36 像素；手机上（宽度小于 768 像素）不小于 44 像素，输入框不低于 44 像素（2026-12-19 减负）。
  */
 
-export const TPL_INPUT = 'w-full min-w-0 border border-border rounded-lg px-3 py-2 text-[16px] sm:text-sm bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-60';
+export const TPL_INPUT = 'w-full min-w-0 min-h-[44px] md:min-h-0 border border-border rounded-lg px-3 py-2 text-[16px] sm:text-sm bg-card text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:opacity-60';
 export const TPL_TEXTAREA = `${TPL_INPUT} min-h-[84px] resize-y leading-relaxed`;
-export const TPL_BUTTON = 'inline-flex items-center justify-center gap-1.5 min-h-9 min-w-9 px-3 rounded-lg text-sm font-medium whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
+export const TPL_BUTTON = 'inline-flex items-center justify-center gap-1.5 min-h-[44px] min-w-[44px] md:min-h-9 md:min-w-9 px-3 rounded-lg text-sm font-medium whitespace-nowrap transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
 export const TPL_BUTTON_PRIMARY = `${TPL_BUTTON} bg-primary text-primary-foreground hover:bg-primary/90`;
 export const TPL_BUTTON_SECONDARY = `${TPL_BUTTON} border border-border text-foreground hover:bg-muted`;
 export const TPL_BUTTON_DANGER = `${TPL_BUTTON} border border-red-200 bg-red-50 text-red-600 hover:bg-red-100 dark:border-red-900 dark:bg-red-950 dark:text-red-400`;
-export const TPL_BUTTON_ICON = 'inline-flex items-center justify-center w-9 h-9 shrink-0 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50';
+export const TPL_BUTTON_ICON = 'inline-flex items-center justify-center w-[44px] h-[44px] md:w-9 md:h-9 shrink-0 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-50';
 export const TPL_CARD = 'min-w-0 rounded-xl border border-border p-3 sm:p-4';
 export const TPL_LABEL = 'block text-sm font-medium mb-1';
 export const TPL_NOTE_INFO = 'rounded-lg border border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-900 dark:bg-blue-950 dark:text-blue-300 px-3 py-2 text-xs leading-relaxed break-words';
@@ -25,7 +25,7 @@ export const TPL_TAG_NEUTRAL = `${TPL_TAG} bg-slate-100 text-slate-600 dark:bg-s
 export const TPL_TAG_DRAFT = `${TPL_TAG} bg-orange-600 text-white font-semibold`;
 
 /** 可以点选的按钮（阶段、页签、问题） */
-export const TPL_CHOICE = 'min-h-9 min-w-9 rounded-lg border border-border text-sm text-foreground transition-colors inline-flex items-center justify-center';
+export const TPL_CHOICE = 'min-h-[44px] min-w-[44px] md:min-h-9 md:min-w-9 rounded-lg border border-border text-sm text-foreground transition-colors inline-flex items-center justify-center';
 
 /** 分栏：电脑上并排，手机上上下排列 */
 export const TPL_COL_GRID: Record<number, string> = {

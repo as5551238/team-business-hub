@@ -14,6 +14,7 @@
  * 本模块只管「分项开关」；「总开关」就是主题选择本身。
  */
 import { useSyncExternalStore } from 'react';
+import { schedulePrefsPush } from '@/lib/assistant/prefsCloud';
 
 export type ThemeLayerKey = 'nav' | 'band' | 'growth' | 'hub' | 'charts';
 
@@ -57,7 +58,7 @@ export function getSidebarStyle(): SidebarStyle { return sidebarStyle; }
 /** 切换侧栏风格并保存在本机；换到别的主题时风格不显示，但选择保留 */
 export function setSidebarStyle(style: SidebarStyle): void {
   sidebarStyle = style;
-  try { localStorage.setItem(SIDEBAR_KEY, style); } catch { /* 浏览器不允许写入：这次切换仍然生效，只在这次打开期间保留 */ }
+  try { localStorage.setItem(SIDEBAR_KEY, style); schedulePrefsPush(); } catch { /* 浏览器不允许写入：这次切换仍然生效，只在这次打开期间保留 */ }
   listeners.forEach(listener => listener());
 }
 /** React 钩子：侧栏风格变化时重新渲染 */
@@ -100,6 +101,7 @@ export function setThemeLayer(key: ThemeLayerKey, value: boolean): void {
   const next = { ...state, [key]: value };
   try {
     localStorage.setItem(KEY, JSON.stringify(next));
+    schedulePrefsPush();
   } catch {
     // 浏览器不允许写入：这次切换仍然生效，只在这次打开期间保留
   }

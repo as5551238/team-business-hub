@@ -17,6 +17,7 @@
  * 去掉这个变量（或者设置为其他值）即可重新放开，不需要改动其他文件。
  */
 import { useState, useEffect, useCallback } from 'react';
+import { schedulePrefsPush } from '@/lib/assistant/prefsCloud';
 
 /**
  * 新布局总开关。由构建时的环境变量 VITE_NAV_V2 决定：不设置或设置为 '1' 时开放，只有显式设置为 '0' 时关闭。
@@ -55,6 +56,7 @@ export function setNavLayout(layout: NavLayout): void {
   if (!NAV_V2_ENABLED) return;
   try {
     if (typeof localStorage !== 'undefined') localStorage.setItem(NAV_LAYOUT_KEY, layout);
+    schedulePrefsPush();
   } catch {
     /* 写入失败不影响使用：本次会话内仍然生效 */
   }

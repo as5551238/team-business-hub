@@ -8,10 +8,10 @@
  * - 占据首页左侧，是用户的主要交互入口
  */
 
-import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback, type ReactNode } from 'react';
 import { useStore } from '@/store/useStore';
 import { Button } from '@/components/ui/button';
-import { Sparkles, Send, Bot, ChevronDown, Loader2, AlertCircle, LayoutDashboard, BarChart3, Shield } from 'lucide-react';
+import { Sparkles, Send, Bot, ChevronDown, Loader2, AlertCircle, LayoutDashboard, BarChart3, Shield, MoreHorizontal, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { todayISO } from '@/lib/assistant/core';
 import { recordPartnerTalk } from '@/lib/assistant/partnerTalks';
@@ -46,9 +46,16 @@ export interface AiHomepageChatProps {
   /** 当前活跃面板 */
   activePanel?: string;
   className?: string;
+  /** 手机宽度：不显示顶部的标题栏和快捷提问，把它们和 tools 一起收进输入框旁的「更多」菜单 */
+  compact?: boolean;
+  /** 「更多」菜单里放在最前面的内容（例如助手页的建任务、记笔记等），参数用来在点完后关闭菜单 */
+  tools?: (close: () => void) => ReactNode;
 }
 
 // ===== 全局快捷操作 =====
+
+/** 手机上「更多」菜单里的行：文字不小于 12 像素，可点高度不小于 44 像素 */
+const SHEET_ROW = 'w-full flex items-center gap-3 min-h-[48px] px-3 py-2 rounded-lg text-sm text-left hover:bg-muted active:bg-muted transition-colors';
 
 const HOMEPAGE_QUICK_ACTIONS = [
   { label: '今日聚焦', prompt: '今天有什么需要关注的？', icon: LayoutDashboard, panel: 'today' as const },
@@ -59,8 +66,10 @@ const HOMEPAGE_QUICK_ACTIONS = [
 
 // ===== 组件 =====
 
-export function AiHomepageChat({ onPanelChange, activePanel, className }: AiHomepageChatProps) {
+export function AiHomepageChat({ onPanelChange, activePanel, className, compact = false, tools }: AiHomepageChatProps) {
   const { state, dispatch } = useStore();
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const closeTools = useCallback(() => setToolsOpen(false), []);
   const defaultAgent = useMemo(() => getPreferredAgent(), []);
   const [currentAgent, setCurrentAgent] = useState<AiAgentPersona>(defaultAgent);
   const [showAgentPicker, setShowAgentPicker] = useState(false);
@@ -224,10 +233,13 @@ export function AiHomepageChat({ onPanelChange, activePanel, className }: AiHome
     setMessages(prev => prev.map(m => m.timestamp === ts ? { ...m, confirmState: 'cancelled' as const } : m));
   }, []);
 
+  /** 点「更多」菜单里的一项：先关菜单，再做这件事 */
+  const pick = useCallback((run: () => void) => { closeTools(); run(); }, [closeTools]);
+
   return (
     <div className={cn('flex flex-col h-full', className)}>
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 py-3 border-b border-border">
+      {/* Header（手机上不显示：壳层顶栏写着「助手」，切换助手在「更多」菜单里） */}
+      {!compact && <div className="flex items-center justify-between px-4 py-3 border-b border-border" data-testid="chat-header">
         <div className="flex items-center gap-2">
           <Sparkles className="w-4 h-4 text-primary" />
           <h2 className="text-sm font-semibold">AI 助手</h2>
@@ -262,10 +274,10 @@ export function AiHomepageChat({ onPanelChange, activePanel, className }: AiHome
             </div>
           )}
         </div>
-      </div>
+      </div>}
 
-      {/* Quick Actions */}
-      <div className="flex flex-wrap gap-1.5 px-4 pt-3">
+      {/* Quick Actions（手机上收进「更多」菜单） */}
+      {!compact && <div className="flex flex-wrap gap-1.5 px-4 pt-3" data-testid="chat-quick-actions">
         {HOMEPAGE_QUICK_ACTIONS.map(qa => (
           <button
             key={qa.label}
@@ -277,7 +289,7 @@ export function AiHomepageChat({ onPanelChange, activePanel, className }: AiHome
             {qa.label}
           </button>
         ))}
-      </div>
+      </div>}
 
       {/* Chat Messages */}
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 min-h-0">
@@ -335,10 +347,24 @@ export function AiHomepageChat({ onPanelChange, activePanel, className }: AiHome
       </div>
 
       {/* Input */}
-      <div className="px-4 py-3 border-t border-border">
-        <div className="flex gap-2">
+      <div className={cn('px-4 py-3 border-t border-border bg-card')} data-testid="chat-input-row">
+        <div className={cn('flex gap-2', compact && 'items-center')}>
+          {compact && (
+            <button
+              type="button"
+              className="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-lg border border-border bg-card text-foreground hover:bg-muted active:bg-muted transition-colors"
+              aria-label="更多"
+              aria-haspopup="menu"
+              aria-expanded={toolsOpen}
+              data-testid="chat-more"
+              onClick={() => setToolsOpen(true)}
+            >
+              <MoreHorizontal size={20} />
+            </button>
+          )}
           <input
-            className="flex-1 border border-input rounded-lg px-3 py-2 text-sm bg-card focus:outline-none focus:ring-1 focus:ring-primary"
+            data-testid="chat-input"
+            className={cn('flex-1 min-w-0 border border-input rounded-lg px-3 py-2 text-sm bg-card focus:outline-none focus:ring-1 focus:ring-primary', compact && 'min-h-[44px]')}
             placeholder="说点什么，我来帮你..."
             value={input}
             onChange={e => setInput(e.target.value)}
@@ -347,7 +373,9 @@ export function AiHomepageChat({ onPanelChange, activePanel, className }: AiHome
           />
           <Button
             size="sm"
-            className="h-9 w-9 p-0"
+            className={cn('p-0 shrink-0', compact ? 'h-11 w-11' : 'h-9 w-9')}
+            data-testid="chat-send"
+            aria-label="发送"
             onClick={() => handleSend()}
             disabled={!input.trim() || isTyping}
           >
@@ -355,6 +383,53 @@ export function AiHomepageChat({ onPanelChange, activePanel, className }: AiHome
           </Button>
         </div>
       </div>
+
+      {/* 手机上的「更多」菜单：工具入口、快捷提问、切换助手 */}
+      {compact && toolsOpen && (
+        <div className="fixed inset-0 z-[80] bg-black/40 flex items-end justify-center" onClick={closeTools} role="dialog" aria-modal="true" aria-label="更多" data-testid="chat-tools">
+          <div className="bg-card w-full max-w-lg max-h-[75vh] overflow-y-auto rounded-t-2xl p-4 pb-[max(env(safe-area-inset-bottom,0px),1rem)] shadow-xl" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-2">
+              <p className="text-sm font-semibold">更多</p>
+              <button type="button" onClick={closeTools} className="relative p-1 rounded hover:bg-muted before:absolute before:-inset-3" aria-label="关闭"><X size={16} /></button>
+            </div>
+            {tools && <div className="space-y-1" data-testid="chat-tools-slot">{tools(closeTools)}</div>}
+            <p className="text-xs font-semibold text-muted-foreground mt-3 mb-1 px-1">快捷提问</p>
+            <div className="grid grid-cols-2 gap-2" data-testid="chat-quick-actions-sheet">
+              {HOMEPAGE_QUICK_ACTIONS.map(qa => (
+                <button
+                  key={qa.label}
+                  type="button"
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[48px] px-3 py-2 rounded-lg border border-border text-sm hover:bg-muted active:bg-muted transition-colors disabled:opacity-50"
+                  onClick={() => pick(() => handleSend(qa.prompt, qa.panel))}
+                  disabled={isTyping}
+                >
+                  <qa.icon size={14} />
+                  {qa.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs font-semibold text-muted-foreground mt-3 mb-1 px-1">切换助手</p>
+            <div className="space-y-1" data-testid="chat-agent-list">
+              {AI_AGENTS.map(agent => (
+                <button
+                  key={agent.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={agent.id === currentAgent.id}
+                  className={cn(SHEET_ROW, agent.id === currentAgent.id && 'bg-primary/10 text-primary')}
+                  onClick={() => pick(() => setCurrentAgent(agent))}
+                >
+                  <span>{agent.emoji}</span>
+                  <span className="flex-1 min-w-0">
+                    <span className="block font-medium">{agent.name}</span>
+                    <span className="block text-xs text-muted-foreground">{agent.description}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

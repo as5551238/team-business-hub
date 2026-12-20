@@ -73,7 +73,7 @@ export function QualityStatusCounts({ title, counts, active, onSelect }: {
               type="button"
               aria-pressed={isActive}
               onClick={() => onSelect(s)}
-              className={cn('min-h-9 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-sm transition-colors', isActive ? 'border-primary ring-2 ring-primary/20' : 'border-border hover:bg-muted')}
+              className={cn('inline-flex min-h-[44px] items-center gap-2 px-3 py-1.5 rounded-lg border text-sm transition-colors md:min-h-9', isActive ? 'border-primary ring-2 ring-primary/20' : 'border-border hover:bg-muted')}
               data-testid={`qcase-status-${s}`}
             >{chip}</button>
           ) : (

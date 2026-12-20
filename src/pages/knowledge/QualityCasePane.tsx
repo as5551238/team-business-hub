@@ -27,6 +27,8 @@ import ResponsiveTable from './QualityCaseTable';
 import { QualityStatusBadge, QualityStatusCounts } from './QualityCaseUi';
 import { QC_BUTTON_DANGER, QC_BUTTON_PRIMARY, QC_BUTTON_SECONDARY, QC_CARD, QC_INPUT } from './qualityCaseStyles';
 import { lazyLoad } from '@/lib/lazyLoad';
+import { KnowledgeFab, PhoneTools } from './mobileSlimUi';
+import { useFocusSearchOnRequest, useKnowledgePhone } from './mobileSlim';
 
 /** 图表用到图表库，打开「图表分析」时才加载 */
 const QualityCaseCharts = lazyLoad(() => import('./QualityCaseCharts'));
@@ -34,15 +36,6 @@ const QualityCaseCharts = lazyLoad(() => import('./QualityCaseCharts'));
 type View = 'list' | 'form' | 'detail' | 'summary' | 'charts' | 'share';
 
 const EMPTY_QUICK = { defect: '', line: '', description: '' };
-
-/** 手机上默认展开快速录入（这是手机上的主要录入方式），电脑上默认收起 */
-function quickOpenByDefault(): boolean {
-  try {
-    return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 639px)').matches;
-  } catch {
-    return false;
-  }
-}
 
 export default function QualityCasePane() {
   const { state, dispatch } = useStore();
@@ -59,7 +52,10 @@ export default function QualityCasePane() {
   const [scope, setScope] = useState<'all' | 'mine'>('all');
   const [quick, setQuick] = useState(EMPTY_QUICK);
   const [quickError, setQuickError] = useState<string | null>(null);
-  const [quickOpen, setQuickOpen] = useState(quickOpenByDefault);
+  // 快速录入默认收起：手机上主屏只留一个主要操作（右下角的「新建记录」，2026-12-19 减负），点标题展开
+  const [quickOpen, setQuickOpen] = useState(false);
+  const isPhone = useKnowledgePhone();
+  useFocusSearchOnRequest(isPhone);
 
   const notes = state.notes;
   // 当前用户能看到的记录：本人的记录；管理员还能看到团队成员的记录
@@ -263,16 +259,19 @@ export default function QualityCasePane() {
   ];
   if (showOwner) listColumns.push({ key: 'owner', label: '负责人', render: (c: QualityCase) => memberName(c.ownerId) });
 
-  return (
-    <div className="flex flex-1 flex-col min-h-0 min-w-0" data-testid="qcase-pane">
-      <div className="px-3 sm:px-4 pt-3 flex-shrink-0 grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
-        <button type="button" className={QC_BUTTON_PRIMARY} onClick={openCreate} data-testid="qcase-new"><Plus size={14} />新建记录</button>
+  /* 下面几块在电脑和手机上的位置不同，先各自写好，电脑上从上到下依次排列。
+     手机上（见 mobileSlim.ts）：新建记录在右下角的悬浮按钮上，汇总与导出、图表分析、分享、团队汇总、状态总览、查看范围、
+     搜索和状态筛选放进默认收起的工具栏块，主屏只留快速录入（默认收起）和记录列表 */
+  const newButton = <button type="button" className={QC_BUTTON_PRIMARY} onClick={openCreate} data-testid="qcase-new"><Plus size={14} />新建记录</button>;
+  const secondaryButtons = (
+    <>
         <button type="button" className={QC_BUTTON_SECONDARY} onClick={() => setView('summary')} data-testid="qcase-summary-entry"><Download size={14} />汇总与导出</button>
         <button type="button" className={QC_BUTTON_SECONDARY} onClick={() => setView('charts')} data-testid="qcase-charts"><BarChart3 size={14} />图表分析</button>
         <button type="button" className={QC_BUTTON_SECONDARY} onClick={() => setView('share')} data-testid="qcase-share-entry"><Share2 size={14} />分享</button>
-      </div>
-
-      <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-3">
+    </>
+  );
+  const teamAndOverview = (
+    <>
         {isAdmin && (
           <div className={QC_CARD} data-testid="qcase-team">
             <div className="mb-2 flex flex-wrap items-center gap-2">
@@ -296,9 +295,11 @@ export default function QualityCasePane() {
         )}
 
         <QualityStatusCounts title="我的状态总览" counts={myCounts} active={statusFilter} onSelect={s => setStatusFilter(s)} />
-
+    </>
+  );
+  const quickCard = (
         <div className={QC_CARD}>
-          <button type="button" className="w-full min-h-9 flex items-center gap-2 text-left" onClick={() => setQuickOpen(o => !o)} aria-expanded={quickOpen} data-testid="qcase-quick-toggle">
+          <button type="button" className={cn('w-full flex items-center gap-2 text-left', isPhone ? 'min-h-[44px]' : 'min-h-9')} onClick={() => setQuickOpen(o => !o)} aria-expanded={quickOpen} data-testid="qcase-quick-toggle">
             <span className="text-sm font-semibold">快速录入</span>
             <span className="text-xs text-muted-foreground hidden sm:inline">只填三项，保存后可以再补充其他内容</span>
             <span className="ml-auto text-muted-foreground">{quickOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}</span>
@@ -316,7 +317,9 @@ export default function QualityCasePane() {
             </div>
           )}
         </div>
-
+  );
+  const filters = (
+    <>
         {isAdmin && (
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <span className="text-muted-foreground">查看范围</span>
@@ -336,7 +339,7 @@ export default function QualityCasePane() {
         <div className="flex flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-[150px]">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
-            <input className={cn(QC_INPUT, 'pl-9')} placeholder="搜索编号、不良区分、描述、产线、供应商" aria-label="搜索记录" value={keyword} onChange={e => setKeyword(e.target.value)} />
+            <input data-search-input={isPhone || undefined} className={cn(QC_INPUT, 'pl-9')} placeholder="搜索编号、不良区分、描述、产线、供应商" aria-label="搜索记录" value={keyword} onChange={e => setKeyword(e.target.value)} />
           </div>
           <select className={cn(QC_INPUT, 'w-auto')} aria-label="按状态筛选" value={statusFilter} onChange={e => setStatusFilter(e.target.value as 'all' | QualityCaseStatus)} data-testid="qcase-status-filter">
             <option value="all">全部状态</option>
@@ -346,7 +349,10 @@ export default function QualityCasePane() {
             <button type="button" className={QC_BUTTON_SECONDARY} onClick={() => { setKeyword(''); setStatusFilter('all'); setOwnerFilter('all'); }} data-testid="qcase-clear-filters"><X size={14} />清除筛选</button>
           )}
         </div>
-
+    </>
+  );
+  const listPart = (
+    <>
         <div className="text-xs text-muted-foreground" data-testid="qcase-count">
           共 {shown.length} 条{showOwner && visible.length !== mine.length ? `（本人 ${mine.length} 条，团队其他成员 ${visible.length - mine.length} 条）` : ''}
         </div>
@@ -401,6 +407,43 @@ export default function QualityCasePane() {
             />
           )}
         </div>
+    </>
+  );
+
+  if (isPhone) {
+    return (
+      <div className="flex flex-1 flex-col min-h-0 min-w-0" data-testid="qcase-pane">
+        <PhoneTools testId="qcase-tools" className="max-h-[60vh] overflow-y-auto">
+          <div className="space-y-3">
+            <div className="grid grid-cols-1 gap-2">{secondaryButtons}</div>
+            {teamAndOverview}
+            {filters}
+          </div>
+        </PhoneTools>
+        <div className="flex-1 min-h-0 overflow-y-auto p-3 space-y-3">
+          {quickCard}
+          {listPart}
+        </div>
+        <KnowledgeFab label="新建记录" icon={<Plus size={18} />} testId="qcase-new" onClick={openCreate} />
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-1 flex-col min-h-0 min-w-0" data-testid="qcase-pane">
+      <div className="px-3 sm:px-4 pt-3 flex-shrink-0 grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
+        {newButton}
+        {secondaryButtons}
+      </div>
+
+      <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-3">
+        {teamAndOverview}
+
+        {quickCard}
+
+        {filters}
+
+        {listPart}
       </div>
     </div>
   );

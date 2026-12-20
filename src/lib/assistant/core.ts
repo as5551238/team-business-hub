@@ -8,9 +8,9 @@
 import { useSyncExternalStore } from 'react';
 import { toLocalDateISO } from '@/lib/localDate';
 
-export type FeatureKey = 'greet' | 'prio' | 'align' | 'prog' | 'succ' | 'grow' | 'ext' | 'biz' | 'agents' | 'login' | 'greetPlus' | 'layers' | 'rhythm' | 'focus' | 'qcase' | 'tpl' | 'help' | 'batch' | 'wbmerge' | 'acpwd' | 'qshare' | 'appearance' | 'sideCounts' | 'reminders' | 'itemTpl' | 'syncStatus' | 'aiQuota' | 'errReport' | 'teamMemory' | 'teamBackup' | 'qHome' | 'mGest' | 'batchEntry' | 'verInfo';
+export type FeatureKey = 'greet' | 'prio' | 'align' | 'prog' | 'succ' | 'grow' | 'ext' | 'biz' | 'agents' | 'login' | 'greetPlus' | 'layers' | 'rhythm' | 'focus' | 'qcase' | 'tpl' | 'help' | 'batch' | 'wbmerge' | 'acpwd' | 'qshare' | 'appearance' | 'sideCounts' | 'reminders' | 'itemTpl' | 'syncStatus' | 'aiQuota' | 'errReport' | 'teamMemory' | 'teamBackup' | 'qHome' | 'mGest' | 'batchEntry' | 'verInfo' | 'prefsCloud';
 
-export const FEATURE_KEYS: readonly FeatureKey[] = ['greet', 'prio', 'align', 'prog', 'succ', 'grow', 'ext', 'biz', 'agents', 'login', 'greetPlus', 'layers', 'rhythm', 'focus', 'qcase', 'tpl', 'help', 'batch', 'wbmerge', 'acpwd', 'qshare', 'appearance', 'sideCounts', 'reminders', 'itemTpl', 'syncStatus', 'aiQuota', 'errReport', 'teamMemory', 'teamBackup', 'qHome', 'mGest', 'batchEntry', 'verInfo'];
+export const FEATURE_KEYS: readonly FeatureKey[] = ['greet', 'prio', 'align', 'prog', 'succ', 'grow', 'ext', 'biz', 'agents', 'login', 'greetPlus', 'layers', 'rhythm', 'focus', 'qcase', 'tpl', 'help', 'batch', 'wbmerge', 'acpwd', 'qshare', 'appearance', 'sideCounts', 'reminders', 'itemTpl', 'syncStatus', 'aiQuota', 'errReport', 'teamMemory', 'teamBackup', 'qHome', 'mGest', 'batchEntry', 'verInfo', 'prefsCloud'];
 
 export const FEATURE_LABELS: Record<FeatureKey, string> = {
   greet: '开场问候',
@@ -47,6 +47,7 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   mGest: '手机端快捷操作与任务数量（悬浮新建按钮、滑动、长按；底部「任务」和侧栏「任务中心」显示今天待处理的数量）',
   batchEntry: '批量操作入口改进（带文字的按钮、醒目的全选、进入批量模式就出现的操作栏、回收站全部恢复、撤销保留 24 小时）',
   verInfo: '版本号与检查更新',
+  prefsCloud: '个人设置跟随账号（主题、布局、文字大小、功能开关等界面偏好保存在团队云端，换设备或换入口后登录即恢复；不含密码和密钥）',
 };
 
 const FLAGS_KEY = 'tbh-assistant-features';
@@ -96,11 +97,15 @@ export function setMaster(v: boolean): void {
   const next = { ...state, master: v };
   try { localStorage.setItem(MASTER_KEY, v ? '1' : '0'); } catch { /* ignore */ }
   commit(next);
+  // 这些开关也跟随账号保存（见 prefsCloud）
+  void import('./prefsCloud').then(m => m.schedulePrefsPush()).catch(() => { /* 模块加载失败时忽略 */ });
 }
 export function setFeature(k: FeatureKey, v: boolean): void {
   const on = { ...state.on, [k]: v };
   try { localStorage.setItem(FLAGS_KEY, JSON.stringify(on)); } catch { /* ignore */ }
   commit({ ...state, on });
+  // 这些开关也跟随账号保存（见 prefsCloud）
+  void import('./prefsCloud').then(m => m.schedulePrefsPush()).catch(() => { /* 模块加载失败时忽略 */ });
 }
 export function subscribeFeatures(fn: () => void): () => void { listeners.add(fn); return () => { listeners.delete(fn); }; }
 

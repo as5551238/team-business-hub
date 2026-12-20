@@ -2,6 +2,7 @@
  * 目标、项目中心、任务中心的默认视图：清单。
  * 这一项是已确认的默认值，不受功能开关控制；用户自己选过的视图仍然保留。
  */
+import { schedulePrefsPush } from '@/lib/assistant/prefsCloud';
 export const DEFAULT_VIEW_MODE = 'list';
 
 /** 任务中心保存视图选择的本地存储键（与原来的键相同，旧版本存的内容继续可读） */
@@ -27,6 +28,6 @@ export function resolveTasksViewMode(chosen: string | null | undefined, stored: 
 export function saveTasksViewChoice(mode: string): void {
   try {
     localStorage.setItem(TASKS_VIEW_MODE_KEY, mode);
-    localStorage.setItem(TASKS_VIEW_CHOSEN_KEY, mode);
+    localStorage.setItem(TASKS_VIEW_CHOSEN_KEY, mode); schedulePrefsPush();
   } catch { /* 存储不可用时，本次打开期间仍然有效 */ }
 }

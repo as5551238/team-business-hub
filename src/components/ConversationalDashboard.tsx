@@ -8,13 +8,16 @@
  * - "对话为主，点击为辅" —— 一句话即可驱动行动
  * - 右侧面板实时响应左侧 AI 指令
  * - 保留手动切换能力（DR-52 兜底原则）
+ *
+ * 手机宽度（phone=true）：两栏放不下，只显示一栏。默认是对话；AI 的回答要用到某个面板时自动切到面板，
+ * 面板顶部有一个下拉框可以换面板，或者回到对话。对话区的标题栏、快捷提问收进输入框旁的「更多」菜单（见 AiHomepageChat）。
  */
 
-import React, { useState, useCallback, useMemo, Suspense } from 'react';
+import React, { useState, useCallback, useMemo, Suspense, type ReactNode } from 'react';
 import { lazyLoad } from '@/lib/lazyLoad';
 import { cn } from '@/lib/utils';
 import { AiHomepageChat } from '@/components/AiHomepageChat';
-import { LayoutDashboard, Grid3X3, Clock, BarChart3, Shield } from 'lucide-react';
+import { LayoutDashboard, Grid3X3, Clock, BarChart3, Shield, ChevronLeft } from 'lucide-react';
 import { useStore } from '@/store/useStore';
 import { useViewingMember } from '@/store/hooks';
 import type { AppState, Task } from '@/types';
@@ -48,7 +51,7 @@ const WeeklyReportPanel = lazyLoad(() =>
 
 // ===== 组件 =====
 
-export function ConversationalDashboard() {
+export function ConversationalDashboard({ phone = false, tools }: { phone?: boolean; tools?: (close: () => void) => ReactNode } = {}) {
   const { state } = useStore();
   const { viewingMemberId } = useViewingMember();
   const me = state.currentUser;
@@ -58,9 +61,12 @@ export function ConversationalDashboard() {
   const [activePanel, setActivePanel] = useState<PanelType>('today');
   const tabs = PANEL_TABS.filter(tab => tab.key !== 'risk' || riskAllowed);
 
+  // 手机上：AI 要用某个面板时，从对话切到这个面板
+  const [pane, setPane] = useState<'chat' | 'panel'>('chat');
   const handlePanelChange = useCallback((panel: string) => {
     setActivePanel(panel as PanelType);
-  }, []);
+    if (phone) setPane('panel');
+  }, [phone]);
 
   /**
    * 简报和报告使用的数据。个人聚焦打开时，只使用个人界面的人（员工和经理）只用自己的任务、目标和项目；
@@ -78,6 +84,53 @@ export function ConversationalDashboard() {
   }, [state, focus, me, viewingMemberId]);
   // 只使用个人界面的人（员工和经理）：简报和报告里的说明文字按个人口径显示
   const personal = focus && !canUseTeamFeatures(me);
+
+  const panelContent = (
+    <Suspense fallback={<div className="flex items-center justify-center h-full text-sm text-muted-foreground">加载中...</div>}>
+      {activePanel === 'today' && <TodayOverviewPanel focus={focus} />}
+      {activePanel === 'quadrant' && (focus ? <MyQuadrantPanel /> : <QuadrantPanel />)}
+      {activePanel === 'briefing' && <MorningBriefingPanel auto={focus} personal={personal} source={source} />}
+      {activePanel === 'report' && <WeeklyReportPanel auto={focus} personal={personal} source={source} />}
+      {activePanel === 'risk' && (riskAllowed ? (focus ? <RuleRiskPanel /> : <RiskPlaceholder />) : <AdminOnlyNotice />)}
+    </Suspense>
+  );
+
+  if (phone) {
+    return (
+      <div className="flex flex-col h-full min-h-0" data-testid="assistant-phone" data-pane={pane}>
+        {pane === 'chat' ? (
+          // 对话：占满一栏，输入框和发送在底部一眼可见
+          <div className="flex-1 min-h-0 flex flex-col bg-card" data-testid="assistant-chat">
+            <AiHomepageChat compact tools={tools} onPanelChange={handlePanelChange} activePanel={activePanel} className="flex-1 min-h-0" />
+          </div>
+        ) : (
+          // 面板：顶部一行可以回到对话，或者用下拉框换一个面板
+          <div className="flex flex-col h-full min-h-0" data-testid="assistant-panel">
+            <div className="flex items-center gap-2 px-2 py-1.5 border-b border-border bg-card">
+              <button
+                type="button"
+                onClick={() => setPane('chat')}
+                className="shrink-0 inline-flex items-center gap-0.5 min-h-[44px] px-2 -ml-1 rounded-lg text-sm text-primary hover:bg-muted active:bg-muted transition-colors"
+                data-testid="assistant-back-to-chat"
+              >
+                <ChevronLeft size={16} />对话
+              </button>
+              <select
+                aria-label="切换面板"
+                data-testid="assistant-panel-select"
+                value={activePanel}
+                onChange={e => handlePanelChange(e.target.value)}
+                className="min-w-0 flex-1 min-h-[44px] rounded-lg border border-border bg-card px-2 text-sm text-foreground"
+              >
+                {tabs.map(tab => <option key={tab.key} value={tab.key}>{tab.label}</option>)}
+              </select>
+            </div>
+            <div className="flex-1 overflow-y-auto min-h-0">{panelContent}</div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-full min-h-0">
@@ -112,13 +165,7 @@ export function ConversationalDashboard() {
 
         {/* 面板内容 */}
         <div className="flex-1 overflow-y-auto min-h-0">
-          <Suspense fallback={<div className="flex items-center justify-center h-full text-sm text-muted-foreground">加载中...</div>}>
-            {activePanel === 'today' && <TodayOverviewPanel focus={focus} />}
-            {activePanel === 'quadrant' && (focus ? <MyQuadrantPanel /> : <QuadrantPanel />)}
-            {activePanel === 'briefing' && <MorningBriefingPanel auto={focus} personal={personal} source={source} />}
-            {activePanel === 'report' && <WeeklyReportPanel auto={focus} personal={personal} source={source} />}
-            {activePanel === 'risk' && (riskAllowed ? (focus ? <RuleRiskPanel /> : <RiskPlaceholder />) : <AdminOnlyNotice />)}
-          </Suspense>
+          {panelContent}
         </div>
       </div>
     </div>

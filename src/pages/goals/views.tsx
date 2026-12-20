@@ -296,7 +296,7 @@ export function GoalListView({ goals, members, onOpenDetail, commentCounts, batc
         )}
         {depth > 0 && <span className="text-xs text-primary/40 flex-shrink-0 select-none w-4">{connector}</span>}
         {hasKids ? (
-          <button className="flex-shrink-0 text-muted-foreground hover:text-foreground" onClick={e => { e.stopPropagation(); toggle(goal.id); }}>
+          <button className="flex-shrink-0 w-[36px] h-[36px] -my-[9px] flex items-center justify-center text-muted-foreground hover:text-foreground md:w-auto md:h-auto md:my-0 md:block" onClick={e => { e.stopPropagation(); toggle(goal.id); }}>
             <ChevronRight size={14} className={`transition-transform duration-200 ${expandedIds.has(goal.id) ? 'rotate-90' : ''}`} />
           </button>
         ) : <div className="w-3.5 flex-shrink-0" />}
@@ -318,7 +318,7 @@ export function GoalListView({ goals, members, onOpenDetail, commentCounts, batc
         )}
         <span className="text-[10px] md:text-xs text-muted-foreground flex-shrink-0 w-20 text-right hidden sm:inline">{goal.endDate}</span>
         <div className="relative flex-shrink-0">
-          <button className="p-1 rounded hover:bg-muted opacity-0 group-hover:opacity-100" onClick={e => { e.stopPropagation(); setShowMenuId(showMenuId === goal.id ? null : goal.id); }}><MoreHorizontal size={14} /></button>
+          <button className="w-[44px] h-[44px] -my-[11px] -mx-[10px] flex items-center justify-center rounded hover:bg-muted md:w-auto md:h-auto md:my-0 md:mx-0 md:p-1 md:block md:opacity-0 md:group-hover:opacity-100" onClick={e => { e.stopPropagation(); setShowMenuId(showMenuId === goal.id ? null : goal.id); }}><MoreHorizontal size={14} /></button>
           {showMenuId === goal.id && (
             <div className="relative">
               <div className="fixed inset-0 z-40" onClick={e => { e.stopPropagation(); setShowMenuId(null); }} />

@@ -7,6 +7,7 @@
  * 这里故意不叫「本周」：筛选条件里已经有一个按日历周计算的「本周」，两者含义不同。
  */
 import type { Task } from '@/types';
+import { schedulePrefsPush } from '@/lib/assistant/prefsCloud';
 
 export type QuadRange = 'today' | 'week' | 'all';
 
@@ -28,7 +29,7 @@ export function loadQuadRange(): QuadRange {
 }
 
 export function saveQuadRange(range: QuadRange): void {
-  try { localStorage.setItem(RANGE_KEY, range); } catch { /* 忽略 */ }
+  try { localStorage.setItem(RANGE_KEY, range); schedulePrefsPush(); } catch { /* 忽略 */ }
 }
 
 /** 日期 yyyy-mm-dd 的几天之后 */

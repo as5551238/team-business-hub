@@ -123,8 +123,9 @@ function DetailToggle({ open, onClick, testId }: { open: boolean; onClick: () =>
   return <button type="button" className="text-xs text-primary shrink-0" aria-expanded={open} data-testid={testId} onClick={onClick}>{open ? '收起明细' : '查看明细'}</button>;
 }
 
-/** mobile=true：在移动端「今日」页内使用（外层已有底部间距） */
-export function AssistantTodayPanels({ mobile = false }: { mobile?: boolean } = {}) {
+/** mobile=true：在移动端「今日」页内使用（外层已有底部间距）
+ *  only：手机上「今日」页把这块内容拆成两处时使用——'priorities' 只显示「我的业务优先级」，'insights' 显示其余卡片；不传时全部显示（电脑端和展开后的手机页面） */
+export function AssistantTodayPanels({ mobile = false, only }: { mobile?: boolean; only?: 'priorities' | 'insights' } = {}) {
   const { master } = useAssistantFeatures();
   const { state } = useStore();
   const [loopVersion, setLoopVersion] = useState(0);
@@ -169,13 +170,15 @@ export function AssistantTodayPanels({ mobile = false }: { mobile?: boolean } = 
   const leaves = gardenLeaves(loopStore, today);
   const open = bizOn ? loopPriorities(loopStore, goalTitle, today) : [];
   const allDone = bizOn && open.length === 0;
+  const showPriorities = !only || only === 'priorities';
+  const showInsights = !only || only === 'insights';
 
   return (
     <div className={mobile ? 'space-y-3' : 'space-y-3 mb-4'} data-testid="assistant-today-panels">
-      {allDone && bizOn && Object.keys(loopStore).length > 0 && (
+      {showPriorities && allDone && bizOn && Object.keys(loopStore).length > 0 && (
         <div className="rounded-xl p-3 text-sm" style={{ background: '#ecfdf5', border: '1px solid #a7f3d0' }}><b>需要你处理的闭环事项都完成了。</b><div className="text-muted-foreground">剩下的交给明天。</div></div>
       )}
-      {isFeatureOn('prio') && (
+      {showPriorities && isFeatureOn('prio') && (
         <Card title={<>我的业务优先级<New /></>} extra={<span className="text-xs text-muted-foreground">自动排序</span>}>
           {priorities.length === 0 && <div className="text-xs text-muted-foreground">现在没有要紧的事。</div>}
           {priorities.map((p, i) => {
@@ -202,13 +205,13 @@ export function AssistantTodayPanels({ mobile = false }: { mobile?: boolean } = 
           })}
         </Card>
       )}
-      {isFeatureOn('ext') && (
+      {showInsights && isFeatureOn('ext') && (
         <Card title={<>来自外部渠道的信息<New /></>} extra={<a href={isManagerRole(state.currentUser?.role) && teamForMe ? '#/admin' : '#/privacy'} className="text-xs text-primary" data-testid="manage-connections">管理连接</a>}>
           {inbox.length === 0 && <div className="text-xs text-muted-foreground">外部信息都已处理完。可以在任务中心或知识库导入。</div>}
           {inbox.slice(0, 4).map(x => <InboxRow key={x.id} item={x} onChanged={() => setInboxVersion(v => v + 1)} />)}
         </Card>
       )}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {showInsights && <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         {isFeatureOn('align') && (
           <Card title={<>我的工作与团队主业务的贴合度<New /></>} extra={focus ? <DetailToggle open={detail === 'align'} onClick={() => setDetail(d => d === 'align' ? null : 'align')} testId="align-detail-toggle" /> : undefined}>
             <div className="flex items-end gap-3"><div className="text-3xl font-bold" style={{ color: '#1d4ed8' }}>{alignment?.pct ?? 0}%</div><div className="text-xs text-muted-foreground pb-1">本周的工作落在团队主业务上</div></div>
@@ -245,9 +248,9 @@ export function AssistantTodayPanels({ mobile = false }: { mobile?: boolean } = 
             })}
           </Card>
         )}
-      </div>
+      </div>}
       {/* 团队花园的数据来自业务闭环，随「整体业务」开关一起显示或隐藏；它是团队层面的内容，个人界面上不显示 */}
-      {bizOn && (
+      {showInsights && bizOn && (
         <Card title={<>🌳 团队花园<New /></>} extra={<a href="#/insight" className="text-xs text-primary">查看花园</a>}>
           <div className="flex items-center gap-3"><div className="flex-1 h-2.5 rounded-full overflow-hidden bg-muted"><div className="h-full rounded-full" style={{ width: `${Math.min(100, Math.round(leaves / GARDEN_GOAL * 100))}%`, background: '#16a34a' }} /></div><span className="text-xs text-muted-foreground">{leaves} / {GARDEN_GOAL}</span></div>
           <div className="text-xs text-muted-foreground mt-1">团队每推进一个闭环节点，长出一片叶子。只有团队总进度；目前只统计本机记录的闭环进展，团队共享开放后合并显示。</div>
@@ -359,13 +362,13 @@ export function ExternalBar({ defaultSource = 'file', contextTitle, tasksMode = 
       <span className="font-medium flex items-center gap-1"><Plug size={14} /> 外部信息连接<New /></span>
       <span className="text-muted-foreground hidden md:inline">把外面的信息收进来，把 TBH 的信息发出去</span>
       <div className="ml-auto flex items-center gap-2">
-        <label className="inline-flex items-center gap-1 px-2 py-1 rounded-md border border-border cursor-pointer hover:bg-muted"><Upload size={13} /> 导入文件或照片
+        <label className="inline-flex items-center gap-1 px-2 py-1 min-h-[44px] md:min-h-0 rounded-md border border-border cursor-pointer hover:bg-muted"><Upload size={13} /> 导入文件或照片
           <input type="file" className="hidden" accept="text/*,.md,.txt,.csv,image/*" onChange={e => { const f = e.target.files?.[0]; if (!f) return;
             if (f.type.startsWith('image/')) importItem('photo', f.name, `（照片：${f.name}）`);
             else f.text().then(t => importItem(defaultSource === 'minutes' ? 'minutes' : 'file', f.name, t)).catch(() => notify('无法读取这个文件'));
             e.target.value = ''; }} />
         </label>
-        <button className="px-2 py-1 rounded-md border border-border hover:bg-muted" onClick={() => setPasting(true)}>粘贴内容</button>
+        <button className="px-2 py-1 min-h-[44px] md:min-h-0 rounded-md border border-border hover:bg-muted" onClick={() => setPasting(true)}>粘贴内容</button>
         {contextTitle && <button className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-white" style={{ background: '#6d28d9' }} onClick={() => { setSendTitle(contextTitle); setSendBody(contextTitle); setSending(true); }}><Send size={13} /> 推送到外部</button>}
       </div>
       {tasksMode && (

@@ -163,7 +163,7 @@ export function ProjectListView({ projects, members, setDetailItem, commentCount
         <span className="text-[11px] text-muted-foreground flex-shrink-0 hidden sm:inline w-20 text-right">{project.endDate}</span>
         <span className="text-[10px] text-muted-foreground flex-shrink-0 flex items-center gap-0.5"><MessageSquare size={11} />{commentCounts[project.id] || 0}</span>
         <div className="relative flex-shrink-0">
-          <button className="p-1 rounded hover:bg-muted opacity-0 group-hover:opacity-100 transition-opacity" onClick={e => { e.stopPropagation(); setShowMenuId(showMenuId === project.id ? null : project.id); }}><MoreHorizontal size={14} /></button>
+          <button className="w-[44px] h-[44px] -my-[11px] -mx-[10px] flex items-center justify-center rounded hover:bg-muted md:w-auto md:h-auto md:my-0 md:mx-0 md:p-1 md:block md:opacity-0 md:group-hover:opacity-100 transition-opacity" onClick={e => { e.stopPropagation(); setShowMenuId(showMenuId === project.id ? null : project.id); }}><MoreHorizontal size={14} /></button>
           {showMenuId === project.id && (
             <div className="relative">
               <div className="fixed inset-0 z-40" onClick={e => { e.stopPropagation(); setShowMenuId(null); }} />

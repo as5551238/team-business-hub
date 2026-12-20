@@ -1,15 +1,42 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
 import { Shield, FileText, ChevronRight, ArrowLeft } from 'lucide-react';
 import { ExternalAuthorizationSection } from '@/components/assistant/AssistantAdmin';
 import { AccountSettingsSection } from '@/components/assistant/AccountSettings';
 import { completeOnboardingOnConsent } from '@/lib/onboardingAI';
+import { useIsPhoneWidth } from '@/lib/mobileTasksView';
+import { cn } from '@/lib/utils';
 
 interface PrivacyPageProps {
   onBack?: () => void;
 }
 
+/** 手机上默认收起的一组内容：点标题行展开或收起（电脑端不用这个组件） */
+function CollapsibleGroup({ title, summary, children, testId }: { title: string; summary?: string; children: ReactNode; testId?: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="bg-card dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden" data-testid={testId}>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(o => !o)}
+        className="w-full min-h-[56px] flex items-center gap-3 p-4 text-left active:bg-gray-50 dark:active:bg-gray-750 transition-colors"
+      >
+        <Shield size={18} className="text-indigo-600 shrink-0" />
+        <span className="flex-1 min-w-0">
+          <span className="block font-medium text-gray-900 dark:text-gray-100 text-sm">{title}</span>
+          {summary && <span className="block text-xs text-muted-foreground mt-0.5">{summary}</span>}
+        </span>
+        <ChevronRight size={18} className={cn('text-gray-400 shrink-0 transition-transform', open && 'rotate-90')} />
+      </button>
+      {open && <div className="p-3 pt-0">{children}</div>}
+    </div>
+  );
+}
+
 export function PrivacyPage({ onBack }: PrivacyPageProps) {
   const [expandedSection, setExpandedSection] = useState<string | null>('collection');
+  // 手机上：标题、提示、政策全文默认收起，先显示可以操作的内容（账号与登录、信息连接与授权）
+  const phone = useIsPhoneWidth();
 
   const sections = [
     {
@@ -92,13 +119,34 @@ export function PrivacyPage({ onBack }: PrivacyPageProps) {
     },
   ];
 
+  const policySections = sections.map((section) => (
+    <div key={section.id} className="bg-card dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
+      <button
+        onClick={() => setExpandedSection(expandedSection === section.id ? null : section.id)}
+        className="w-full min-h-[56px] md:min-h-0 flex items-center gap-3 p-4 hover:bg-gray-50 dark:hover:bg-gray-750 transition-colors"
+      >
+        <span className="text-indigo-600">{section.icon}</span>
+        <span className="font-medium text-gray-900 dark:text-gray-100 flex-1 text-left">{section.title}</span>
+        <ChevronRight
+          size={18}
+          className={`text-gray-400 transition-transform ${expandedSection === section.id ? 'rotate-90' : ''}`}
+        />
+      </button>
+      {expandedSection === section.id && (
+        <div className="px-4 pb-4 text-sm text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-line border-t border-gray-100 dark:border-gray-700 pt-3">
+          {section.content}
+        </div>
+      )}
+    </div>
+  ));
+
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
-      <div className="max-w-3xl mx-auto px-4 py-8">
-        {/* Header */}
-        <div className="flex items-center gap-3 mb-8">
+    <div className="min-h-full md:min-h-screen bg-gray-50 dark:bg-gray-900">
+      <div className="max-w-3xl mx-auto px-4 py-4 md:py-8">
+        {/* Header。手机上这一行默认收起：壳层顶栏已经有「返回」和标题 */}
+        <div className="page-chrome flex items-center gap-3 mb-8" data-testid="privacy-header">
           {onBack && (
-            <button onClick={onBack} className="p-2 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors">
+            <button onClick={onBack} aria-label="返回" className="p-2 min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 flex items-center justify-center hover:bg-gray-200 dark:hover:bg-gray-700 rounded-lg transition-colors">
               <ArrowLeft size={20} />
             </button>
           )}
@@ -109,42 +157,37 @@ export function PrivacyPage({ onBack }: PrivacyPageProps) {
           </div>
         </div>
 
-        {/* Notice */}
-        <div className="bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-800 rounded-xl p-4 mb-6">
+        {/* Notice。手机上默认收起：它是说明文字，不是操作 */}
+        <div className="page-chrome bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-800 rounded-xl p-4 mb-6" data-testid="privacy-notice">
           <p className="text-sm text-indigo-800 dark:text-indigo-200">
             团队业务中台重视您的个人信息保护。本政策说明我们如何收集、使用、存储和保护您的个人信息。
             使用本服务前，请仔细阅读并确认。
           </p>
         </div>
 
-        {/* 新增：外部信息连接与授权（每位成员可在这里逐项授权；新增功能关闭时不显示） */}
-        <ExternalAuthorizationSection />
-        {/* 新增：账号与登录（登录自主；新增功能关闭时不显示） */}
-        <AccountSettingsSection />
+        {/* 可以操作的两块设置。手机上「账号与登录」更常用，排在前面；电脑端的顺序不变 */}
+        {phone ? (
+          <>
+            <AccountSettingsSection />
+            <ExternalAuthorizationSection compact />
+          </>
+        ) : (
+          <>
+            {/* 新增：外部信息连接与授权（每位成员可在这里逐项授权；新增功能关闭时不显示） */}
+            <ExternalAuthorizationSection />
+            {/* 新增：账号与登录（登录自主；新增功能关闭时不显示） */}
+            <AccountSettingsSection />
+          </>
+        )}
 
-        {/* Sections */}
-        <div className="space-y-3">
-          {sections.map((section) => (
-            <div key={section.id} className="bg-card dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 overflow-hidden">
-              <button
-                onClick={() => setExpandedSection(expandedSection === section.id ? null : section.id)}
-                className="w-full flex items-center gap-3 p-4 hover:bg-gray-50 dark:hover:bg-gray-750 transition-colors"
-              >
-                <span className="text-indigo-600">{section.icon}</span>
-                <span className="font-medium text-gray-900 dark:text-gray-100 flex-1 text-left">{section.title}</span>
-                <ChevronRight
-                  size={18}
-                  className={`text-gray-400 transition-transform ${expandedSection === section.id ? 'rotate-90' : ''}`}
-                />
-              </button>
-              {expandedSection === section.id && (
-                <div className="px-4 pb-4 text-sm text-gray-700 dark:text-gray-300 leading-relaxed whitespace-pre-line border-t border-gray-100 dark:border-gray-700 pt-3">
-                  {section.content}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
+        {/* Sections。手机上七节政策合成一组，默认收起 */}
+        {phone ? (
+          <CollapsibleGroup title="隐私政策全文" summary={`共 ${sections.length} 节，点开查看`} testId="privacy-policy-group">
+            <div className="space-y-3">{policySections}</div>
+          </CollapsibleGroup>
+        ) : (
+          <div className="space-y-3">{policySections}</div>
+        )}
 
         {/* Contact */}
         <div className="mt-8 bg-card dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 p-4">
